@@ -125,3 +125,49 @@ Verify the axis options against the docs page if the import comes in rotated (Bl
 - Exported with FBX Unit Scale (or glTF), imported at the right size and facing the right way.
 - Names match what the game code looks up. Collision settings sensible. Screenshot from Studio checked.
 - Say what was not checked (in-game lighting, mobile performance, animation on the real rig).
+
+## 10. Z-fighting (flicker)
+
+Two faces in the same plane, or nearly, flash as the camera moves. It is worse at distance.
+
+- Never leave coplanar overlapping faces. Delete the hidden face, or offset the front one.
+- Panels, plaques, stripes and text on a surface: stand at least 0.25 studs proud on large buildings and machines (learned in earlier games: 0.05-0.1 flickered). Small props can use less; verify in Studio.
+- Details smaller than that offset belong in the texture or normal map, not in geometry.
+- Big MeshParts with thin raised detail: `RenderFidelity = Precise`, because `Automatic` decimation flattens detail into the surface.
+- Parts made in Luau (wraps, straps, stains): make the overlay's size differ from the base by at least 0.05 studs per axis it covers, never equal.
+- Mirrored trims: check widths on both sides; a sign error collapses a piece to zero width.
+- Check: Blender viewport overlay > Face Orientation and Merge by Distance for doubled faces; in Studio orbit the model near and far.
+
+## 11. Shine: how each material should reflect
+
+Shine comes from the Roughness and Metalness maps, not from a brighter ColorMap. Value table: `Knowledge/Realistic Textures and PBR.md`.
+
+| Surface | Metalness | Roughness |
+|---|---|---|
+| Polished / freshly scraped steel | 1 | 0.15-0.3 |
+| Bare worn steel | 1 | 0.35-0.5 |
+| Galvanised / aluminium | 1 | 0.4-0.6 |
+| Painted steel | 0 | 0.35-0.65 |
+| Rust | 0 | 0.8-0.95 |
+| Oil / grease film | 0 | 0.1-0.25 |
+
+- A Blender asset needs all of ColorMap, NormalMap, RoughnessMap, MetalnessMap in `SurfaceAppearance`. ColorMap alone looks matte and flat.
+- Bake roughness with Cycles bake type `ROUGHNESS`. For metalness, wire the metallic value into an Emission shader and bake `EMIT`. Set image colour space to Non-Color.
+- Metal albedo stays mid to light grey (140-180). A dark metal albedo reads as black plastic.
+- Bake the diffuse colour with Metallic set to 0 (metal bakes black), then restore it before baking metalness.
+- Vary roughness: edges and scratches shinier, cavities and rust duller. A uniform value looks like plastic.
+- Studio: `Lighting.EnvironmentSpecularScale = 1` and a Sky, or metal has nothing to reflect (`Knowledge/Realistic Lighting.md`).
+- Part-built metal without maps: `Enum.Material.Metal` or `DiamondPlate`; keep `Reflectance` at 0-0.1, it is not PBR.
+
+## 12. Low-poly workflow (current Scrap It style)
+
+Art direction: `Knowledge/Low Poly Art Direction.md`. Builder: `assets/build_lowpoly.py`.
+
+1. Build with few segments (cylinders 6-8 sides), no bevel modifier, flat shading (`use_smooth = False`).
+2. Silhouette dents: move a few vertices a lot, not many vertices a little.
+3. Palette UVs: one shared 64x64 `LowPoly_Palette.png`. For every face, set all its loop UVs to the centre of one swatch. Pick the swatch from the face's material plus a random shade (4 levels); some metal faces pick rust.
+4. One material on every mesh, image texture only; no Roughness/Metalness/Normal maps.
+5. Check tris against the budget table in the art-direction note; print them before export.
+6. Export FBX as in section 6. In Studio every MeshPart shares one TextureID, so the whole set costs one small texture.
+
+Sections 10 (z-fighting) still apply. Section 11 (PBR shine) applies only to assets that keep PBR maps.

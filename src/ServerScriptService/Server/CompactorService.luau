@@ -3,6 +3,7 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -31,53 +32,12 @@ local gridBasePart: BasePart?
 local gridStatusLabel: TextLabel?
 local totalStackedCubes = 0
 
-local function createWeatheredCubeDetails(cube: BasePart, size: number)
-	local scale = size / 3.2
-
-	local band = Instance.new("Part")
-	band.Name = "Strap"
-	band.Size = Vector3.new(3.32 * scale, 0.42 * scale, 3.32 * scale)
-	band.Material = Enum.Material.CorrodedMetal
-	band.Color = Color3.fromRGB(122, 86, 48)
-	band.Anchored = cube.Anchored
-	band.CanCollide = false
-	band.CanQuery = false
-	band.Massless = true
-	band.CFrame = cube.CFrame
-	band.Parent = cube
-
-	local patch = Instance.new("Part")
-	patch.Name = "ScrapPatch"
-	patch.Size = Vector3.new(1.45 * scale, 1.45 * scale, 3.32 * scale)
-	patch.Material = Enum.Material.Cardboard
-	patch.Color = Color3.fromRGB(118, 90, 62)
-	patch.Anchored = cube.Anchored
-	patch.CanCollide = false
-	patch.CanQuery = false
-	patch.Massless = true
-	patch.CFrame = cube.CFrame * CFrame.new(0.45 * scale, 0.35 * scale, 0) * CFrame.Angles(0, 0, 0.12)
-	patch.Parent = cube
-
-	local rustChunk = Instance.new("Part")
-	rustChunk.Name = "RustChunk"
-	rustChunk.Size = Vector3.new(3.32 * scale, 1.15 * scale, 1.25 * scale)
-	rustChunk.Material = Enum.Material.Slate
-	rustChunk.Color = Color3.fromRGB(70, 72, 66)
-	rustChunk.Anchored = cube.Anchored
-	rustChunk.CanCollide = false
-	rustChunk.CanQuery = false
-	rustChunk.Massless = true
-	rustChunk.CFrame = cube.CFrame * CFrame.new(0, -0.55 * scale, -0.45 * scale) * CFrame.Angles(0.08, 0, 0)
-	rustChunk.Parent = cube
-
-	if not cube.Anchored then
-		for _, child in { band, patch, rustChunk } do
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0 = cube
-			weld.Part1 = child
-			weld.Parent = cube
-		end
-	end
+-- ServerStorage.Assets.TrashCube is the baled-scrap MeshPart (built in Studio, not synced by Rojo)
+local function newCube(size: number): MeshPart
+	local template = ServerStorage:WaitForChild("Assets"):WaitForChild("TrashCube") :: MeshPart
+	local cube = template:Clone()
+	cube.Size = Vector3.new(size, size, size)
+	return cube
 end
 
 local function updateDisplay()
@@ -148,15 +108,9 @@ local function spawnTrashCube()
 		return
 	end
 
-	local cube = Instance.new("Part")
-	cube.Name = "TrashCube"
-	cube.Size = Vector3.new(3.2, 3.2, 3.2)
-	cube.Material = Enum.Material.CorrodedMetal
-	cube.Color = Color3.fromRGB(84, 78, 68)
+	local cube = newCube(3.2)
 	cube.CFrame = ejectPoint.CFrame * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
-
-	createWeatheredCubeDetails(cube, 3.2)
 
 	CollectionService:AddTag(cube, "TrashCube")
 	cube.Parent = workspace
@@ -272,28 +226,14 @@ local function setupGridStation()
 		local endCF = computeGridSlotCFrame(totalStackedCubes)
 		if endCF then
 			local cubeSize = Config.PLACED_CUBE_SIZE
-			local placedCube = Instance.new("Part")
+			local placedCube = newCube(cubeSize)
 			placedCube.Name = "StackedCube_" .. tostring(totalStackedCubes)
-			placedCube.Size = Vector3.new(cubeSize, cubeSize, cubeSize)
-			placedCube.Material = Enum.Material.CorrodedMetal
-			placedCube.Color = Color3.fromRGB(84, 78, 68)
 			placedCube.Anchored = true
 			placedCube.CanCollide = true
 			local startCF = endCF * CFrame.new(0, 4.5, 0)
 			placedCube.CFrame = startCF
-			createWeatheredCubeDetails(placedCube, cubeSize)
 			placedCube.Parent = gridStation
 
-			for _, child in placedCube:GetChildren() do
-				if child:IsA("BasePart") then
-					local rel = startCF:ToObjectSpace(child.CFrame)
-					TweenService:Create(
-						child,
-						TweenInfo.new(0.24, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),
-						{ CFrame = endCF * rel }
-					):Play()
-				end
-			end
 			TweenService:Create(
 				placedCube,
 				TweenInfo.new(0.24, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),

@@ -3,6 +3,8 @@ tags: [scrapit, art, realism]
 ---
 # Realism Art Direction
 
+> Superseded on 2026-12-04 by [[Low Poly Art Direction]]: models are now low-poly flat-shaded. Lighting notes still apply.
+
 Target: grounded, realistic junkyard. Fidelity tier 4 (PBR SurfaceAppearance) for hero props and arms, tier 3-4 MaterialVariants for the world. Details: [[Realistic Modeling]], [[Realistic Textures and PBR]], [[Realistic Lighting]].
 
 ## Rules
