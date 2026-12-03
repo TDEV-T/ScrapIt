@@ -1,0 +1,456 @@
+--!strict
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Remotes = require(Shared:WaitForChild("Remotes"))
+
+local PunchController = require(script.Parent:WaitForChild("PunchController"))
+
+local localPlayer = Players.LocalPlayer
+local GrabController = {}
+
+export type LookContext = {
+	Kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "None",
+	Target: Instance?,
+}
+
+-- Look-to-highlight state
+local hoveredTarget: Instance? = nil
+local hoverHighlight: Highlight? = nil
+
+-- Mobile touch tap detection
+local touchActiveInput: InputObject? = nil
+local touchStartPos = Vector2.zero
+local touchStartTime = 0
+
+-- Rapid feed state when holding E / Right-Click
+local holdingFeed = false
+local lastFeedTime = 0
+
+local function buildInteractRayParams(): RaycastParams
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local excludes: { Instance } = {}
+
+	if localPlayer.Character then
+		table.insert(excludes, localPlayer.Character)
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		local vm = cam:FindFirstChild("FPSViewModel")
+		if vm then
+			table.insert(excludes, vm)
+		end
+	end
+	params.FilterDescendantsInstances = excludes
+	return params
+end
+
+local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | nil, Instance?)
+	if not inst then
+		return nil, nil
+	end
+
+	local scrapCandidate: BasePart? = if inst:IsA("BasePart") and CollectionService:HasTag(inst, "ScrapItem")
+		then inst
+		elseif inst.Parent and inst.Parent:IsA("BasePart") and CollectionService:HasTag(inst.Parent, "ScrapItem") then inst.Parent
+		else nil
+	if scrapCandidate and not scrapCandidate:GetAttribute("Claimed") then
+		return "Scrap", scrapCandidate
+	end
+
+	local cubeCandidate: BasePart? = if inst:IsA("BasePart") and CollectionService:HasTag(inst, "TrashCube")
+		then inst
+		elseif inst.Parent and inst.Parent:IsA("BasePart") and CollectionService:HasTag(inst.Parent, "TrashCube") then inst.Parent
+		else nil
+	if cubeCandidate and not cubeCandidate:GetAttribute("Claimed") then
+		return "TrashCube", cubeCandidate
+	end
+
+	local gridStation = workspace:FindFirstChild("CubeDeliveryStation")
+	if gridStation and inst:IsDescendantOf(gridStation) then
+		return "GridStation", gridStation
+	end
+
+	local compactor = workspace:FindFirstChild("Compactor")
+	if compactor and inst:IsDescendantOf(compactor) then
+		local hopper = compactor:FindFirstChild("HopperZone") :: BasePart?
+		return "Compactor", hopper or compactor
+	end
+
+	return nil, nil
+end
+
+function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | nil, Instance?)
+	local params = buildInteractRayParams()
+	local unitDir = direction.Unit
+
+	local direct = workspace:Raycast(origin, unitDir * Config.INTERACT_RANGE, params)
+	if direct then
+		local kind, target = classifyInteractable(direct.Instance)
+		if kind and target then
+			return kind, target
+		end
+	end
+
+	local backOrigin = origin - unitDir * 0.5
+	local sphere = workspace:Spherecast(backOrigin, Config.INTERACT_RADIUS, unitDir * (Config.INTERACT_RANGE + 0.5), params)
+	if sphere then
+		local kind, target = classifyInteractable(sphere.Instance)
+		if kind and target then
+			return kind, target
+		end
+	end
+
+	return nil, nil
+end
+
+function GrabController.IsNearCompactor(): boolean
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local compactor = workspace:FindFirstChild("Compactor")
+	local hopper = compactor and compactor:FindFirstChild("HopperZone") :: BasePart?
+	if not root or not hopper then
+		return false
+	end
+	return (root.Position - hopper.Position).Magnitude <= Config.AUTO_AIM_COMPACTOR_DISTANCE
+end
+
+function GrabController.IsNearGridStation(): boolean
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local grid = workspace:FindFirstChild("CubeDeliveryStation") :: Model?
+	if not root or not grid then
+		return false
+	end
+	return (root.Position - grid:GetPivot().Position).Magnitude <= Config.GRID_INTERACT_DISTANCE
+end
+
+function GrabController.GetLookContext(): LookContext
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return { Kind = "None", Target = nil }
+	end
+
+	local kind, target = GrabController.FindInteractableAlongRay(cam.CFrame.Position, cam.CFrame.LookVector)
+	if kind == "Scrap" and target then
+		return { Kind = "Scrap", Target = target }
+	elseif kind == "TrashCube" and target then
+		return { Kind = "TrashCube", Target = target }
+	end
+
+	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
+	if cubesInBag > 0 and (kind == "GridStation" or GrabController.IsNearGridStation()) then
+		local grid = workspace:FindFirstChild("CubeDeliveryStation")
+		if grid then
+			return { Kind = "GridStation", Target = grid }
+		end
+	end
+
+	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+	if scrapCount > 0 and (kind == "Compactor" or GrabController.IsNearCompactor()) then
+		local compactor = workspace:FindFirstChild("Compactor")
+		local hopper = compactor and compactor:FindFirstChild("HopperZone") :: BasePart?
+		return { Kind = "Compactor", Target = hopper or compactor }
+	end
+
+	return { Kind = "None", Target = nil }
+end
+
+local function clearHoverHighlight()
+	if hoverHighlight then
+		hoverHighlight:Destroy()
+		hoverHighlight = nil
+	end
+	hoveredTarget = nil
+end
+
+local function setHoverHighlight(target: Instance?, kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "None")
+	if hoveredTarget == target then
+		return
+	end
+	clearHoverHighlight()
+	if not target or not target.Parent then
+		return
+	end
+
+	hoveredTarget = target
+	local hl = Instance.new("Highlight")
+	hl.Name = "LookHoverHighlight"
+	if kind == "Scrap" then
+		hl.FillColor = Color3.fromRGB(255, 220, 90)
+		hl.FillTransparency = 0.45
+		hl.OutlineColor = Color3.fromRGB(255, 245, 160)
+		hl.OutlineTransparency = 0
+	elseif kind == "TrashCube" then
+		hl.FillColor = Color3.fromRGB(85, 220, 255)
+		hl.FillTransparency = 0.45
+		hl.OutlineColor = Color3.fromRGB(165, 245, 255)
+		hl.OutlineTransparency = 0
+	elseif kind == "GridStation" then
+		hl.FillColor = Color3.fromRGB(95, 235, 255)
+		hl.FillTransparency = 0.72
+		hl.OutlineColor = Color3.fromRGB(160, 250, 255)
+		hl.OutlineTransparency = 0.1
+	else
+		hl.FillColor = Color3.fromRGB(100, 245, 140)
+		hl.FillTransparency = 0.6
+		hl.OutlineColor = Color3.fromRGB(185, 255, 200)
+		hl.OutlineTransparency = 0
+	end
+	hl.Parent = target
+	hoverHighlight = hl
+end
+
+local function animateMagnetPickup(sourcePart: BasePart)
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local visual = Instance.new("Part")
+	visual.Name = "MagnetVisual"
+	visual.Size = sourcePart.Size
+	visual.Material = sourcePart.Material
+	visual.Color = sourcePart.Color
+	visual.Anchored = true
+	visual.CanCollide = false
+	visual.CanQuery = false
+	visual.CanTouch = false
+	visual.CFrame = sourcePart.CFrame
+	visual.Parent = workspace
+
+	task.spawn(function()
+		local elapsed = 0
+		local duration = 0.15
+		local startPos = visual.Position
+		while elapsed < duration and visual.Parent do
+			elapsed += RunService.RenderStepped:Wait()
+			local char = localPlayer.Character
+			local targetRoot = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not targetRoot then
+				break
+			end
+			local alpha = math.clamp(elapsed / duration, 0, 1)
+			local dest = targetRoot.Position + Vector3.new(0, 1.2, 0)
+			visual.Position = startPos:Lerp(dest, alpha * alpha)
+			visual.Size = sourcePart.Size:Lerp(Vector3.new(0.25, 0.25, 0.25), alpha)
+		end
+		if visual.Parent then
+			visual:Destroy()
+		end
+	end)
+end
+
+function GrabController.TryFeedCompactor()
+	local now = os.clock()
+	if now - lastFeedTime < Config.THROW_COOLDOWN then
+		return
+	end
+
+	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+	if scrapCount <= 0 then
+		return
+	end
+
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+
+	lastFeedTime = now
+
+	local params = buildInteractRayParams()
+	local origin = cam.CFrame.Position
+	local dir = cam.CFrame.LookVector * 100
+	local result = workspace:Raycast(origin, dir, params)
+	local targetPoint = if result then result.Position else (origin + dir)
+
+	local assistHopper = GrabController.IsNearCompactor()
+	Remotes.Get("ThrowScrap"):FireServer(targetPoint, assistHopper)
+end
+
+local function collectScrapPart(part: BasePart)
+	if part:GetAttribute("Claimed") or part:GetAttribute("ClientClaimed") then
+		return
+	end
+	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+	if scrapCount >= Config.MAX_SCRAP then
+		return
+	end
+	local scrapId = part:GetAttribute("ScrapId")
+	if typeof(scrapId) ~= "string" then
+		return
+	end
+
+	part:SetAttribute("ClientClaimed", true)
+	clearHoverHighlight()
+	animateMagnetPickup(part)
+	Remotes.Get("PickupScrap"):FireServer(scrapId)
+end
+
+local function collectCubePart(cube: BasePart)
+	if cube:GetAttribute("Claimed") or cube:GetAttribute("ClientClaimed") then
+		return
+	end
+	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
+	if cubesInBag >= Config.MAX_CUBES then
+		return
+	end
+
+	cube:SetAttribute("ClientClaimed", true)
+	clearHoverHighlight()
+	animateMagnetPickup(cube)
+	Remotes.Get("PickupCube"):FireServer(cube)
+end
+
+local function placeCubeOnGrid()
+	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
+	if cubesInBag <= 0 then
+		return
+	end
+	Remotes.Get("PlaceCubeOnGrid"):FireServer()
+end
+
+function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir: Vector3?)
+	if customOrigin and customDir then
+		local kind, target = GrabController.FindInteractableAlongRay(customOrigin, customDir)
+		if kind == "Scrap" and target and target:IsA("BasePart") then
+			collectScrapPart(target)
+			return
+		elseif kind == "TrashCube" and target and target:IsA("BasePart") then
+			collectCubePart(target)
+			return
+		elseif kind == "GridStation" and ((localPlayer:GetAttribute("Cubes") :: number?) or 0) > 0 then
+			placeCubeOnGrid()
+			return
+		elseif kind == "Compactor" and ((localPlayer:GetAttribute("Scrap") :: number?) or 0) > 0 then
+			GrabController.TryFeedCompactor()
+			return
+		end
+	end
+
+	local ctx = GrabController.GetLookContext()
+	if ctx.Kind == "Scrap" and ctx.Target and ctx.Target:IsA("BasePart") then
+		collectScrapPart(ctx.Target)
+	elseif ctx.Kind == "TrashCube" and ctx.Target and ctx.Target:IsA("BasePart") then
+		collectCubePart(ctx.Target)
+	elseif ctx.Kind == "GridStation" then
+		placeCubeOnGrid()
+	elseif ctx.Kind == "Compactor" then
+		GrabController.TryFeedCompactor()
+	end
+end
+
+function GrabController.Init()
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			PunchController.PerformPunch()
+		elseif input.KeyCode == Enum.KeyCode.E then
+			local ctx = GrabController.GetLookContext()
+			if ctx.Kind == "Compactor" then
+				holdingFeed = true
+			end
+			GrabController.PerformContextInteract()
+		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
+			holdingFeed = true
+			GrabController.TryFeedCompactor()
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			if not touchActiveInput then
+				touchActiveInput = input
+				touchStartPos = Vector2.new(input.Position.X, input.Position.Y)
+				touchStartTime = os.clock()
+			end
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input: InputObject)
+		if input.KeyCode == Enum.KeyCode.E or input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
+			holdingFeed = false
+		elseif input.UserInputType == Enum.UserInputType.Touch and input == touchActiveInput then
+			touchActiveInput = nil
+			local endPos = Vector2.new(input.Position.X, input.Position.Y)
+			local movedDist = (endPos - touchStartPos).Magnitude
+			local duration = os.clock() - touchStartTime
+
+			if movedDist <= 28 and duration <= 0.4 then
+				local cam = workspace.CurrentCamera
+				if not cam then
+					return
+				end
+
+				local screenRay = cam:ViewportPointToRay(endPos.X, endPos.Y)
+				local kind, target = GrabController.FindInteractableAlongRay(screenRay.Origin, screenRay.Direction)
+				if kind == "Scrap" and target and target:IsA("BasePart") then
+					collectScrapPart(target)
+				elseif kind == "TrashCube" and target and target:IsA("BasePart") then
+					collectCubePart(target)
+				elseif kind == "GridStation" and ((localPlayer:GetAttribute("Cubes") :: number?) or 0) > 0 then
+					placeCubeOnGrid()
+				elseif kind == "Compactor" and ((localPlayer:GetAttribute("Scrap") :: number?) or 0) > 0 then
+					GrabController.TryFeedCompactor()
+				else
+					PunchController.PerformPunch(screenRay.Origin, screenRay.Direction.Unit)
+				end
+			end
+		end
+	end)
+
+	RunService.Heartbeat:Connect(function()
+		if holdingFeed then
+			local ctx = GrabController.GetLookContext()
+			if ctx.Kind == "Compactor" then
+				GrabController.TryFeedCompactor()
+			end
+		end
+	end)
+
+	RunService.RenderStepped:Connect(function()
+		local ctx = GrabController.GetLookContext()
+		if ctx.Kind ~= "None" and ctx.Target then
+			setHoverHighlight(ctx.Target, ctx.Kind)
+		else
+			clearHoverHighlight()
+		end
+	end)
+
+	Remotes.Get("CubeSold").OnClientEvent:Connect(function(pos: unknown, _amount: unknown)
+		if typeof(pos) == "Vector3" then
+			local ring = Instance.new("Part")
+			ring.Name = "SoldRing"
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.2, 2, 2)
+			ring.Material = Enum.Material.Neon
+			ring.Color = Color3.fromRGB(90, 240, 120)
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+			ring.Parent = workspace
+
+			local tw = TweenService:Create(
+				ring,
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = Vector3.new(0.2, 9, 9), Transparency = 1 }
+			)
+			tw:Play()
+			tw.Completed:Connect(function()
+				ring:Destroy()
+			end)
+		end
+	end)
+end
+
+return GrabController
