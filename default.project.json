@@ -1,26 +1,5 @@
 {
   "name": "ScrapScrap",
-  "ignoreGlobs": ["**/.gitkeep"],
-  "syncback": {
-    "ignoreGlobs": [
-      "**/.gitkeep",
-      "sourcemap.json",
-      "Packages/**",
-      "ServerPackages/**",
-      "DevPackages/**",
-      "Tempz/**"
-    ],
-    "ignoreNames": [
-      "Camera",
-      "CurrentCamera",
-      "Generated",
-      "Map",
-      "Temp",
-      "Terrain"
-    ],
-    "ignoreClasses": ["Camera", "Terrain"],
-    "ignoreProperties": ["CFrame", "Position", "Size"]
-  },
   "tree": {
     "$className": "DataModel",
     "ReplicatedFirst": {
@@ -28,7 +7,6 @@
     },
     "ReplicatedStorage": {
       "$path": "src/ReplicatedStorage",
-
       "Packages": {
         "$path": "Packages"
       }
@@ -51,6 +29,9 @@
       }
     }
   },
-  "host": "127.0.0.1",
-  "port": 4759
+  "globIgnorePaths": [
+    "**/.gitkeep"
+  ],
+  "serveAddress": "127.0.0.1",
+  "servePort": 34874
 }

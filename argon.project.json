@@ -1,0 +1,56 @@
+{
+  "name": "ScrapScrap",
+  "ignoreGlobs": ["**/.gitkeep"],
+  "syncback": {
+    "ignoreGlobs": [
+      "**/.gitkeep",
+      "sourcemap.json",
+      "Packages/**",
+      "ServerPackages/**",
+      "DevPackages/**",
+      "Tempz/**"
+    ],
+    "ignoreNames": [
+      "Camera",
+      "CurrentCamera",
+      "Generated",
+      "Map",
+      "Temp",
+      "Terrain"
+    ],
+    "ignoreClasses": ["Camera", "Terrain"],
+    "ignoreProperties": ["CFrame", "Position", "Size"]
+  },
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedFirst": {
+      "$path": "src/ReplicatedFirst"
+    },
+    "ReplicatedStorage": {
+      "$path": "src/ReplicatedStorage",
+
+      "Packages": {
+        "$path": "Packages"
+      }
+    },
+    "ServerScriptService": {
+      "$path": "src/ServerScriptService",
+      "DevPackages": {
+        "$path": "DevPackages"
+      },
+      "ServerPackages": {
+        "$path": "ServerPackages"
+      }
+    },
+    "StarterPlayer": {
+      "StarterCharacterScripts": {
+        "$path": "src/StarterPlayer/StarterCharacterScripts"
+      },
+      "StarterPlayerScripts": {
+        "$path": "src/StarterPlayer/StarterPlayerScripts"
+      }
+    }
+  },
+  "host": "127.0.0.1",
+  "port": 4759
+}
