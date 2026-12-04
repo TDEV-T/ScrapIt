@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 
@@ -40,19 +41,51 @@ local function newCube(size: number): MeshPart
 	return cube
 end
 
+local function applyWorldTerminalTheme(gui: SurfaceGui, titleText: string)
+	local C = RetroTheme.Colors
+	for _, desc in gui:GetDescendants() do
+		if desc:IsA("UICorner") then
+			desc:Destroy()
+		end
+	end
+	local rootFrame = gui:FindFirstChildWhichIsA("Frame")
+	if rootFrame then
+		RetroTheme.StylePanel(rootFrame, C.Amber, C.Bg, 0.04)
+		RetroTheme.AddScanlines(rootFrame, 12, 0.86)
+		local header = RetroTheme.AddHeaderSlab(rootFrame, titleText, 28)
+		header.TextSize = 18
+		for _, ch in rootFrame:GetDescendants() do
+			if ch:IsA("Frame") and ch.Name ~= "HeaderSlab" and ch.Name ~= "ScanlinesOverlay" and ch.Parent ~= rootFrame:FindFirstChild("ScanlinesOverlay") then
+				ch.BorderSizePixel = 0
+				if ch.Name == "ProgressFill" then
+					ch.BackgroundColor3 = C.Amber
+				elseif ch ~= rootFrame then
+					ch.BackgroundColor3 = C.Track
+				end
+			elseif ch:IsA("TextLabel") and ch.Name ~= "HeaderText" then
+				ch.Font = RetroTheme.Fonts.Pixel
+				ch.TextColor3 = C.Bright
+			end
+		end
+	end
+end
+
 local function updateDisplay()
 	if statusLabel then
 		if state == "Compacting" then
-			statusLabel.Text = "COMPACTING..."
-			statusLabel.TextColor3 = Color3.fromRGB(255, 195, 70)
+			statusLabel.Text = "CRUSHING..."
+			statusLabel.TextColor3 = RetroTheme.Colors.Bright
 		else
-			statusLabel.Text = string.format("SCRAP: %d / %d", storedScrap, Config.COMPACTOR_CAPACITY)
-			statusLabel.TextColor3 = Color3.fromRGB(235, 255, 235)
+			statusLabel.Text = string.format("SCRAP: %d/%d", storedScrap, Config.COMPACTOR_CAPACITY)
+			statusLabel.TextColor3 = RetroTheme.Colors.Amber
 		end
 	end
 
 	if progressFill then
 		local ratio = math.clamp(storedScrap / Config.COMPACTOR_CAPACITY, 0, 1)
+		progressFill.BackgroundColor3 = if state == "Compacting"
+			then RetroTheme.Colors.Bright
+			else RetroTheme.Colors.Amber
 		TweenService:Create(
 			progressFill,
 			TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -194,7 +227,11 @@ local function setupGridStation()
 	if sign then
 		local gui = sign:FindFirstChildOfClass("SurfaceGui")
 		if gui then
+			applyWorldTerminalTheme(gui, "> GRID_SYS // STACK")
 			gridStatusLabel = gui:FindFirstChild("StatusLabel", true) :: TextLabel?
+			if gridStatusLabel then
+				gridStatusLabel.TextColor3 = RetroTheme.Colors.Cash
+			end
 		end
 	end
 
@@ -271,6 +308,7 @@ function CompactorService.Init()
 		if screen then
 			local gui = screen:FindFirstChildOfClass("SurfaceGui")
 			if gui then
+				applyWorldTerminalTheme(gui, "> COMPACTOR_OS")
 				statusLabel = gui:FindFirstChild("StatusLabel", true) :: TextLabel?
 				progressFill = gui:FindFirstChild("ProgressFill", true) :: Frame?
 			end

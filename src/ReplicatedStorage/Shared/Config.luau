@@ -17,6 +17,11 @@ local Config = {
 	SCRAP_LIFETIME = 120,
 	TRASH_RESPAWN_DELAY = 5,
 
+	-- Low-Poly Junk Mounds / Swarms
+	PILE_PIECE_RESPAWN_DELAY = 24,
+	YARD_PILE_COUNT = 3,
+	YARD_PILE_RESPAWN_THRESHOLD = 0.85,
+
 	-- Throwing & Compactor
 	THROW_COOLDOWN = 0.16,
 	THROW_SPEED = 58,

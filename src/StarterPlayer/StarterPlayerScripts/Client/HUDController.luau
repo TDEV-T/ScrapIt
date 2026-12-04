@@ -9,9 +9,13 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 
 local PunchController = require(script.Parent:WaitForChild("PunchController"))
 local GrabController = require(script.Parent:WaitForChild("GrabController"))
+local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
+
+local COMPACTOR_STEAM_TEXTURE = "rbxassetid://118454347940956"
 
 local localPlayer = Players.LocalPlayer
 local HUDController = {}
@@ -19,254 +23,367 @@ local HUDController = {}
 local compactorStored = 0
 local compactorCapacity = Config.COMPACTOR_CAPACITY
 local compactorState = "Idle"
+local prevCompactorStored = 0
+local prevCompactorState = "Idle"
+
+local function spawnCompactorSteamBurst()
+	local compactor = workspace:FindFirstChild("Compactor")
+	local hopper = if compactor then compactor:FindFirstChild("HopperZone") else nil
+	if not hopper or not hopper:IsA("BasePart") then
+		return
+	end
+
+	local anchor = Instance.new("Part")
+	anchor.Name = "CompactorSteamAnchor"
+	anchor.Size = Vector3.new(2.6, 0.3, 2.6)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.CFrame = hopper.CFrame * CFrame.new(0, 1.1, 0)
+	anchor.Parent = workspace
+
+	local steam = Instance.new("ParticleEmitter")
+	steam.Texture = COMPACTOR_STEAM_TEXTURE
+	steam.Color = ColorSequence.new(Color3.fromRGB(175, 168, 158), Color3.fromRGB(130, 125, 118))
+	steam.LightEmission = 0.05
+	steam.LightInfluence = 0.9
+	steam.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(0.45, 2.1),
+		NumberSequenceKeypoint.new(1, 2.8),
+	})
+	steam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.6, 0.65),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	steam.Lifetime = NumberRange.new(0.45, 0.78)
+	steam.Speed = NumberRange.new(5, 11)
+	steam.SpreadAngle = Vector2.new(55, 55)
+	steam.Drag = 4
+	steam.Acceleration = Vector3.new(0, 3.5, 0)
+	steam.Rotation = NumberRange.new(0, 360)
+	steam.RotSpeed = NumberRange.new(-90, 90)
+	steam.Enabled = false
+	steam.Parent = anchor
+	steam:Emit(14)
+
+	task.delay(1.0, function()
+		if anchor.Parent then
+			anchor:Destroy()
+		end
+	end)
+end
 
 local gridPlaced = 0
 local gridLayer = 1
 
-local function addCorner(parent: GuiObject, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius)
-	c.Parent = parent
-end
-
 function HUDController.Init()
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
 	local isTouch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local C = RetroTheme.Colors
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "ScrapItHUD"
+	gui.DisplayOrder = 10
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.Parent = playerGui
 
-	-- Center Crosshair
+	-- Crisp 8-Bit Pixel Crosshair + Corner Brackets
 	local crosshair = Instance.new("Frame")
 	crosshair.Name = "Crosshair"
 	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
 	crosshair.Position = UDim2.fromScale(0.5, 0.5)
-	crosshair.Size = UDim2.fromOffset(10, 10)
-	crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	crosshair.Size = UDim2.fromOffset(6, 6)
+	crosshair.BackgroundColor3 = C.Amber
 	crosshair.BorderSizePixel = 0
 	crosshair.Parent = gui
-	addCorner(crosshair, 99)
 
 	local crosshairStroke = Instance.new("UIStroke")
 	crosshairStroke.Thickness = 2
-	crosshairStroke.Color = Color3.fromRGB(20, 20, 25)
+	crosshairStroke.Color = C.Ink
+	crosshairStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	crosshairStroke.Parent = crosshair
 
-	-- Crisp 4-tick hitmarker on punch hit confirm
+	-- Pure Pixel HitMarker (4 diagonal 2-step pixel arms, zero rotation)
 	local hitMarker = Instance.new("Frame")
 	hitMarker.Name = "HitMarker"
 	hitMarker.AnchorPoint = Vector2.new(0.5, 0.5)
 	hitMarker.Position = UDim2.fromScale(0.5, 0.5)
-	hitMarker.Size = UDim2.fromOffset(22, 22)
+	hitMarker.Size = UDim2.fromOffset(24, 24)
 	hitMarker.BackgroundTransparency = 1
 	hitMarker.Visible = false
 	hitMarker.Parent = gui
 
 	local hitTicks: { Frame } = {}
 	for _, spec in {
-		{ x = -7, y = -7, rot = 45 },
-		{ x = 7, y = -7, rot = -45 },
-		{ x = -7, y = 7, rot = -45 },
-		{ x = 7, y = 7, rot = 45 },
+		{ x = -5, y = -5 }, { x = -9, y = -9 },
+		{ x = 5, y = -5 }, { x = 9, y = -9 },
+		{ x = -5, y = 5 }, { x = -9, y = 9 },
+		{ x = 5, y = 5 }, { x = 9, y = 9 },
 	} do
-		local tickFrame = Instance.new("Frame")
-		tickFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-		tickFrame.Position = UDim2.new(0.5, spec.x, 0.5, spec.y)
-		tickFrame.Size = UDim2.fromOffset(3, 9)
-		tickFrame.Rotation = spec.rot
-		tickFrame.BackgroundColor3 = Color3.fromRGB(255, 220, 100)
-		tickFrame.BorderSizePixel = 0
-		tickFrame.Parent = hitMarker
-		addCorner(tickFrame, 2)
-		table.insert(hitTicks, tickFrame)
+		local px = Instance.new("Frame")
+		px.AnchorPoint = Vector2.new(0.5, 0.5)
+		px.Position = UDim2.new(0.5, spec.x, 0.5, spec.y)
+		px.Size = UDim2.fromOffset(4, 4)
+		px.BackgroundColor3 = C.Bright
+		px.BorderSizePixel = 0
+		px.Parent = hitMarker
+
+		local s = Instance.new("UIStroke")
+		s.Thickness = 1
+		s.Color = C.Ink
+		s.Parent = px
+
+		table.insert(hitTicks, px)
 	end
 
 	local hitMarkerTimer = 0
 	Remotes.Get("TrashDamaged").OnClientEvent:Connect(function(_t: unknown, _hp: unknown, _m: unknown, hitPos: unknown)
 		local cam = workspace.CurrentCamera
 		if cam and typeof(hitPos) == "Vector3" and (cam.CFrame.Position - hitPos).Magnitude <= Config.PUNCH_RANGE + 5 then
-			hitMarkerTimer = 0.13
+			task.delay(0.035, function()
+				hitMarkerTimer = 0.13
+			end)
 		end
 	end)
 
-	-- Target / Prompt Label below crosshair
+	-- CRT Target / Prompt Readout below crosshair
 	local targetFrame = Instance.new("Frame")
 	targetFrame.Name = "TargetPrompt"
 	targetFrame.AnchorPoint = Vector2.new(0.5, 0)
 	targetFrame.Position = UDim2.new(0.5, 0, 0.5, 24)
-	targetFrame.Size = UDim2.fromOffset(270, 44)
-	targetFrame.BackgroundColor3 = Color3.fromRGB(20, 24, 30)
-	targetFrame.BackgroundTransparency = 0.25
+	targetFrame.Size = UDim2.fromOffset(296, 48)
 	targetFrame.Visible = false
 	targetFrame.Parent = gui
-	addCorner(targetFrame, 8)
+	RetroTheme.StylePanel(targetFrame, C.Amber, C.Bg, 0.14)
+	RetroTheme.AddCornerTicks(targetFrame, C.Bright, 3)
+	RetroTheme.AddScanlines(targetFrame, 6, 0.86)
 
 	local targetLabel = Instance.new("TextLabel")
 	targetLabel.Size = UDim2.new(1, -16, 0, 22)
 	targetLabel.Position = UDim2.fromOffset(8, 4)
 	targetLabel.BackgroundTransparency = 1
-	targetLabel.Font = Enum.Font.GothamBold
-	targetLabel.TextSize = 14
-	targetLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	targetLabel.Font = RetroTheme.Fonts.Mono
+	targetLabel.TextSize = 15
+	targetLabel.TextColor3 = C.Bright
 	targetLabel.Text = ""
+	targetLabel.ZIndex = 4
 	targetLabel.Parent = targetFrame
 
 	local hpTrack = Instance.new("Frame")
-	hpTrack.Size = UDim2.new(1, -24, 0, 8)
-	hpTrack.Position = UDim2.fromOffset(12, 30)
-	hpTrack.BackgroundColor3 = Color3.fromRGB(45, 50, 60)
+	hpTrack.Size = UDim2.new(1, -20, 0, 10)
+	hpTrack.Position = UDim2.fromOffset(10, 31)
+	hpTrack.BackgroundColor3 = C.Track
 	hpTrack.BorderSizePixel = 0
+	hpTrack.ZIndex = 3
 	hpTrack.Parent = targetFrame
-	addCorner(hpTrack, 4)
+
+	local hpTrackStroke = Instance.new("UIStroke")
+	hpTrackStroke.Color = C.Dim
+	hpTrackStroke.Thickness = 1
+	hpTrackStroke.Parent = hpTrack
 
 	local hpFill = Instance.new("Frame")
 	hpFill.Size = UDim2.fromScale(1, 1)
-	hpFill.BackgroundColor3 = Color3.fromRGB(255, 165, 55)
+	hpFill.BackgroundColor3 = C.Amber
 	hpFill.BorderSizePixel = 0
+	hpFill.ZIndex = 4
 	hpFill.Parent = hpTrack
-	addCorner(hpFill, 4)
 
-	-- Bottom-Left Inventory + Compactor + Grid Card
+	-- Bottom-Left CRT System Telemetry Card
 	local statsCard = Instance.new("Frame")
 	statsCard.Name = "StatsCard"
 	statsCard.AnchorPoint = Vector2.new(0, 1)
-	statsCard.Position = UDim2.new(0, 22, 1, -22)
-	statsCard.Size = UDim2.fromOffset(300, 146)
-	statsCard.BackgroundColor3 = Color3.fromRGB(18, 22, 28)
-	statsCard.BackgroundTransparency = 0.18
+	statsCard.Position = UDim2.new(0, 20, 1, -20)
+	statsCard.Size = UDim2.fromOffset(332, 192)
 	statsCard.Parent = gui
-	addCorner(statsCard, 12)
+	RetroTheme.StylePanel(statsCard, C.Dim, C.Bg, 0.12)
+	RetroTheme.AddCornerTicks(statsCard, C.Bright, 4)
+	RetroTheme.AddScanlines(statsCard, 22, 0.85)
 
-	local cardStroke = Instance.new("UIStroke")
-	cardStroke.Color = Color3.fromRGB(70, 82, 98)
-	cardStroke.Thickness = 1.5
-	cardStroke.Parent = statsCard
+	local statsHeader = RetroTheme.AddHeaderSlab(statsCard, "> SYS // SCRAP_OS v1.0", 20)
 
 	local scrapTitle = Instance.new("TextLabel")
-	scrapTitle.Size = UDim2.new(1, -24, 0, 24)
-	scrapTitle.Position = UDim2.fromOffset(12, 10)
+	scrapTitle.Size = UDim2.new(1, -20, 0, 24)
+	scrapTitle.Position = UDim2.fromOffset(10, 26)
 	scrapTitle.BackgroundTransparency = 1
-	scrapTitle.Font = Enum.Font.GothamBlack
+	scrapTitle.Font = RetroTheme.Fonts.Pixel
 	scrapTitle.TextSize = 18
 	scrapTitle.TextXAlignment = Enum.TextXAlignment.Left
-	scrapTitle.TextColor3 = Color3.fromRGB(255, 205, 80)
-	scrapTitle.Text = "SCRAP: 0 / " .. tostring(Config.MAX_SCRAP)
+	scrapTitle.TextColor3 = C.Bright
+	scrapTitle.Text = string.format("SCRAP: 00/%02d", Config.MAX_SCRAP)
+	scrapTitle.ZIndex = 4
 	scrapTitle.Parent = statsCard
 
-	local scrapBarBg = Instance.new("Frame")
-	scrapBarBg.Size = UDim2.new(1, -24, 0, 8)
-	scrapBarBg.Position = UDim2.fromOffset(12, 36)
-	scrapBarBg.BackgroundColor3 = Color3.fromRGB(40, 46, 56)
-	scrapBarBg.BorderSizePixel = 0
-	scrapBarBg.Parent = statsCard
-	addCorner(scrapBarBg, 4)
-
-	local scrapBarFill = Instance.new("Frame")
-	scrapBarFill.Size = UDim2.fromScale(0, 1)
-	scrapBarFill.BackgroundColor3 = Color3.fromRGB(255, 185, 55)
-	scrapBarFill.BorderSizePixel = 0
-	scrapBarFill.Parent = scrapBarBg
-	addCorner(scrapBarFill, 4)
+	local _, scrapCells = RetroTheme.BuildSegmentedBar(
+		statsCard,
+		Config.MAX_SCRAP,
+		UDim2.fromOffset(10, 52),
+		UDim2.new(1, -20, 0, 12)
+	)
 
 	local cubeTitle = Instance.new("TextLabel")
-	cubeTitle.Size = UDim2.new(1, -24, 0, 24)
-	cubeTitle.Position = UDim2.fromOffset(12, 50)
+	cubeTitle.Size = UDim2.new(1, -20, 0, 22)
+	cubeTitle.Position = UDim2.fromOffset(10, 72)
 	cubeTitle.BackgroundTransparency = 1
-	cubeTitle.Font = Enum.Font.GothamBlack
+	cubeTitle.Font = RetroTheme.Fonts.Pixel
 	cubeTitle.TextSize = 17
 	cubeTitle.TextXAlignment = Enum.TextXAlignment.Left
-	cubeTitle.TextColor3 = Color3.fromRGB(100, 225, 255)
-	cubeTitle.Text = "CUBES IN BAG: 0 / " .. tostring(Config.MAX_CUBES)
+	cubeTitle.TextColor3 = C.Cube
+	cubeTitle.Text = string.format("CUBES: 0/%d", Config.MAX_CUBES)
+	cubeTitle.ZIndex = 4
 	cubeTitle.Parent = statsCard
 
 	local compLabel = Instance.new("TextLabel")
-	compLabel.Size = UDim2.new(1, -24, 0, 20)
-	compLabel.Position = UDim2.fromOffset(12, 78)
+	compLabel.Size = UDim2.new(1, -20, 0, 20)
+	compLabel.Position = UDim2.fromOffset(10, 98)
 	compLabel.BackgroundTransparency = 1
-	compLabel.Font = Enum.Font.GothamBold
-	compLabel.TextSize = 13
+	compLabel.Font = RetroTheme.Fonts.Mono
+	compLabel.TextSize = 15
 	compLabel.TextXAlignment = Enum.TextXAlignment.Left
-	compLabel.TextColor3 = Color3.fromRGB(190, 225, 235)
-	compLabel.Text = string.format("COMPACTOR: 0/%d  |  STACKED: 0 (L1)", Config.COMPACTOR_CAPACITY)
+	compLabel.TextColor3 = C.Amber
+	compLabel.Text = string.format("COMPACTOR: 0/%d | STK: 0 (L1)", Config.COMPACTOR_CAPACITY)
+	compLabel.ZIndex = 4
 	compLabel.Parent = statsCard
 
+	local _, compCells = RetroTheme.BuildSegmentedBar(
+		statsCard,
+		Config.COMPACTOR_CAPACITY,
+		UDim2.fromOffset(10, 121),
+		UDim2.new(1, -20, 0, 10)
+	)
+
+	local divider = Instance.new("Frame")
+	divider.Size = UDim2.new(1, -20, 0, 1)
+	divider.Position = UDim2.fromOffset(10, 140)
+	divider.BackgroundColor3 = C.Dim
+	divider.BorderSizePixel = 0
+	divider.ZIndex = 3
+	divider.Parent = statsCard
+
 	local subStats = Instance.new("TextLabel")
-	subStats.Size = UDim2.new(1, -24, 0, 24)
-	subStats.Position = UDim2.fromOffset(12, 110)
+	subStats.Size = UDim2.new(1, -20, 0, 28)
+	subStats.Position = UDim2.fromOffset(10, 150)
 	subStats.BackgroundTransparency = 1
-	subStats.Font = Enum.Font.GothamBlack
-	subStats.TextSize = 16
+	subStats.Font = RetroTheme.Fonts.Pixel
+	subStats.TextSize = 20
 	subStats.TextXAlignment = Enum.TextXAlignment.Left
-	subStats.TextColor3 = Color3.fromRGB(130, 245, 165)
-	subStats.Text = "CASH: $0"
+	subStats.TextColor3 = C.Cash
+	subStats.Text = "CREDITS: $0"
+	subStats.ZIndex = 4
 	subStats.Parent = statsCard
 
-	-- Top-Left Controls Card
+	-- Top-Left CRT Controls Card (kept clear below Roblox topbar >= 64px)
 	local controlsCard = Instance.new("Frame")
-	controlsCard.Position = UDim2.fromOffset(22, 22)
-	controlsCard.Size = UDim2.fromOffset(330, 114)
-	controlsCard.BackgroundColor3 = Color3.fromRGB(18, 22, 28)
-	controlsCard.BackgroundTransparency = 0.28
+	controlsCard.Name = "ControlsTerminal"
+	controlsCard.Position = UDim2.fromOffset(20, 66)
+	controlsCard.Size = UDim2.fromOffset(376, 124)
 	controlsCard.Parent = gui
-	addCorner(controlsCard, 10)
+	RetroTheme.StylePanel(controlsCard, C.Dim, C.Bg, 0.2)
+	RetroTheme.AddCornerTicks(controlsCard, C.Amber, 3)
+	RetroTheme.AddScanlines(controlsCard, 15, 0.87)
+
+	RetroTheme.AddHeaderSlab(controlsCard, "> CMD // FIELD_OPS", 20)
 
 	local controlsText = Instance.new("TextLabel")
-	controlsText.Size = UDim2.new(1, -20, 1, -16)
-	controlsText.Position = UDim2.fromOffset(10, 8)
+	controlsText.Size = UDim2.new(1, -18, 1, -26)
+	controlsText.Position = UDim2.fromOffset(10, 24)
 	controlsText.BackgroundTransparency = 1
-	controlsText.Font = Enum.Font.GothamMedium
-	controlsText.TextSize = 13
+	controlsText.Font = RetroTheme.Fonts.Mono
+	controlsText.TextSize = 15
 	controlsText.TextXAlignment = Enum.TextXAlignment.Left
 	controlsText.TextYAlignment = Enum.TextYAlignment.Top
-	controlsText.TextColor3 = Color3.fromRGB(230, 236, 245)
+	controlsText.TextColor3 = C.Amber
 	controlsText.Text = if isTouch
-		then "[แตะขยะ] ต่อยขยะ -> ดรอป 1 Scrap\n[เล็ง + แตะ] เก็บ Scrap เข้าตัว\n[เล็งเครื่องบีบ + แตะ] ใส่ Scrap (ครบ 5 -> ก้อนขยะ)\n[เล็งก้อนขยะ + แตะ] เก็บ -> ใส่เครื่องขาย (ต่อขึ้น Grid 4x4!)"
-		else "[Click ซ้าย / F] ต่อยขยะ -> ดรอป 1 Scrap\n[เล็ง + กด E] เก็บ Scrap เข้าตัว\n[เล็งเครื่องบีบ + กด E] ใส่ Scrap (ครบ 5 -> ก้อนขยะ)\n[เล็งก้อนขยะ + กด E] เก็บ -> ใส่เครื่องขาย (ต่อขึ้น Grid 4x4!)"
+		then "> [แตะขยะ] ต่อยกองขยะ -> ดรอป Scrap\n> [เล็ง + แตะ] เก็บเข้ากระเป๋า\n> [เครื่องบีบ] ใส่ครบ 5 -> ก้อนขยะ\n> [จุดขาย] วางก้อนบน Grid 4x4!"
+		else "> [LMB / F]  ต่อยกองขยะ -> ดรอป Scrap\n> [E]        เก็บ Scrap / ใส่เครื่องบีบ\n> [E] ก้อน   เก็บก้อนขยะ (ครบ 5 ชิ้น)\n> [E] จุดขาย ขาย & ต่อก้อน Grid 4x4!"
+	controlsText.ZIndex = 4
 	controlsText.Parent = controlsCard
 
-	-- Mobile Context Action Button (bottom-right)
+	-- Mobile Context Action Button (bottom-right, >= 52 units)
 	local mobileActionBtn = Instance.new("TextButton")
 	mobileActionBtn.Name = "MobileActionButton"
 	mobileActionBtn.AnchorPoint = Vector2.new(1, 1)
 	mobileActionBtn.Position = UDim2.new(1, -24, 1, -110)
-	mobileActionBtn.Size = UDim2.fromOffset(158, 56)
-	mobileActionBtn.BackgroundColor3 = Color3.fromRGB(55, 165, 230)
-	mobileActionBtn.Font = Enum.Font.GothamBlack
-	mobileActionBtn.TextSize = 16
-	mobileActionBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	mobileActionBtn.Text = "เก็บ"
+	mobileActionBtn.Size = UDim2.fromOffset(172, 58)
+	mobileActionBtn.BackgroundColor3 = C.Amber
+	mobileActionBtn.BorderSizePixel = 0
+	mobileActionBtn.Font = RetroTheme.Fonts.Mono
+	mobileActionBtn.TextSize = 17
+	mobileActionBtn.TextColor3 = C.Ink
+	mobileActionBtn.Text = "> INTERACT"
 	mobileActionBtn.Visible = false
 	mobileActionBtn.Parent = gui
-	addCorner(mobileActionBtn, 14)
+	RetroTheme.AddCornerTicks(mobileActionBtn, C.Bright, 4)
+
+	local mobileStroke = Instance.new("UIStroke")
+	mobileStroke.Color = C.Bright
+	mobileStroke.Thickness = 2
+	mobileStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	mobileStroke.Parent = mobileActionBtn
 
 	mobileActionBtn.Activated:Connect(function()
 		GrabController.PerformContextInteract()
 	end)
+
+	local prevScrap = 0
+	local prevCash = 0
+	-- Follow LihFolk UI Spec: flash colour rather than mutating TextSize
+	local function flashLabel(lbl: TextLabel, baseColor: Color3)
+		lbl.TextColor3 = C.Flash
+		TweenService:Create(
+			lbl,
+			TweenInfo.new(0.20, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ TextColor3 = baseColor }
+		):Play()
+	end
 
 	local function refreshStats()
 		local scrap = (localPlayer:GetAttribute("Scrap") :: number?) or 0
 		local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
 		local cash = (localPlayer:GetAttribute("Cash") :: number?) or 0
 
-		scrapTitle.Text = string.format("SCRAP: %d / %d", scrap, Config.MAX_SCRAP)
-		local ratio = math.clamp(scrap / Config.MAX_SCRAP, 0, 1)
-		TweenService:Create(
-			scrapBarFill,
-			TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Size = UDim2.fromScale(ratio, 1) }
-		):Play()
+		scrapTitle.Text = string.format("SCRAP: %02d/%02d", scrap, Config.MAX_SCRAP)
+		local scrapCol = if scrap >= Config.MAX_SCRAP then C.Alert else C.Bright
+		if scrap > prevScrap then
+			flashLabel(scrapTitle, scrapCol)
+		else
+			scrapTitle.TextColor3 = scrapCol
+		end
+		prevScrap = scrap
 
-		cubeTitle.Text = string.format("CUBES IN BAG: %d / %d", cubesInBag, Config.MAX_CUBES)
+		RetroTheme.UpdateSegmentedBar(
+			scrapCells,
+			math.clamp(scrap, 0, Config.MAX_SCRAP),
+			if scrap >= Config.MAX_SCRAP then C.Alert else C.Amber
+		)
+
+		cubeTitle.Text = string.format("CUBES: %d/%d", cubesInBag, Config.MAX_CUBES)
 
 		local compStr = if compactorState == "Compacting"
-			then "COMPACTING"
+			then "CRUSHING"
 			else string.format("%d/%d", compactorStored, compactorCapacity)
-		compLabel.Text = string.format("COMPACTOR: %s  |  STACKED: %d (L%d)", compStr, gridPlaced, gridLayer)
+		compLabel.Text = string.format("COMPACTOR: %s | STK:%d (L%d)", compStr, gridPlaced, gridLayer)
 
-		subStats.Text = string.format("CASH: $%d", cash)
+		local filledComp = if compactorState == "Compacting"
+			then Config.COMPACTOR_CAPACITY
+			else math.clamp(compactorStored, 0, Config.COMPACTOR_CAPACITY)
+		RetroTheme.UpdateSegmentedBar(
+			compCells,
+			filledComp,
+			if compactorState == "Compacting" then C.Bright else C.Amber
+		)
+
+		subStats.Text = string.format("CREDITS: $%d", cash)
+		if cash > prevCash then
+			flashLabel(subStats, C.Cash)
+		end
+		prevCash = cash
 	end
 
 	localPlayer:GetAttributeChangedSignal("Scrap"):Connect(refreshStats)
@@ -275,57 +392,111 @@ function HUDController.Init()
 	refreshStats()
 
 	local toastLabel = Instance.new("TextLabel")
+	toastLabel.Name = "TerminalToast"
 	toastLabel.AnchorPoint = Vector2.new(0.5, 0)
-	toastLabel.Position = UDim2.new(0.5, 0, 0.14, 0)
-	toastLabel.Size = UDim2.fromOffset(330, 38)
-	toastLabel.BackgroundColor3 = Color3.fromRGB(30, 145, 75)
+	toastLabel.Position = UDim2.new(0.5, 0, 0.12, 0)
+	toastLabel.Size = UDim2.fromOffset(390, 40)
+	toastLabel.BackgroundColor3 = C.Bg
+	toastLabel.BorderSizePixel = 0
 	toastLabel.BackgroundTransparency = 1
 	toastLabel.TextTransparency = 1
-	toastLabel.Font = Enum.Font.GothamBlack
-	toastLabel.TextSize = 18
-	toastLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	toastLabel.Font = RetroTheme.Fonts.Mono
+	toastLabel.TextSize = 16
+	toastLabel.TextColor3 = C.Ink
 	toastLabel.Text = ""
+	toastLabel.ZIndex = 8
 	toastLabel.Parent = gui
-	addCorner(toastLabel, 8)
 
-	local function showToast(msg: string, bg: Color3)
-		toastLabel.Text = msg
-		toastLabel.BackgroundColor3 = bg
-		toastLabel.BackgroundTransparency = 0.15
+	local toastStroke = Instance.new("UIStroke")
+	toastStroke.Color = C.Bright
+	toastStroke.Thickness = 2
+	toastStroke.Transparency = 1
+	toastStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	toastStroke.Parent = toastLabel
+
+	local toastToken = 0
+	local function showToast(msg: string, accentBg: Color3)
+		toastToken += 1
+		local myToken = toastToken
+		toastLabel.Text = "> " .. string.upper(msg)
+		toastLabel.BackgroundColor3 = accentBg
+		toastLabel.BackgroundTransparency = 0.06
 		toastLabel.TextTransparency = 0
-		task.delay(1.4, function()
-			TweenService:Create(toastLabel, TweenInfo.new(0.35), {
+		toastStroke.Transparency = 0
+
+		task.delay(1.45, function()
+			if toastToken ~= myToken then
+				return
+			end
+			TweenService:Create(toastLabel, TweenInfo.new(0.3), {
 				BackgroundTransparency = 1,
 				TextTransparency = 1,
+			}):Play()
+			TweenService:Create(toastStroke, TweenInfo.new(0.3), {
+				Transparency = 1,
 			}):Play()
 		end)
 	end
 
+	local prevNotifiedScrap = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+	localPlayer:GetAttributeChangedSignal("Scrap"):Connect(function()
+		local scrapNow = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+		if scrapNow >= Config.MAX_SCRAP and prevNotifiedScrap < Config.MAX_SCRAP then
+			showToast("SCRAP BAG FULL! FEED COMPACTOR!", C.Bright)
+		end
+		prevNotifiedScrap = scrapNow
+	end)
+
+	localPlayer:GetAttributeChangedSignal("BagFullWarnAt"):Connect(function()
+		local warnMsg = localPlayer:GetAttribute("BagFullWarn")
+		if typeof(warnMsg) == "string" and #warnMsg > 0 then
+			showToast(warnMsg, C.Alert)
+			flashLabel(scrapTitle, C.Alert)
+		end
+	end)
+
 	Remotes.Get("CubeSold").OnClientEvent:Connect(function(_pos: unknown, amount: unknown, customText: unknown)
-		local label = if typeof(customText) == "string" then customText else "Placed!"
-		showToast(string.format("%s +$%s", label, tostring(amount)), Color3.fromRGB(35, 160, 80))
+		local label = if typeof(customText) == "string" then customText else "PLACED!"
+		showToast(string.format("%s +$%s", label, tostring(amount)), C.Cash)
 	end)
 
 	Remotes.Get("CompactorUpdated").OnClientEvent:Connect(function(stored: unknown, cap: unknown, state: unknown)
-		if typeof(stored) == "number" then
-			compactorStored = stored
-		end
+		local nextStored = if typeof(stored) == "number" then stored else compactorStored
+		local nextState = if typeof(state) == "string" then state else compactorState
+
+		compactorStored = nextStored
 		if typeof(cap) == "number" then
 			compactorCapacity = cap
 		end
-		if typeof(state) == "string" then
-			compactorState = state
-		end
+		compactorState = nextState
 		refreshStats()
 
-		if state == "Compacting" then
-			showToast("Compacting Trash Cube...", Color3.fromRGB(215, 140, 30))
-		elseif stored == 0 and state == "Idle" then
-			local made = (localPlayer:GetAttribute("CubesMade") :: number?) or 0
-			if made > 0 then
-				showToast("Trash Cube Ready! Press E to Collect!", Color3.fromRGB(55, 130, 210))
+		if nextStored > prevCompactorStored and nextState ~= "Compacting" then
+			SfxPlayer.Play("CompactorFeed", 0.96 + math.random() * 0.12, 0.82)
+		end
+
+		if nextState == "Compacting" then
+			if prevCompactorState ~= "Compacting" then
+				task.delay(0.35, function()
+					SfxPlayer.Play("CompactorSlam", 0.96, 0.90)
+					spawnCompactorSteamBurst()
+				end)
+			end
+			showToast("COMPACTING TRASH CUBE...", C.Amber)
+		elseif nextState == "Idle" then
+			if prevCompactorState == "Compacting" then
+				SfxPlayer.Play("CubeEject", 1.0, 0.88)
+			end
+			if nextStored == 0 then
+				local made = (localPlayer:GetAttribute("CubesMade") :: number?) or 0
+				if made > 0 then
+					showToast("CUBE READY! [E] TO COLLECT", C.Bright)
+				end
 			end
 		end
+
+		prevCompactorStored = nextStored
+		prevCompactorState = nextState
 	end)
 
 	Remotes.Get("GridUpdated").OnClientEvent:Connect(function(placed: unknown, layer: unknown)
@@ -338,7 +509,17 @@ function HUDController.Init()
 		refreshStats()
 	end)
 
+	local cursorAccum = 0
+	local cursorVisible = true
+
 	RunService.RenderStepped:Connect(function(dt: number)
+		cursorAccum += dt
+		if cursorAccum >= 0.48 then
+			cursorAccum = 0
+			cursorVisible = not cursorVisible
+			statsHeader.Text = if cursorVisible then "> SYS // SCRAP_OS v1.0  _" else "> SYS // SCRAP_OS v1.0   "
+		end
+
 		if hitMarkerTimer > 0 then
 			hitMarkerTimer = math.max(0, hitMarkerTimer - dt)
 			local alpha = math.clamp(hitMarkerTimer / 0.13, 0, 1)
@@ -351,69 +532,74 @@ function HUDController.Init()
 		elseif hitMarker.Visible then
 			hitMarker.Visible = false
 		end
+
 		local ctx = GrabController.GetLookContext()
 
 		if ctx.Kind == "Scrap" then
-			crosshair.Size = UDim2.fromOffset(14, 14)
-			crosshair.BackgroundColor3 = Color3.fromRGB(255, 225, 95)
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Bright
 
 			targetFrame.Visible = true
 			hpTrack.Visible = false
-			targetFrame.Size = UDim2.fromOffset(225, 32)
-			targetLabel.Text = if isTouch then "[แตะ] เก็บ Scrap เข้าตัว" else "[กด E] เก็บ Scrap เข้าตัว"
+			targetFrame.Size = UDim2.fromOffset(250, 32)
+			targetLabel.TextColor3 = C.Bright
+			targetLabel.Text = if isTouch then "> [TAP] เก็บ Scrap เข้าตัว" else "> [E] เก็บ Scrap เข้าตัว"
 
 			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "เก็บ Scrap"
-			mobileActionBtn.BackgroundColor3 = Color3.fromRGB(225, 165, 50)
+			mobileActionBtn.Text = "> COLLECT SCRAP"
+			mobileActionBtn.BackgroundColor3 = C.Bright
 			return
 		end
 
 		if ctx.Kind == "TrashCube" then
-			crosshair.Size = UDim2.fromOffset(14, 14)
-			crosshair.BackgroundColor3 = Color3.fromRGB(95, 235, 255)
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Cube
 
 			targetFrame.Visible = true
 			hpTrack.Visible = false
-			targetFrame.Size = UDim2.fromOffset(265, 32)
-			targetLabel.Text = if isTouch then "[แตะ] เก็บก้อนขยะเข้ากระเป๋า" else "[กด E] เก็บก้อนขยะเข้ากระเป๋า"
+			targetFrame.Size = UDim2.fromOffset(290, 32)
+			targetLabel.TextColor3 = C.Cube
+			targetLabel.Text = if isTouch then "> [TAP] เก็บก้อนขยะเข้ากระเป๋า" else "> [E] เก็บก้อนขยะเข้ากระเป๋า"
 
 			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "เก็บก้อนขยะ"
-			mobileActionBtn.BackgroundColor3 = Color3.fromRGB(55, 165, 230)
+			mobileActionBtn.Text = "> GRAB CUBE"
+			mobileActionBtn.BackgroundColor3 = C.Cube
 			return
 		end
 
 		if ctx.Kind == "GridStation" then
-			crosshair.Size = UDim2.fromOffset(14, 14)
-			crosshair.BackgroundColor3 = Color3.fromRGB(100, 245, 175)
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Cash
 
 			targetFrame.Visible = true
 			hpTrack.Visible = false
-			targetFrame.Size = UDim2.fromOffset(320, 32)
+			targetFrame.Size = UDim2.fromOffset(336, 32)
+			targetLabel.TextColor3 = C.Cash
 			targetLabel.Text = if isTouch
-				then string.format("[แตะ] ขาย & ต่อก้อนขยะ (ชั้น %d | รวม %d)", gridLayer, gridPlaced)
-				else string.format("[กด E] ขาย & ต่อก้อนขยะ (ชั้น %d | รวม %d)", gridLayer, gridPlaced)
+				then string.format("> [TAP] ขาย & ต่อก้อน (L%d | %d)", gridLayer, gridPlaced)
+				else string.format("> [E] ขาย & ต่อก้อน (L%d | %d)", gridLayer, gridPlaced)
 
 			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "ขาย & ต่อก้อน"
-			mobileActionBtn.BackgroundColor3 = Color3.fromRGB(50, 185, 125)
+			mobileActionBtn.Text = "> SELL & STACK"
+			mobileActionBtn.BackgroundColor3 = C.Cash
 			return
 		end
 
 		if ctx.Kind == "Compactor" then
-			crosshair.Size = UDim2.fromOffset(13, 13)
-			crosshair.BackgroundColor3 = Color3.fromRGB(100, 235, 130)
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Bright
 
 			targetFrame.Visible = true
 			hpTrack.Visible = false
-			targetFrame.Size = UDim2.fromOffset(280, 32)
+			targetFrame.Size = UDim2.fromOffset(296, 32)
+			targetLabel.TextColor3 = C.Bright
 			targetLabel.Text = if isTouch
-				then "[แตะ] ใส่ Scrap เข้าเครื่องบีบ!"
-				else "[กด E] ใส่ Scrap เข้าเครื่องบีบ!"
+				then "> [TAP] ใส่ Scrap เข้าเครื่องบีบ"
+				else "> [E] ใส่ Scrap เข้าเครื่องบีบ"
 
 			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "ใส่เครื่องบีบ"
-			mobileActionBtn.BackgroundColor3 = Color3.fromRGB(55, 185, 95)
+			mobileActionBtn.Text = "> FEED HOPPER"
+			mobileActionBtn.BackgroundColor3 = C.Bright
 			return
 		end
 
@@ -425,19 +611,20 @@ function HUDController.Init()
 			local maxHp = (hoveredTrash:GetAttribute("MaxHP") :: number?) or 1
 			local displayName = (hoveredTrash:GetAttribute("DisplayName") :: string?) or hoveredTrash.Name
 
-			crosshair.Size = UDim2.fromOffset(14, 14)
-			crosshair.BackgroundColor3 = Color3.fromRGB(255, 180, 60)
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Bright
 
 			targetFrame.Visible = true
 			hpTrack.Visible = true
-			targetFrame.Size = UDim2.fromOffset(250, 44)
-			targetLabel.Text = string.format("%s  (%d / %d)", displayName, hp, maxHp)
+			targetFrame.Size = UDim2.fromOffset(276, 48)
+			targetLabel.TextColor3 = C.Bright
+			targetLabel.Text = string.format("%s [%d/%d]", string.upper(displayName), hp, maxHp)
 			hpFill.Size = UDim2.fromScale(math.clamp(hp / math.max(maxHp, 1), 0, 1), 1)
 			return
 		end
 
-		crosshair.Size = UDim2.fromOffset(10, 10)
-		crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		crosshair.Size = UDim2.fromOffset(6, 6)
+		crosshair.BackgroundColor3 = C.Amber
 		targetFrame.Visible = false
 	end)
 end

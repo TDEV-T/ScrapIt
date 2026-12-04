@@ -10,8 +10,10 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 
 local PunchController = require(script.Parent:WaitForChild("PunchController"))
+local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 
 local localPlayer = Players.LocalPlayer
 local GrabController = {}
@@ -33,6 +35,76 @@ local touchStartTime = 0
 -- Rapid hold state
 local holdingFeed = false
 local holdingPunch = false
+
+-- Core loop juice state
+local pickupStreak = 0
+local lastPickupAt = 0
+local lastBagWarnAt = 0
+
+local function warnBagFull(msg: string)
+	local now = os.clock()
+	if now - lastBagWarnAt < 1.1 then
+		return
+	end
+	lastBagWarnAt = now
+	SfxPlayer.Play("BagFull", 0.97 + math.random() * 0.06, 0.78)
+	localPlayer:SetAttribute("BagFullWarn", msg)
+	localPlayer:SetAttribute("BagFullWarnAt", now)
+end
+
+local function spawnCashPopup(pos: Vector3, amount: number)
+	local anchor = Instance.new("Part")
+	anchor.Name = "CashPopAnchor"
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Transparency = 1
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Position = pos + Vector3.new(0, 2.2, 0)
+	anchor.Parent = workspace
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(140, 48)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 90
+	bb.Adornee = anchor
+	bb.Parent = anchor
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = RetroTheme.Fonts.Pixel
+	lbl.Text = string.format("+$%d", math.floor(amount))
+	lbl.TextScaled = true
+	lbl.TextColor3 = RetroTheme.Colors.Cash
+	lbl.TextStrokeColor3 = RetroTheme.Colors.Ink
+	lbl.TextStrokeTransparency = 0.05
+	lbl.Parent = bb
+
+	local rise = TweenService:Create(
+		anchor,
+		TweenInfo.new(0.85, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out),
+		{ Position = pos + Vector3.new(0, 5.4, 0) }
+	)
+	rise:Play()
+
+	task.delay(0.4, function()
+		if lbl.Parent then
+			TweenService:Create(
+				lbl,
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ TextTransparency = 1, TextStrokeTransparency = 1 }
+			):Play()
+		end
+	end)
+
+	task.delay(0.9, function()
+		if anchor.Parent then
+			anchor:Destroy()
+		end
+	end)
+end
 local lastFeedTime = 0
 
 local function buildInteractRayParams(): RaycastParams
@@ -277,6 +349,7 @@ function GrabController.TryFeedCompactor()
 
 	local assistHopper = GrabController.IsNearCompactor()
 	Remotes.Get("ThrowScrap"):FireServer(targetPoint, assistHopper)
+	SfxPlayer.Play("ThrowScrap", 0.96 + math.random() * 0.12, 0.72)
 end
 
 local function collectScrapPart(part: BasePart)
@@ -285,6 +358,7 @@ local function collectScrapPart(part: BasePart)
 	end
 	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
 	if scrapCount >= Config.MAX_SCRAP then
+		warnBagFull("SCRAP BAG FULL! Toss Scrap in Compactor!")
 		return
 	end
 	local scrapId = part:GetAttribute("ScrapId")
@@ -295,6 +369,17 @@ local function collectScrapPart(part: BasePart)
 	part:SetAttribute("ClientClaimed", true)
 	clearHoverHighlight()
 	animateMagnetPickup(part)
+
+	local now = os.clock()
+	if now - lastPickupAt <= 1.65 then
+		pickupStreak = math.min(10, pickupStreak + 1)
+	else
+		pickupStreak = 0
+	end
+	lastPickupAt = now
+	local pitch = 0.96 + (pickupStreak / 10) * 0.42
+	SfxPlayer.Play("PickupScrap", pitch, 0.85)
+
 	Remotes.Get("PickupScrap"):FireServer(scrapId)
 end
 
@@ -304,12 +389,14 @@ local function collectCubePart(cube: BasePart)
 	end
 	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
 	if cubesInBag >= Config.MAX_CUBES then
+		warnBagFull("CUBE BAG FULL! Stack at Grid!")
 		return
 	end
 
 	cube:SetAttribute("ClientClaimed", true)
 	clearHoverHighlight()
 	animateMagnetPickup(cube)
+	SfxPlayer.Play("PickupCube", 0.98 + math.random() * 0.08, 0.90)
 	Remotes.Get("PickupCube"):FireServer(cube)
 end
 
@@ -318,6 +405,7 @@ local function placeCubeOnGrid()
 	if cubesInBag <= 0 then
 		return
 	end
+	SfxPlayer.Play("GridPlace", 0.96 + math.random() * 0.10, 0.88)
 	Remotes.Get("PlaceCubeOnGrid"):FireServer()
 end
 
@@ -438,14 +526,18 @@ function GrabController.Init()
 		end
 	end)
 
-	Remotes.Get("CubeSold").OnClientEvent:Connect(function(pos: unknown, _amount: unknown)
+	Remotes.Get("CubeSold").OnClientEvent:Connect(function(pos: unknown, amount: unknown)
+		SfxPlayer.Play("CashEarned", 0.97 + math.random() * 0.08, 0.92)
 		if typeof(pos) == "Vector3" then
+			if typeof(amount) == "number" and amount > 0 then
+				spawnCashPopup(pos, amount)
+			end
 			local ring = Instance.new("Part")
 			ring.Name = "SoldRing"
 			ring.Shape = Enum.PartType.Cylinder
 			ring.Size = Vector3.new(0.2, 2, 2)
 			ring.Material = Enum.Material.Neon
-			ring.Color = Color3.fromRGB(90, 240, 120)
+			ring.Color = RetroTheme.Colors.Bright
 			ring.Anchored = true
 			ring.CanCollide = false
 			ring.CanQuery = false

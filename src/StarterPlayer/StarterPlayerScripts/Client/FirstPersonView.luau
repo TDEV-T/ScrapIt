@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local BoxingAnimData = require(script.Parent:WaitForChild("BoxingAnimData"))
+local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 
 local localPlayer = Players.LocalPlayer
 local FirstPersonView = {}
@@ -53,6 +54,9 @@ local nextSide: "Left" | "Right" = "Right"
 local MODEL_SCALE = 3.2
 local activeTrack: "Idle" | "PunchR" | "PunchL" | "Combo" = "Idle"
 local trackElapsed = 0
+
+local lastPlayPunchTime = 0
+local comboStep = 0
 
 local shakeAmount = 0
 local fovKick = 0
@@ -434,38 +438,48 @@ local function sampleTrackBone(frames: { { [string]: CFrame } }, elapsed: number
 	return scaleOffset(cf0:Lerp(cf1, frac), MODEL_SCALE)
 end
 
-function FirstPersonView.PlayPunch(): "Left" | "Right"
+function FirstPersonView.PlayPunch(): ("Left" | "Right", boolean)
+	local now = os.clock()
+	if now - lastPlayPunchTime <= 0.72 then
+		comboStep = (comboStep % 3) + 1
+	else
+		comboStep = 1
+	end
+	lastPlayPunchTime = now
+	local isHeavy = (comboStep == 3)
+
+	local lungeBoost = if isHeavy then 4.8 else 3.4
 	local side: "Left" | "Right"
 	if activeTrack == "PunchR" and trackElapsed >= 0.08 and trackElapsed <= 0.36 then
 		-- Chain seamlessly from Right punch into Blender Combo's Left punch!
 		activeTrack = "Combo"
 		trackElapsed = math.max(trackElapsed, 6 / BoxingAnimData.FPS)
 		punchLeftTimer = PUNCH_ANIM_DURATION
-		camLungeVel += 3.4
+		camLungeVel += lungeBoost
 		nextSide = "Right"
 		side = "Left"
 	elseif nextSide == "Right" then
 		activeTrack = "PunchR"
 		trackElapsed = 0
 		punchRightTimer = PUNCH_ANIM_DURATION
-		camLungeVel += 3.4
+		camLungeVel += lungeBoost
 		nextSide = "Left"
 		side = "Right"
 	else
 		activeTrack = "PunchL"
 		trackElapsed = 0
 		punchLeftTimer = PUNCH_ANIM_DURATION
-		camLungeVel += 3.4
+		camLungeVel += lungeBoost
 		nextSide = "Right"
 		side = "Left"
 	end
-	return side
+	return side, isHeavy
 end
 
-function FirstPersonView.AddImpactThud(_side: "Left" | "Right")
+function FirstPersonView.AddImpactThud(_side: "Left" | "Right", isHeavy: boolean?)
 	impactTremor = 1.0
-	hitstopTimer = 0.032
-	camLungeVel -= 2.4
+	hitstopTimer = if isHeavy then 0.048 else 0.030
+	camLungeVel -= if isHeavy then 3.2 else 2.4
 end
 
 function FirstPersonView.SetGrabbing(grabbing: boolean)
@@ -485,6 +499,10 @@ function FirstPersonView.Init()
 	localPlayer.CameraMode = Enum.CameraMode.LockFirstPerson
 	localPlayer.CameraMinZoomDistance = 0.5
 	localPlayer.CameraMaxZoomDistance = 0.5
+
+	local prevStepHalfPhase = 0
+	local lastFootstepAt = 0
+	local lastLandSfxAt = 0
 
 	-- Restore temporary camera punch/shake rotation BEFORE CameraModule reads camera.CFrame
 	RunService:BindToRenderStep("ScrapItCameraRestore", Enum.RenderPriority.Camera.Value - 1, function()
@@ -529,6 +547,11 @@ function FirstPersonView.Init()
 			if impact >= 0.8 then
 				FirstPersonView.AddShake(0.08 * impact)
 			end
+			local now = os.clock()
+			if minAirVelY < -8 and now - lastLandSfxAt >= 0.18 then
+				lastLandSfxAt = now
+				SfxPlayer.Play("LandDirt", 0.94 + math.random() * 0.12, math.clamp(0.45 + impact * 0.45, 0.45, 1.1))
+			end
 			minAirVelY = 0
 		end
 		wasInAir = inAir
@@ -542,9 +565,21 @@ function FirstPersonView.Init()
 		if not inAir then
 			if moveMag > 0.05 then
 				walkBobTime += dt * 10.5
+				local halfPhase = math.floor(walkBobTime / math.pi)
+				if halfPhase ~= prevStepHalfPhase then
+					prevStepHalfPhase = halfPhase
+					local now = os.clock()
+					if moveMag > 0.15 and now - lastFootstepAt >= 0.22 then
+						lastFootstepAt = now
+						SfxPlayer.Play("FootstepDirt", 0.92 + math.random() * 0.18, math.clamp(0.32 + moveMag * 0.28, 0.30, 0.62))
+					end
+				end
 			else
 				walkBobTime += dt * 2.8
+				prevStepHalfPhase = math.floor(walkBobTime / math.pi)
 			end
+		else
+			prevStepHalfPhase = math.floor(walkBobTime / math.pi)
 		end
 
 		local bobAmp = if inAir then 0.005 elseif moveMag > 0.05 then 0.052 else 0.018

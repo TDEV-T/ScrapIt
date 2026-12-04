@@ -13,7 +13,15 @@ export type TrashDef = {
 	Material: Enum.Material,
 }
 
-local TrashTypes: { [string]: TrashDef } = {
+export type LowPolyPieceSpec = {
+	DisplayName: string,
+	MaxHP: number,
+	ScrapDropMin: number,
+	ScrapDropMax: number,
+	TrashTypeId: string,
+}
+
+local TrashTypes: any = {
 	CardboardBox = {
 		Id = "CardboardBox",
 		DisplayName = "Soggy Cardboard Box",
@@ -51,5 +59,60 @@ local TrashTypes: { [string]: TrashDef } = {
 		Material = Enum.Material.CorrodedMetal,
 	},
 }
+
+local PIECE_SPECS: { [string]: LowPolyPieceSpec } = {
+	LP_Can = { DisplayName = "Crushed Tin Can", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_GearSmall = { DisplayName = "Small Rust Gear", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Bracket = { DisplayName = "Steel Bracket", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Foil1 = { DisplayName = "Scrap Metal Foil", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Foil2 = { DisplayName = "Scrap Metal Foil", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Spring = { DisplayName = "Coil Spring", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_WireMesh = { DisplayName = "Wire Mesh", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Fan = { DisplayName = "Broken Fan", MaxHP = 1, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+
+	LP_Crate = { DisplayName = "Battered Wood Crate", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "CardboardBox" },
+	LP_Drum = { DisplayName = "Scrap Oil Drum", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "RustyBarrel" },
+	LP_DrumBlue = { DisplayName = "Blue Chemical Drum", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "RustyBarrel" },
+	LP_DrumRust = { DisplayName = "Rusted Drum", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "RustyBarrel" },
+	LP_Radio = { DisplayName = "Busted Radio", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_TV = { DisplayName = "Broken TV", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_CRT = { DisplayName = "Smashed CRT", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_Gear = { DisplayName = "Heavy Iron Gear", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_Tire = { DisplayName = "Worn Scrap Tire", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "CardboardBox" },
+	LP_Wheel = { DisplayName = "Scrap Wheel", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_WheelCrushed = { DisplayName = "Crushed Wheel", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Pipe = { DisplayName = "Rusted Pipe", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_PipeElbow = { DisplayName = "Pipe Elbow", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_PipeTee = { DisplayName = "Pipe Tee", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Exhaust = { DisplayName = "Rusty Exhaust", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_DoorRed = { DisplayName = "Red Car Door", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_DoorGreen = { DisplayName = "Green Car Door", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_Corrugated = { DisplayName = "Corrugated Sheet", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_Sheet = { DisplayName = "Scrap Metal Sheet", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_SheetOrange = { DisplayName = "Painted Steel Sheet", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_SheetCrumpled = { DisplayName = "Crumpled Sheet", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_OilPan = { DisplayName = "Rusted Oil Pan", MaxHP = 2, ScrapDropMin = 1, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+
+	LP_ScrapCube = { DisplayName = "Dense Scrap Cube", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+	LP_ScrapCubeRust = { DisplayName = "Rusted Scrap Cube", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+	LP_Engine = { DisplayName = "Junk Engine", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+	LP_EngineBlock = { DisplayName = "Heavy Engine Block", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+	LP_Axle = { DisplayName = "Steel Axle", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 2, TrashTypeId = "ScrapHeap" },
+	LP_BeamBent = { DisplayName = "Bent Steel Beam", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+	LP_BeamTwisted = { DisplayName = "Twisted Girder", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+	LP_Rebar = { DisplayName = "Tangled Rebar", MaxHP = 3, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "ScrapHeap" },
+}
+
+local DEFAULT_PIECE_SPEC: LowPolyPieceSpec = {
+	DisplayName = "Junk Piece",
+	MaxHP = 2,
+	ScrapDropMin = 1,
+	ScrapDropMax = 2,
+	TrashTypeId = "ScrapHeap",
+}
+
+function TrashTypes.GetPieceSpec(pieceName: string): LowPolyPieceSpec
+	return PIECE_SPECS[pieceName] or DEFAULT_PIECE_SPEC
+end
 
 return TrashTypes
