@@ -55,6 +55,43 @@ function HUDController.Init()
 	crosshairStroke.Color = Color3.fromRGB(20, 20, 25)
 	crosshairStroke.Parent = crosshair
 
+	-- Crisp 4-tick hitmarker on punch hit confirm
+	local hitMarker = Instance.new("Frame")
+	hitMarker.Name = "HitMarker"
+	hitMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+	hitMarker.Position = UDim2.fromScale(0.5, 0.5)
+	hitMarker.Size = UDim2.fromOffset(22, 22)
+	hitMarker.BackgroundTransparency = 1
+	hitMarker.Visible = false
+	hitMarker.Parent = gui
+
+	local hitTicks: { Frame } = {}
+	for _, spec in {
+		{ x = -7, y = -7, rot = 45 },
+		{ x = 7, y = -7, rot = -45 },
+		{ x = -7, y = 7, rot = -45 },
+		{ x = 7, y = 7, rot = 45 },
+	} do
+		local tickFrame = Instance.new("Frame")
+		tickFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+		tickFrame.Position = UDim2.new(0.5, spec.x, 0.5, spec.y)
+		tickFrame.Size = UDim2.fromOffset(3, 9)
+		tickFrame.Rotation = spec.rot
+		tickFrame.BackgroundColor3 = Color3.fromRGB(255, 220, 100)
+		tickFrame.BorderSizePixel = 0
+		tickFrame.Parent = hitMarker
+		addCorner(tickFrame, 2)
+		table.insert(hitTicks, tickFrame)
+	end
+
+	local hitMarkerTimer = 0
+	Remotes.Get("TrashDamaged").OnClientEvent:Connect(function(_t: unknown, _hp: unknown, _m: unknown, hitPos: unknown)
+		local cam = workspace.CurrentCamera
+		if cam and typeof(hitPos) == "Vector3" and (cam.CFrame.Position - hitPos).Magnitude <= Config.PUNCH_RANGE + 5 then
+			hitMarkerTimer = 0.13
+		end
+	end)
+
 	-- Target / Prompt Label below crosshair
 	local targetFrame = Instance.new("Frame")
 	targetFrame.Name = "TargetPrompt"
@@ -301,7 +338,19 @@ function HUDController.Init()
 		refreshStats()
 	end)
 
-	RunService.RenderStepped:Connect(function()
+	RunService.RenderStepped:Connect(function(dt: number)
+		if hitMarkerTimer > 0 then
+			hitMarkerTimer = math.max(0, hitMarkerTimer - dt)
+			local alpha = math.clamp(hitMarkerTimer / 0.13, 0, 1)
+			local spread = 20 + (1 - alpha) * 12
+			hitMarker.Size = UDim2.fromOffset(spread, spread)
+			hitMarker.Visible = true
+			for _, tk in hitTicks do
+				tk.BackgroundTransparency = 1 - alpha
+			end
+		elseif hitMarker.Visible then
+			hitMarker.Visible = false
+		end
 		local ctx = GrabController.GetLookContext()
 
 		if ctx.Kind == "Scrap" then

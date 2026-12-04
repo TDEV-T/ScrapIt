@@ -30,8 +30,9 @@ local touchActiveInput: InputObject? = nil
 local touchStartPos = Vector2.zero
 local touchStartTime = 0
 
--- Rapid feed state when holding E / Right-Click
+-- Rapid hold state
 local holdingFeed = false
+local holdingPunch = false
 local lastFeedTime = 0
 
 local function buildInteractRayParams(): RaycastParams
@@ -357,6 +358,7 @@ function GrabController.Init()
 		end
 
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			holdingPunch = true
 			PunchController.PerformPunch()
 		elseif input.KeyCode == Enum.KeyCode.E then
 			local ctx = GrabController.GetLookContext()
@@ -377,7 +379,9 @@ function GrabController.Init()
 	end)
 
 	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input.KeyCode == Enum.KeyCode.E or input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			holdingPunch = false
+		elseif input.KeyCode == Enum.KeyCode.E or input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			holdingFeed = false
 		elseif input.UserInputType == Enum.UserInputType.Touch and input == touchActiveInput then
 			touchActiveInput = nil
@@ -408,7 +412,15 @@ function GrabController.Init()
 		end
 	end)
 
+	UserInputService.WindowFocusReleased:Connect(function()
+		holdingPunch = false
+		holdingFeed = false
+	end)
+
 	RunService.Heartbeat:Connect(function()
+		if holdingPunch then
+			PunchController.PerformPunch()
+		end
 		if holdingFeed then
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "Compactor" then

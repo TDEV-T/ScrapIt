@@ -237,10 +237,13 @@ function TrashService.Init()
 		trashModel:SetAttribute("HP", newHP)
 
 		local fxPos = if typeof(hitPos) == "Vector3" then hitPos else pivotPos
-		damagedRemote:FireAllClients(trashModel, newHP, maxHP, fxPos)
+		local typeId = trashModel:GetAttribute("TrashType")
+		local punchVec = pivotPos - root.Position
+		local flatDir = Vector3.new(punchVec.X, 0, punchVec.Z)
+		local punchDir = if flatDir.Magnitude > 0.01 then flatDir.Unit else root.CFrame.LookVector
+		damagedRemote:FireAllClients(trashModel, newHP, maxHP, fxPos, typeId, punchDir)
 
 		if newHP <= 0 then
-			local typeId = trashModel:GetAttribute("TrashType")
 			local def = if typeof(typeId) == "string" then TrashTypes[typeId] else nil
 			local dropCount = if def
 				then math.random(def.ScrapDropMin, def.ScrapDropMax)

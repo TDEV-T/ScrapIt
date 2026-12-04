@@ -5,6 +5,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local BoxingAnimData = require(script.Parent:WaitForChild("BoxingAnimData"))
+
 local localPlayer = Players.LocalPlayer
 local FirstPersonView = {}
 
@@ -24,10 +26,18 @@ type RigBones = {
 	RestCF: { [Bone]: CFrame },
 }
 
+type GloveVisual = {
+	Root: Model,
+	Parts: { { Part: BasePart, Offset: CFrame } },
+}
+
 local viewModel: Model? = nil
 local rootPart: BasePart? = nil
 local rigBones: RigBones? = nil
 local usingMechRig = false
+
+local fallbackGloveL: GloveVisual? = nil
+local fallbackGloveR: GloveVisual? = nil
 
 local leftArmPivot: BasePart? = nil
 local rightArmPivot: BasePart? = nil
@@ -37,11 +47,28 @@ local punchLeftTimer = 0
 local punchRightTimer = 0
 local isGrabbing = false
 local grabBlend = 0
-local nextSide: "Left" | "Right" = "Left"
+local nextSide: "Left" | "Right" = "Right"
+
+-- Blender-sampled animation playback state
+local MODEL_SCALE = 3.2
+local activeTrack: "Idle" | "PunchR" | "PunchL" | "Combo" = "Idle"
+local trackElapsed = 0
 
 local shakeAmount = 0
 local fovKick = 0
 local walkBobTime = 0
+local camRollPos = 0
+local camRollVel = 0
+local camPitchKick = 0
+local camPitchVel = 0
+local camLungePos = 0
+local camLungeVel = 0
+local impactTremor = 0
+local hitstopTimer = 0
+local lastCamEffectCF = CFrame.identity
+
+local swingTrailL: Trail? = nil
+local swingTrailR: Trail? = nil
 
 -- Jump & landing spring bounce state
 local jumpBouncePos = 0
@@ -78,9 +105,9 @@ local function createFallbackArmAssembly(name: string, parent: Instance): (BaseP
 
 	local glove = Instance.new("Part")
 	glove.Name = name .. "Glove"
-	glove.Size = Vector3.new(0.52, 0.52, 0.62)
-	glove.Material = Enum.Material.Fabric
-	glove.Color = Color3.fromRGB(215, 75, 55)
+	glove.Size = Vector3.new(0.62, 0.56, 0.72)
+	glove.Material = Enum.Material.Leather
+	glove.Color = Color3.fromRGB(185, 35, 32)
 	glove.Anchored = true
 	glove.CanCollide = false
 	glove.CanQuery = false
@@ -110,6 +137,70 @@ local function positionFallbackArm(model: Model, name: string, cf: CFrame)
 	end
 end
 
+-- Stylized smooth boxing glove attachment mounted onto Wrist_L / Wrist_R bones
+-- when MechArms_Boxing has not yet been permanently imported into ReplicatedStorage.
+local function createSocketBoxingGlove(side: "L" | "R", parentModel: Model): GloveVisual
+	local sx = if side == "R" then 1 else -1
+	local gModel = Instance.new("Model")
+	gModel.Name = "SocketBoxingGlove_" .. side
+	local parts: { { Part: BasePart, Offset: CFrame } } = {}
+
+	local function addPart(
+		name: string,
+		size: Vector3,
+		color: Color3,
+		mat: Enum.Material,
+		meshType: Enum.MeshType?,
+		offset: CFrame
+	): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = mat
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		if meshType then
+			local m = Instance.new("SpecialMesh")
+			m.MeshType = meshType
+			m.Parent = p
+		end
+		p.Parent = gModel
+		table.insert(parts, { Part = p, Offset = offset })
+		return p
+	end
+
+	-- Note: In Wrist bone space, +Y is forward along the hand, +Z is down/palm, +X is left (inner for R, outer for L)
+	local cuffColor = Color3.fromRGB(145, 138, 126)
+	local strapColor = Color3.fromRGB(48, 52, 58)
+	local redColor = Color3.fromRGB(178, 58, 52)
+	local darkRedColor = Color3.fromRGB(152, 46, 42)
+
+	addPart("Cuff", Vector3.new(0.27, 0.24, 0.24), cuffColor, Enum.Material.Fabric, Enum.MeshType.Sphere, CFrame.new(0, 0.09, 0))
+	addPart("Strap", Vector3.new(0.285, 0.09, 0.255), strapColor, Enum.Material.Metal, Enum.MeshType.Sphere, CFrame.new(0, 0.05, 0))
+	addPart("GloveMain", Vector3.new(0.42, 0.56, 0.34), redColor, Enum.Material.Leather, Enum.MeshType.Sphere, CFrame.new(0.01 * sx, 0.38, 0.015) * CFrame.Angles(math.rad(6), 0, 0))
+	addPart("KnucklePad", Vector3.new(0.38, 0.34, 0.32), redColor, Enum.Material.Leather, Enum.MeshType.Sphere, CFrame.new(0.01 * sx, 0.56, 0.06) * CFrame.Angles(math.rad(18), 0, 0))
+	-- Tucked thumb along inner ridge (+X for Right wrist, -X for Left wrist in Roblox bone space)
+	addPart("ThumbPad", Vector3.new(0.14, 0.34, 0.16), darkRedColor, Enum.Material.Leather, Enum.MeshType.Sphere, CFrame.new(0.175 * sx, 0.31, -0.025) * CFrame.Angles(math.rad(6), math.rad(-10 * sx), math.rad(-8 * sx)))
+
+	gModel.Parent = parentModel
+	return { Root = gModel, Parts = parts }
+end
+
+local function updateSocketGlove(glove: GloveVisual?, wristBone: Bone?)
+	if not glove or not wristBone then
+		return
+	end
+	local wristCF = wristBone.TransformedWorldCFrame
+	for _, entry in glove.Parts do
+		entry.Part.CFrame = wristCF * entry.Offset
+	end
+end
+
 local function collectSideFingers(rp: Instance, side: string): { { Bone } }
 	local result: { { Bone } } = {}
 	for _, fname in FINGER_NAMES do
@@ -125,6 +216,45 @@ local function collectSideFingers(rp: Instance, side: string): { { Bone } }
 	return result
 end
 
+local function attachGloveTrail(parentModel: Model, name: string): Trail
+	local carrier = Instance.new("Part")
+	carrier.Name = name
+	carrier.Size = Vector3.new(0.1, 0.1, 0.1)
+	carrier.Transparency = 1
+	carrier.Anchored = true
+	carrier.CanCollide = false
+	carrier.CanQuery = false
+	carrier.CanTouch = false
+	carrier.Massless = true
+	carrier.CastShadow = false
+	carrier.Parent = parentModel
+
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, 0.16, 0)
+	a0.Parent = carrier
+
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, 0.56, 0)
+	a1.Parent = carrier
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = 0.09
+	trail.MinLength = 0.08
+	trail.LightEmission = 0.25
+	trail.Color = ColorSequence.new(Color3.fromRGB(255, 240, 225), Color3.fromRGB(255, 195, 160))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.68),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Enabled = false
+	trail.Parent = carrier
+
+	return trail
+end
+
 local function ensureViewModel(camera: Camera)
 	if viewModel and viewModel.Parent == camera then
 		return
@@ -132,9 +262,17 @@ local function ensureViewModel(camera: Camera)
 	if viewModel then
 		viewModel:Destroy()
 	end
+	fallbackGloveL = nil
+	fallbackGloveR = nil
+	swingTrailL = nil
+	swingTrailR = nil
 
-	local mechTemplate = ReplicatedStorage:FindFirstChild("MechArms_Complete")
+	-- Prefer MechArms_Boxing (starter boxing gloves) if imported, otherwise MechArms_Complete (mech hands)
+	local boxingTemplate = ReplicatedStorage:FindFirstChild("MechArms_Boxing")
+	local mechTemplate = boxingTemplate or ReplicatedStorage:FindFirstChild("MechArms_Complete")
+
 	if mechTemplate and mechTemplate:IsA("Model") then
+		local hasNativeBoxingGloves = boxingTemplate ~= nil
 		local model = mechTemplate:Clone()
 		model.Name = "FPSViewModel"
 
@@ -148,10 +286,14 @@ local function ensureViewModel(camera: Camera)
 				desc.Massless = true
 				desc.CastShadow = false
 				desc.Anchored = (desc.Name == "RootPart")
+				-- If using MechArms_Complete while MechArms_Boxing is not imported yet, hide robot hands and show socket boxing gloves
+				if not hasNativeBoxingGloves and (desc.Name == "MechHand_L" or desc.Name == "MechHand_R") then
+					desc.Transparency = 1
+				end
 			end
 		end
 
-		model:ScaleTo(3.2)
+		model:ScaleTo(MODEL_SCALE)
 
 		local rp = model:FindFirstChild("RootPart") :: BasePart?
 		if rp then
@@ -159,7 +301,6 @@ local function ensureViewModel(camera: Camera)
 			model.PrimaryPart = rp
 			rootPart = rp
 
-			-- Remove AnimationController/Animator interference if needed, or ensure Animator exists without overriding Bone.Transform
 			local animCtrl = model:FindFirstChildOfClass("AnimationController")
 			if animCtrl then
 				animCtrl:Destroy()
@@ -188,7 +329,14 @@ local function ensureViewModel(camera: Camera)
 				RestCF = restCF,
 			}
 
-			local handR = model:FindFirstChild("MechHand_R")
+			if not hasNativeBoxingGloves then
+				fallbackGloveL = createSocketBoxingGlove("L", model)
+				fallbackGloveR = createSocketBoxingGlove("R", model)
+			end
+			swingTrailL = attachGloveTrail(model, "SwingTrail_L")
+			swingTrailR = attachGloveTrail(model, "SwingTrail_R")
+
+			local handR = model:FindFirstChild("BoxingGlove_R") or model:FindFirstChild("MechHand_R")
 			local attParent: Instance = handR or rp
 			local att = Instance.new("Attachment")
 			att.Name = "TetherSource"
@@ -248,7 +396,6 @@ local function applyFingerPose(bones: RigBones, side: "L" | "R", clench: number,
 	local thumb1 = if side == "R" then bones.Thumb1R else bones.Thumb1L
 	local thumb2 = if side == "R" then bones.Thumb2R else bones.Thumb2L
 
-	-- In Roblox imported Bone space, +X curls fingers DOWNWARD into palm/fist
 	for idx, chain in chains do
 		local spread = (idx - 1.5) * 3.0 * sx * (1 - clench)
 		local b1 = (20 + idx * 3 + 3 * breath) * (1 - clench) + 82 * clench
@@ -269,42 +416,56 @@ local function applyFingerPose(bones: RigBones, side: "L" | "R", clench: number,
 	setBoneOffset(bones, thumb2, CFrame.Angles(math.rad(t2x), 0, 0))
 end
 
-local function computePunchProfile(timer: number): (number, number, number)
-	if timer <= 0 then
-		return 0, 0, 0
+local function scaleOffset(cf: CFrame, s: number): CFrame
+	return CFrame.new(cf.Position * s) * (cf - cf.Position)
+end
+
+local function sampleTrackBone(frames: { { [string]: CFrame } }, elapsed: number, boneName: string): CFrame
+	local count = #frames
+	if count == 0 then
+		return CFrame.identity
 	end
-	-- alpha goes 0 -> 1 over PUNCH_ANIM_DURATION
-	local alpha = 1 - (timer / PUNCH_ANIM_DURATION)
-	-- windup: 0..0.22, strike: 0.22..0.44, recover: 0.44..1.0
-	local thrust = 0
-	local clench = 0
-	if alpha < 0.22 then
-		local t = alpha / 0.22
-		thrust = -0.25 * math.sin(t * math.pi * 0.5)
-		clench = math.clamp(t * 1.15, 0, 1)
-	elseif alpha < 0.44 then
-		local t = (alpha - 0.22) / 0.22
-		thrust = -0.25 + 1.25 * math.sin(t * math.pi * 0.5)
-		clench = 1
-	else
-		local t = (alpha - 0.44) / 0.56
-		thrust = math.cos(t * math.pi * 0.5)
-		clench = math.clamp(1 - t * 1.1, 0, 1)
-	end
-	local recoil = math.max(0, thrust)
-	return thrust, clench, recoil
+	local exactIdx = elapsed * BoxingAnimData.FPS + 1
+	local i0 = math.clamp(math.floor(exactIdx), 1, count)
+	local i1 = math.clamp(i0 + 1, 1, count)
+	local frac = math.clamp(exactIdx - i0, 0, 1)
+	local cf0 = frames[i0][boneName] or CFrame.identity
+	local cf1 = frames[i1][boneName] or cf0
+	return scaleOffset(cf0:Lerp(cf1, frac), MODEL_SCALE)
 end
 
 function FirstPersonView.PlayPunch(): "Left" | "Right"
-	local side = nextSide
-	if side == "Left" then
+	local side: "Left" | "Right"
+	if activeTrack == "PunchR" and trackElapsed >= 0.08 and trackElapsed <= 0.36 then
+		-- Chain seamlessly from Right punch into Blender Combo's Left punch!
+		activeTrack = "Combo"
+		trackElapsed = math.max(trackElapsed, 6 / BoxingAnimData.FPS)
 		punchLeftTimer = PUNCH_ANIM_DURATION
+		camLungeVel += 3.4
 		nextSide = "Right"
-	else
+		side = "Left"
+	elseif nextSide == "Right" then
+		activeTrack = "PunchR"
+		trackElapsed = 0
 		punchRightTimer = PUNCH_ANIM_DURATION
+		camLungeVel += 3.4
 		nextSide = "Left"
+		side = "Right"
+	else
+		activeTrack = "PunchL"
+		trackElapsed = 0
+		punchLeftTimer = PUNCH_ANIM_DURATION
+		camLungeVel += 3.4
+		nextSide = "Right"
+		side = "Left"
 	end
 	return side
+end
+
+function FirstPersonView.AddImpactThud(_side: "Left" | "Right")
+	impactTremor = 1.0
+	hitstopTimer = 0.032
+	camLungeVel -= 2.4
 end
 
 function FirstPersonView.SetGrabbing(grabbing: boolean)
@@ -316,14 +477,23 @@ function FirstPersonView.GetHandAttachment(): Attachment?
 end
 
 function FirstPersonView.AddShake(amount: number)
-	shakeAmount = math.min(1.0, shakeAmount + amount)
-	fovKick = math.min(3.5, fovKick + amount * 3.0)
+	-- Keep player camera completely steady; apply hit feedback tremor on the viewmodel arms only
+	impactTremor = math.min(1.0, math.max(impactTremor, amount))
 end
 
 function FirstPersonView.Init()
 	localPlayer.CameraMode = Enum.CameraMode.LockFirstPerson
 	localPlayer.CameraMinZoomDistance = 0.5
 	localPlayer.CameraMaxZoomDistance = 0.5
+
+	-- Restore temporary camera punch/shake rotation BEFORE CameraModule reads camera.CFrame
+	RunService:BindToRenderStep("ScrapItCameraRestore", Enum.RenderPriority.Camera.Value - 1, function()
+		local camera = workspace.CurrentCamera
+		if camera and lastCamEffectCF ~= CFrame.identity then
+			camera.CFrame = camera.CFrame * lastCamEffectCF:Inverse()
+			lastCamEffectCF = CFrame.identity
+		end
+	end)
 
 	RunService:BindToRenderStep("ScrapItFirstPerson", Enum.RenderPriority.Camera.Value + 2, function(dt: number)
 		local camera = workspace.CurrentCamera
@@ -371,30 +541,36 @@ function FirstPersonView.Init()
 
 		if not inAir then
 			if moveMag > 0.05 then
-				walkBobTime += dt * 9.5
+				walkBobTime += dt * 10.5
 			else
-				walkBobTime += dt * 1.8
+				walkBobTime += dt * 2.8
 			end
 		end
 
-		local bobAmp = if inAir then 0.005 elseif moveMag > 0.05 then 0.055 else 0.012
+		local bobAmp = if inAir then 0.005 elseif moveMag > 0.05 then 0.052 else 0.018
 		local bobX = math.cos(walkBobTime * 0.5) * bobAmp
 		local bobY = math.abs(math.sin(walkBobTime)) * -bobAmp + jumpBouncePos
 		local jumpPitch = math.rad(jumpBouncePos * 42)
-		local breath = (math.sin(os.clock() * 2.4) + 1) * 0.5
+		local breath = (math.sin(os.clock() * 4.2) + 1) * 0.5
 
-		if shakeAmount > 0.001 then
-			local rx = (math.random() - 0.5) * shakeAmount * 0.095
-			local ry = (math.random() - 0.5) * shakeAmount * 0.095
-			local rz = (math.random() - 0.5) * shakeAmount * 0.07
-			camera.CFrame = camera.CFrame * CFrame.Angles(rx, ry, rz)
-			shakeAmount = math.max(0, shakeAmount - dt * 3.6)
+		-- Keep camera steady; spring drives viewmodel arm reach boost & arm-only impact tremor
+		local lungeForce = -camLungePos * 290 - camLungeVel * 20
+		camLungeVel += lungeForce * safeDt
+		camLungePos = math.clamp(camLungePos + camLungeVel * safeDt, -0.10, 0.26)
+
+		camRollPos = 0
+		camRollVel = 0
+		camPitchKick = 0
+		camPitchVel = 0
+		shakeAmount = 0
+		fovKick = 0
+		lastCamEffectCF = CFrame.identity
+
+		if impactTremor > 0.001 then
+			impactTremor = math.max(0, impactTremor - dt * 5.5)
 		end
 
-		if fovKick > 0.01 then
-			camera.FieldOfView = BASE_FOV + fovKick
-			fovKick = math.max(0, fovKick - dt * 16)
-		elseif math.abs(camera.FieldOfView - BASE_FOV) > 0.05 then
+		if math.abs(camera.FieldOfView - BASE_FOV) > 0.05 then
 			camera.FieldOfView = BASE_FOV
 		end
 
@@ -408,79 +584,87 @@ function FirstPersonView.Init()
 			punchRightTimer = math.max(0, punchRightTimer - dt)
 		end
 
-		local thrustL, clenchL, guardFromL = computePunchProfile(punchLeftTimer)
-		local thrustR, clenchR, guardFromR = computePunchProfile(punchRightTimer)
-
 		local camCF = camera.CFrame
 
 		if usingMechRig and viewModel and rootPart and rigBones then
-			-- Position the rigged MechArms_Complete cleanly in bottom-left/bottom-right FPS view
-			local rootOffset = CFrame.new(bobX * 0.4, -0.78 + bobY * 0.65, -1.42)
+			-- Advance active Blender animation track
+			local activeFrames: { { [string]: CFrame } }? = nil
+			if activeTrack == "PunchR" then
+				activeFrames = BoxingAnimData.PunchR
+			elseif activeTrack == "PunchL" then
+				activeFrames = BoxingAnimData.PunchL
+			elseif activeTrack == "Combo" then
+				activeFrames = BoxingAnimData.Combo
+			end
+
+			if hitstopTimer > 0 then
+				hitstopTimer = math.max(0, hitstopTimer - safeDt)
+			elseif activeFrames then
+				trackElapsed += safeDt
+				local maxDuration = math.max(0, (#activeFrames - 1) / BoxingAnimData.FPS)
+				if trackElapsed >= maxDuration then
+					activeTrack = "Idle"
+					trackElapsed = 0
+					activeFrames = nil
+				end
+			end
+
+			local isPunching = activeFrames ~= nil
+			local tremorVec = if impactTremor > 0.01 and isPunching
+				then Vector3.new((math.random() - 0.5) * 0.04, (math.random() - 0.5) * 0.04, (math.random() - 0.5) * 0.04) * impactTremor
+				else Vector3.zero
+
+			-- Exact rotated camera-to-rig transform matching Blender FPS_PreviewCam (0, -0.30, 0.23) @ 86 deg, scaled 3.2x
+			local idleBreathY = if not isPunching then (breath - 0.5) * 0.03 else 0
+			local reachBoostZ = math.max(0, camLungePos) * 0.55
+			local rootOffset = CFrame.new(bobX * 0.38, -0.66723 + bobY * 0.65 + idleBreathY, -1.00899 - reachBoostZ)
 				* CFrame.Angles(math.rad(4) + jumpPitch * 0.55, math.pi, 0)
 			rootPart.CFrame = camCF * rootOffset
 
-			-- Verified Roblox imported Bone space: +X=Left, +Y=Forward, +Z=Down
-			-- -X rot pitches UP, +Z rot yaws RIGHT (Left arm inward), -Z rot yaws LEFT (Right arm inward)
-			local lPos = Vector3.new(0.08, 0.04, 0.08 - 0.015 * breath)
-			local lRot = Vector3.new(-16 - 1.5 * breath, -22, 26)
-			local lwRot = Vector3.new(20, -8, 6)
-
-			local rPos = Vector3.new(0.02, 0.04, 0.04 - 0.015 * breath)
-			local rRot = Vector3.new(-14 - 1.5 * breath, -16, -24)
-			local rwRot = Vector3.new(24, 10, -4)
-
-			-- Apply Left Punch + Right Guard Counter-Recoil
-			if thrustL ~= 0 then
-				lPos += Vector3.new(-0.22 * thrustL, 0.72 * thrustL, -0.24 * thrustL)
-				lRot += Vector3.new(-8 * thrustL, 42 * thrustL, 12 * thrustL)
-				lwRot = lwRot:Lerp(Vector3.new(6, 0, 0), math.clamp(math.abs(thrustL), 0, 1))
-			end
-			if guardFromR > 0 then
-				lPos += Vector3.new(0.18 * guardFromR, -0.22 * guardFromR, 0.14 * guardFromR)
-				lRot += Vector3.new(8 * guardFromR, -8 * guardFromR, -6 * guardFromR)
+			local function getBoneCF(bname: string): CFrame
+				if activeFrames then
+					return sampleTrackBone(activeFrames, trackElapsed, bname)
+				end
+				return scaleOffset(BoxingAnimData.Idle[bname] or CFrame.identity, MODEL_SCALE)
 			end
 
-			-- Apply Right Punch + Left Guard Counter-Recoil
-			if thrustR ~= 0 then
-				rPos += Vector3.new(0.22 * thrustR, 0.72 * thrustR, -0.24 * thrustR)
-				rRot += Vector3.new(-8 * thrustR, -42 * thrustR, -12 * thrustR)
-				rwRot = rwRot:Lerp(Vector3.new(6, 0, 0), math.clamp(math.abs(thrustR), 0, 1))
-			end
-			if guardFromL > 0 then
-				rPos += Vector3.new(-0.18 * guardFromL, -0.22 * guardFromL, 0.14 * guardFromL)
-				rRot += Vector3.new(8 * guardFromL, 8 * guardFromL, 6 * guardFromL)
+			local fL = getBoneCF("Forearm_L")
+			local fR = getBoneCF("Forearm_R")
+			if tremorVec ~= Vector3.zero then
+				fL = CFrame.new(tremorVec) * fL
+				fR = CFrame.new(tremorVec) * fR
 			end
 
-			setBoneOffset(
-				rigBones,
-				rigBones.ForearmL,
-				CFrame.new(lPos) * CFrame.Angles(math.rad(lRot.X), math.rad(lRot.Y), math.rad(lRot.Z))
-			)
-			setBoneOffset(
-				rigBones,
-				rigBones.WristL,
-				CFrame.Angles(math.rad(lwRot.X), math.rad(lwRot.Y), math.rad(lwRot.Z))
-			)
-			setBoneOffset(rigBones, rigBones.PistonL, CFrame.new(0, -0.14 * math.max(0, thrustL), 0))
+			setBoneOffset(rigBones, rigBones.ForearmL, fL)
+			setBoneOffset(rigBones, rigBones.WristL, getBoneCF("Wrist_L"))
+			setBoneOffset(rigBones, rigBones.PistonL, getBoneCF("Piston_L"))
 
-			setBoneOffset(
-				rigBones,
-				rigBones.ForearmR,
-				CFrame.new(rPos) * CFrame.Angles(math.rad(rRot.X), math.rad(rRot.Y), math.rad(rRot.Z))
-			)
-			setBoneOffset(
-				rigBones,
-				rigBones.WristR,
-				CFrame.Angles(math.rad(rwRot.X), math.rad(rwRot.Y), math.rad(rwRot.Z))
-			)
-			setBoneOffset(rigBones, rigBones.PistonR, CFrame.new(0, -0.14 * math.max(0, thrustR), 0))
+			setBoneOffset(rigBones, rigBones.ForearmR, fR)
+			setBoneOffset(rigBones, rigBones.WristR, getBoneCF("Wrist_R"))
+			setBoneOffset(rigBones, rigBones.PistonR, getBoneCF("Piston_R"))
 
-			applyFingerPose(rigBones, "L", clenchL, breath)
-			applyFingerPose(rigBones, "R", clenchR, breath)
+			applyFingerPose(rigBones, "L", 1.0, breath)
+			applyFingerPose(rigBones, "R", 1.0, breath)
+
+			-- Update socket boxing gloves if using fallback attachment on MechArms_Complete
+			updateSocketGlove(fallbackGloveL, rigBones.WristL)
+			updateSocketGlove(fallbackGloveR, rigBones.WristR)
+
+			if swingTrailL and rigBones.WristL and swingTrailL.Parent and swingTrailL.Parent:IsA("BasePart") then
+				swingTrailL.Parent.CFrame = rigBones.WristL.TransformedWorldCFrame
+				swingTrailL.Enabled = (activeTrack == "PunchL" and trackElapsed >= 0.03 and trackElapsed <= 0.18)
+					or (activeTrack == "Combo" and trackElapsed >= 0.22 and trackElapsed <= 0.38)
+			end
+			if swingTrailR and rigBones.WristR and swingTrailR.Parent and swingTrailR.Parent:IsA("BasePart") then
+				swingTrailR.Parent.CFrame = rigBones.WristR.TransformedWorldCFrame
+				swingTrailR.Enabled = ((activeTrack == "PunchR" or activeTrack == "Combo") and trackElapsed >= 0.03 and trackElapsed <= 0.18)
+			end
 			return
 		end
 
 		-- Fallback procedural positioning
+		local thrustL = if punchLeftTimer > 0 then math.sin((1 - punchLeftTimer / PUNCH_ANIM_DURATION) * math.pi) else 0
+		local thrustR = if punchRightTimer > 0 then math.sin((1 - punchRightTimer / PUNCH_ANIM_DURATION) * math.pi) else 0
 		local leftOffset = CFrame.new(-0.92 + bobX, -0.78 + bobY, -0.35)
 			* CFrame.Angles(math.rad(14) + jumpPitch, math.rad(-10), math.rad(8 + jumpBouncePos * 12))
 		local rightOffset = CFrame.new(

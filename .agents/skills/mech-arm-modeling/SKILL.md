@@ -17,7 +17,8 @@ Use this skill whenever extending or swapping modular arms/fists in Blender for 
 - **Armature**: `MechArms_Rig` (`35` bones, `show_in_front = True`).
 - **Modular Collections**:
   - `ScrapIt_MechArms/Arm_Base_R`, `Arm_Base_L` -> `MechForearm_R`, `MechForearm_L`
-  - `ScrapIt_MechArms/Hand_Mod_R`, `Hand_Mod_L` -> `MechHand_R`, `MechHand_L` (swappable attachments!)
+  - `ScrapIt_MechArms/Hand_Mod_R`, `Hand_Mod_L` -> `MechHand_R`, `MechHand_L` (upgrade tier articulated mech hands, hidden when starter boxing gloves are active)
+  - `ScrapIt_MechArms/Glove_Boxing_R`, `Glove_Boxing_L` -> `BoxingGlove_R`, `BoxingGlove_L` (starter red leather boxing gloves, weighted 100% to `Wrist_R` / `Wrist_L`)
   - `Preview_Studio` -> `FPS_PreviewCam`, `KeyLight`, `RimLight`, `FillLight`
 - **Explicit Wrist Sockets**:
   - `WristSocket_R` and `WristSocket_L` (`Empty` `ARROWS` parented via `BONE` to `Forearm_R` / `Forearm_L` tail at `(±0.28, 0.0, 0.0)`).
@@ -58,9 +59,9 @@ When modeling a new Tier fist/claw/hammer attachment (`MechHand_<Tier>_R` / `_L`
 
 - **Materials**: `Mat_MechBlueArmor`, `Mat_MechCreamArmor`, `Mat_MechDarkSteel`, `Mat_MechChrome` (procedural edge wear + AO). Bake BaseColor/Roughness/Metallic maps before exporting to Roblox `SurfaceAppearance` if textured look is needed.
 - **Saved Fake-User Actions (`30 fps`)**:
-  - `FPS_Idle` (frames `1–24`, loopable relaxed curved-claw FPS stance matching reference)
-  - `FPS_Punch_Right` (frames `1–18`: wind-up + fist clench `4`, impact + piston compress `7–9`, recover `18`)
-  - `FPS_Punch_Left` (frames `1–18`: mirrored snappy closed-fist punch)
+  - `FPS_Boxing_Idle` (frames `1–24`, loopable peek-a-boo boxing guard)
+  - `FPS_Boxing_Jab_L` / `FPS_Boxing_Jab_R` (frames `1–12`: fast 1-2 snap jab with corkscrew twist & tight counter-guard)
+  - `FPS_Boxing_JabJab_Combo` (frames `1–24`: chained Left-Right-Left jab combo)
 
 ## Roblox Export Checklist
 
