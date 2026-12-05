@@ -3,30 +3,39 @@
   "tree": {
     "$className": "DataModel",
     "ReplicatedFirst": {
-      "$path": "src/ReplicatedFirst"
+      "$path": "src/ReplicatedFirst",
+      "$ignoreUnknownInstances": true
     },
     "ReplicatedStorage": {
       "$path": "src/ReplicatedStorage",
       "Packages": {
-        "$path": "Packages"
-      }
+        "$path": "Packages",
+        "$ignoreUnknownInstances": true
+      },
+      "$ignoreUnknownInstances": true
     },
     "ServerScriptService": {
       "$path": "src/ServerScriptService",
       "DevPackages": {
-        "$path": "DevPackages"
+        "$path": "DevPackages",
+        "$ignoreUnknownInstances": true
       },
       "ServerPackages": {
-        "$path": "ServerPackages"
-      }
+        "$path": "ServerPackages",
+        "$ignoreUnknownInstances": true
+      },
+      "$ignoreUnknownInstances": true
     },
     "StarterPlayer": {
       "StarterCharacterScripts": {
-        "$path": "src/StarterPlayer/StarterCharacterScripts"
+        "$path": "src/StarterPlayer/StarterCharacterScripts",
+        "$ignoreUnknownInstances": true
       },
       "StarterPlayerScripts": {
-        "$path": "src/StarterPlayer/StarterPlayerScripts"
-      }
+        "$path": "src/StarterPlayer/StarterPlayerScripts",
+        "$ignoreUnknownInstances": true
+      },
+      "$ignoreUnknownInstances": true
     }
   },
   "globIgnorePaths": [

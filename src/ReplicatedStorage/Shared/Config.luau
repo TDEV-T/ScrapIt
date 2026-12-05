@@ -17,6 +17,11 @@ local Config = {
 	SCRAP_LIFETIME = 120,
 	TRASH_RESPAWN_DELAY = 5,
 
+	-- Robot battery: drains off the PowerDock during an active run, death at 0
+	POWER_MAX = 100,
+	POWER_DRAIN_PER_SEC = 100 / 60,
+	POWER_CHARGE_PER_SEC = 25,
+
 	-- Compact Junkyard Tall-Pile Match
 	YARD_MIN_X = -36,
 	YARD_MAX_X = 36,
