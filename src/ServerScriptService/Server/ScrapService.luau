@@ -5,11 +5,13 @@ local HttpService = game:GetService("HttpService")
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local ScrapService = {}
 
@@ -51,19 +53,73 @@ local function applyCharacterCollisionGroup(character: Model)
 	end)
 end
 
+local CANDY_SCRAP_PALETTE = {
+	{ Main = Color3.fromRGB(255, 206, 98), Accent = Color3.fromRGB(255, 236, 168) },  -- Sunny Honey
+	{ Main = Color3.fromRGB(132, 230, 194), Accent = Color3.fromRGB(205, 250, 232) }, -- Fresh Mint
+	{ Main = Color3.fromRGB(255, 158, 186), Accent = Color3.fromRGB(255, 214, 228) }, -- Bubblegum
+	{ Main = Color3.fromRGB(152, 212, 255), Accent = Color3.fromRGB(212, 238, 255) }, -- Pastel Sky
+	{ Main = Color3.fromRGB(255, 178, 120), Accent = Color3.fromRGB(255, 222, 188) }, -- Warm Peach
+}
+
+local scrapPrototypes: { MeshPart }? = nil
+
+local function getScrapPrototypes(): { MeshPart }
+	if scrapPrototypes then
+		return scrapPrototypes
+	end
+	local list: { MeshPart } = {}
+	local assets = ServerStorage:FindFirstChild("Assets")
+	local dropsFolder = if assets then assets:FindFirstChild("ScrapDrops") else nil
+	if dropsFolder then
+		for _, ch in dropsFolder:GetChildren() do
+			if ch:IsA("MeshPart") then
+				table.insert(list, ch)
+			end
+		end
+	end
+	scrapPrototypes = list
+	return list
+end
+
 local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldown: number?): BasePart
 	local id = HttpService:GenerateGUID(false)
+	local swatch = CANDY_SCRAP_PALETTE[math.random(1, #CANDY_SCRAP_PALETTE)]
+	local protos = getScrapPrototypes()
 
-	local part = Instance.new("Part")
+	local part: BasePart
+	if #protos > 0 then
+		local proto = protos[math.random(1, #protos)]
+		local mesh = proto:Clone()
+		mesh:SetAttribute("ScrapKind", proto.Name)
+		part = mesh
+	else
+		local fallback = Instance.new("Part")
+		fallback.Size = Vector3.new(1.15, 0.75, 1.2)
+		fallback.Material = Enum.Material.SmoothPlastic
+		fallback.Color = swatch.Main
+		fallback.TopSurface = Enum.SurfaceType.Smooth
+		fallback.BottomSurface = Enum.SurfaceType.Smooth
+
+		local plate = Instance.new("Part")
+		plate.Name = "CandyCap"
+		plate.Size = Vector3.new(0.88, 0.24, 0.88)
+		plate.Material = Enum.Material.SmoothPlastic
+		plate.Color = swatch.Accent
+		plate.CanCollide = false
+		plate.CanQuery = false
+		plate.Massless = true
+		plate.CFrame = fallback.CFrame * CFrame.new(0, 0.28, 0) * CFrame.Angles(0.15, 0.35, 0.1)
+		plate.Parent = fallback
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = fallback
+		weld.Part1 = plate
+		weld.Parent = fallback
+		part = fallback
+	end
+
 	part.Name = "ScrapChunk"
-	part.Size = Vector3.new(1.15, 0.75, 1.2)
 	part.CFrame = CFrame.new(position) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, 0)
-	part.Material = Enum.Material.CorrodedMetal
-	part.Color = if math.random() < 0.5
-		then Color3.fromRGB(138, 86, 52)
-		else Color3.fromRGB(96, 102, 108)
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.CollisionGroup = SCRAP_GROUP
 	part.AssemblyLinearVelocity = velocity
 	part.AssemblyAngularVelocity = Vector3.new(
@@ -72,38 +128,22 @@ local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldo
 		math.random(-5, 5)
 	)
 
-	local plate = Instance.new("Part")
-	plate.Name = "RustPlate"
-	plate.Size = Vector3.new(0.95, 0.22, 1.35)
-	plate.Material = Enum.Material.Slate
-	plate.Color = Color3.fromRGB(115, 92, 62)
-	plate.CanCollide = false
-	plate.CanQuery = false
-	plate.Massless = true
-	plate.CFrame = part.CFrame * CFrame.new(0.12, 0.25, 0) * CFrame.Angles(0.25, 0.4, 0.15)
-	plate.Parent = part
-
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = part
-	weld.Part1 = plate
-	weld.Parent = part
-
 	local highlight = Instance.new("Highlight")
 	highlight.Name = "IdleHighlight"
-	highlight.FillColor = Color3.fromRGB(205, 145, 65)
-	highlight.FillTransparency = 0.85
-	highlight.OutlineColor = Color3.fromRGB(220, 175, 90)
-	highlight.OutlineTransparency = 0.35
+	highlight.FillColor = swatch.Accent
+	highlight.FillTransparency = 0.82
+	highlight.OutlineColor = Color3.fromRGB(255, 238, 172)
+	highlight.OutlineTransparency = 0.28
 	highlight.Parent = part
 
 	part:SetAttribute("ScrapId", id)
 	part:SetAttribute("Claimed", false)
 	if throwCooldown and throwCooldown > 0 then
-		part:SetAttribute("PickupBlockedUntil", os.clock() + throwCooldown)
+		part:SetAttribute("PickupBlockedUntil", workspace:GetServerTimeNow() + throwCooldown)
 	end
 
 	CollectionService:AddTag(part, "ScrapItem")
-	part.Parent = scrapFolder
+	part.Parent = scrapFolder or workspace:FindFirstChild("ScrapDrops")
 
 	activeScraps[id] = part
 
@@ -118,6 +158,27 @@ local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldo
 	end)
 
 	return part
+end
+
+function ScrapService.CreateScrapVisual(visualName: string): BasePart
+	local protos = getScrapPrototypes()
+	local visual: BasePart
+	if #protos > 0 then
+		visual = protos[math.random(1, #protos)]:Clone()
+	else
+		local swatch = CANDY_SCRAP_PALETTE[math.random(1, #CANDY_SCRAP_PALETTE)]
+		local p = Instance.new("Part")
+		p.Size = Vector3.new(1.0, 0.7, 1.0)
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = swatch.Main
+		visual = p
+	end
+	visual.Name = visualName
+	visual.Anchored = true
+	visual.CanCollide = false
+	visual.CanQuery = false
+	visual.CanTouch = false
+	return visual
 end
 
 function ScrapService.SpawnBurst(origin: Vector3, count: number)
@@ -156,6 +217,41 @@ function ScrapService.ConsumeScrapPart(part: BasePart): boolean
 	return true
 end
 
+function ScrapService.CashOutAndClearGround()
+	local count = 0
+	for id, part in activeScraps do
+		if part and part.Parent and not part:GetAttribute("Claimed") then
+			count += 1
+			part:SetAttribute("Claimed", true)
+			part:Destroy()
+		end
+		activeScraps[id] = nil
+	end
+
+	if scrapFolder then
+		for _, ch in scrapFolder:GetChildren() do
+			if ch:IsA("BasePart") then
+				if not ch:GetAttribute("Claimed") then
+					count += 1
+				end
+				ch:SetAttribute("Claimed", true)
+				ch:Destroy()
+			end
+		end
+	end
+
+	if count > 0 then
+		local plrs = Players:GetPlayers()
+		if #plrs > 0 then
+			local perPlayer = math.max(1, math.round((count * 2) / #plrs))
+			for _, plr in plrs do
+				local cash = (plr:GetAttribute("Cash") :: number?) or 0
+				plr:SetAttribute("Cash", cash + perPlayer)
+			end
+		end
+	end
+end
+
 function ScrapService.Init()
 	setupCollisionGroups()
 
@@ -184,10 +280,7 @@ function ScrapService.Init()
 	end
 
 	Players.PlayerAdded:Connect(function(player)
-		player:SetAttribute("Scrap", 0)
-		player:SetAttribute("Cubes", 0)
-		player:SetAttribute("CubesMade", 0)
-		player:SetAttribute("Cash", 0)
+		initPlayerAttrs(player)
 		player.CharacterAdded:Connect(applyCharacterCollisionGroup)
 		if player.Character then
 			applyCharacterCollisionGroup(player.Character)
@@ -214,7 +307,7 @@ function ScrapService.Init()
 		end
 
 		local blockedUntil = part:GetAttribute("PickupBlockedUntil")
-		if typeof(blockedUntil) == "number" and os.clock() < blockedUntil then
+		if typeof(blockedUntil) == "number" and workspace:GetServerTimeNow() < blockedUntil then
 			return
 		end
 
@@ -224,12 +317,14 @@ function ScrapService.Init()
 			return
 		end
 
-		if (root.Position - part.Position).Magnitude > Config.SERVER_PICKUP_VALIDATE_RADIUS then
+		local stats = UpgradeConfig.GetPlayerStats(player)
+		local validRadius = math.max(Config.SERVER_PICKUP_VALIDATE_RADIUS, stats.InteractRange + 8, stats.MagnetRadius + 10)
+		if (root.Position - part.Position).Magnitude > validRadius then
 			return
 		end
 
 		local currentScrap = (player:GetAttribute("Scrap") :: number?) or 0
-		if currentScrap >= Config.MAX_SCRAP then
+		if currentScrap >= stats.MaxScrap then
 			return
 		end
 
@@ -257,12 +352,14 @@ function ScrapService.Init()
 			return
 		end
 
-		if (root.Position - cubeInst.Position).Magnitude > Config.SERVER_PICKUP_VALIDATE_RADIUS then
+		local stats = UpgradeConfig.GetPlayerStats(player)
+		local validRadius = math.max(Config.SERVER_PICKUP_VALIDATE_RADIUS, stats.InteractRange + 8)
+		if (root.Position - cubeInst.Position).Magnitude > validRadius then
 			return
 		end
 
 		local currentCubes = (player:GetAttribute("Cubes") :: number?) or 0
-		if currentCubes >= Config.MAX_CUBES then
+		if currentCubes >= stats.MaxCubes then
 			return
 		end
 
@@ -279,7 +376,8 @@ function ScrapService.Init()
 		end
 
 		local now = os.clock()
-		if lastThrowTime[player] and now - lastThrowTime[player] < Config.THROW_COOLDOWN * 0.75 then
+		local minCooldown = if assistHopper == true then math.max(Config.THROW_COOLDOWN, 0.18) else Config.THROW_COOLDOWN * 0.75
+		if lastThrowTime[player] and now - lastThrowTime[player] < minCooldown then
 			return
 		end
 		lastThrowTime[player] = now
@@ -298,20 +396,16 @@ function ScrapService.Init()
 
 		local compactor = workspace:FindFirstChild("Compactor")
 		local hopper = compactor and compactor:FindFirstChild("HopperZone") :: BasePart?
-		if assistHopper == true and hopper and (root.Position - hopper.Position).Magnitude <= Config.AUTO_AIM_COMPACTOR_DISTANCE then
-			if onFeedCompactor and onFeedCompactor(player) then
+		if assistHopper == true and hopper and Config.IsAtCompactorFront(root.Position, hopper) then
+			if onFeedCompactor then
+				if not onFeedCompactor(player) then
+					-- Compactor full or currently crushing; keep scrap safely in bag
+					return
+				end
 				player:SetAttribute("Scrap", currentScrap - 1)
 				local startPos = head.Position + head.CFrame.LookVector * 1.5
-				local visual = Instance.new("Part")
-				visual.Name = "ThrownVisual"
-				visual.Size = Vector3.new(1.0, 0.7, 1.0)
-				visual.Material = Enum.Material.CorrodedMetal
-				visual.Color = Color3.fromRGB(138, 86, 52)
-				visual.Anchored = true
-				visual.CanCollide = false
-				visual.CanQuery = false
-				visual.CanTouch = false
-				visual.CFrame = CFrame.new(startPos)
+				local visual = ScrapService.CreateScrapVisual("ThrownVisual")
+				visual.CFrame = CFrame.new(startPos) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, 0)
 				visual.Parent = workspace
 
 				local tween = TweenService:Create(

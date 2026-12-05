@@ -5,6 +5,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 local BoxingAnimData = require(script.Parent:WaitForChild("BoxingAnimData"))
 local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 
@@ -220,6 +222,29 @@ local function collectSideFingers(rp: Instance, side: string): { { Bone } }
 	return result
 end
 
+local function getPowerTrailColors(): (Color3, Color3)
+	local pwr = UpgradeConfig.GetLevel(localPlayer, "Power")
+	if pwr >= 7 then
+		return Color3.fromRGB(255, 195, 236), Color3.fromRGB(165, 235, 255)
+	elseif pwr >= 5 then
+		return Color3.fromRGB(168, 255, 224), Color3.fromRGB(255, 224, 128)
+	elseif pwr >= 3 then
+		return Color3.fromRGB(255, 238, 152), Color3.fromRGB(255, 178, 92)
+	end
+	return Color3.fromRGB(255, 240, 225), Color3.fromRGB(255, 195, 160)
+end
+
+local function applyPowerTrailTheme()
+	local c0, c1 = getPowerTrailColors()
+	local seq = ColorSequence.new(c0, c1)
+	if swingTrailL then
+		swingTrailL.Color = seq
+	end
+	if swingTrailR then
+		swingTrailR.Color = seq
+	end
+end
+
 local function attachGloveTrail(parentModel: Model, name: string): Trail
 	local carrier = Instance.new("Part")
 	carrier.Name = name
@@ -339,6 +364,8 @@ local function ensureViewModel(camera: Camera)
 			end
 			swingTrailL = attachGloveTrail(model, "SwingTrail_L")
 			swingTrailR = attachGloveTrail(model, "SwingTrail_R")
+			applyPowerTrailTheme()
+			localPlayer:GetAttributeChangedSignal(UpgradeConfig.AttrName("Power")):Connect(applyPowerTrailTheme)
 
 			local handR = model:FindFirstChild("BoxingGlove_R") or model:FindFirstChild("MechHand_R")
 			local attParent: Instance = handR or rp
@@ -550,7 +577,7 @@ function FirstPersonView.Init()
 			local now = os.clock()
 			if minAirVelY < -8 and now - lastLandSfxAt >= 0.18 then
 				lastLandSfxAt = now
-				SfxPlayer.Play("LandDirt", 0.94 + math.random() * 0.12, math.clamp(0.45 + impact * 0.45, 0.45, 1.1))
+				SfxPlayer.Play("LandDirt", 0.92 + math.random() * 0.10, math.clamp(0.45 + impact * 0.35, 0.40, 0.85))
 			end
 			minAirVelY = 0
 		end
@@ -571,7 +598,7 @@ function FirstPersonView.Init()
 					local now = os.clock()
 					if moveMag > 0.15 and now - lastFootstepAt >= 0.22 then
 						lastFootstepAt = now
-						SfxPlayer.Play("FootstepDirt", 0.92 + math.random() * 0.18, math.clamp(0.32 + moveMag * 0.28, 0.30, 0.62))
+						SfxPlayer.Play("FootstepDirt", 0.90 + math.random() * 0.14, math.clamp(0.45 + moveMag * 0.35, 0.40, 0.80))
 					end
 				end
 			else

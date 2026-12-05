@@ -15,6 +15,10 @@ local REMOTE_NAMES = {
 	"CompactorUpdated",
 	"GridUpdated",
 	"CubeSold",
+	"BuyUpgrade",
+	"UpgradePurchased",
+	"MatchUpdated",
+	"RequestRestartMatch",
 }
 
 local Remotes = {}

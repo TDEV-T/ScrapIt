@@ -1,0 +1,462 @@
+--!strict
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
+
+local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
+local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
+local TrashService = require(script.Parent:WaitForChild("TrashService"))
+
+local ScrapBotService = {}
+
+export type BotAnimState = "Idle" | "HoverMove" | "Pickup" | "HappyWave"
+type BotTaskMode = "Idle" | "SeekScrap" | "GrabScrap" | "SeekCompactor" | "FeedCompactor" | "SeekPile" | "HarvestPile"
+
+type ActiveBot = {
+	Owner: Player?,
+	Model: Model,
+	AnimState: BotAnimState,
+	TaskMode: BotTaskMode,
+	TaskTimer: number,
+	TargetPart: BasePart?,
+	TargetPos: Vector3,
+	Pos: Vector3,
+	Yaw: number,
+	Cargo: number,
+}
+
+local botsFolder: Folder
+local activeBots: { [Player]: ActiveBot } = {}
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.IgnoreWater = true
+
+local function refreshRayFilter()
+	local ignore: { Instance } = {}
+	if botsFolder then
+		table.insert(ignore, botsFolder)
+	end
+	local scrapDrops = workspace:FindFirstChild("ScrapDrops")
+	if scrapDrops then
+		table.insert(ignore, scrapDrops)
+	end
+	for _, plr in Players:GetPlayers() do
+		if plr.Character then
+			table.insert(ignore, plr.Character)
+		end
+	end
+	rayParams.FilterDescendantsInstances = ignore
+end
+
+local function sampleGroundY(x: number, z: number, refY: number): number?
+	local origin = Vector3.new(x, refY + 14, z)
+	local hit = workspace:Raycast(origin, Vector3.new(0, -36, 0), rayParams)
+	if hit then
+		return hit.Position.Y
+	end
+	return nil
+end
+
+local function angleLerp(a: number, b: number, alpha: number): number
+	local diff = math.atan2(math.sin(b - a), math.cos(b - a))
+	return a + diff * alpha
+end
+
+local function setAnimState(bot: ActiveBot, anim: BotAnimState)
+	if bot.AnimState ~= anim then
+		bot.AnimState = anim
+		bot.Model:SetAttribute("BotState", anim)
+	end
+end
+
+local function setCargo(bot: ActiveBot, amount: number)
+	bot.Cargo = math.max(0, amount)
+	bot.Model:SetAttribute("BotCargo", bot.Cargo)
+	if bot.Owner and bot.Owner.Parent then
+		bot.Owner:SetAttribute("Bot_Cargo", bot.Cargo)
+	end
+end
+
+local function findNearestScrap(pos: Vector3, maxRadius: number): BasePart?
+	local best: BasePart? = nil
+	local bestDist = maxRadius
+	for _, inst in CollectionService:GetTagged("ScrapItem") do
+		if inst:IsA("BasePart") and inst.Parent and not inst:GetAttribute("Claimed") then
+			local d = (inst.Position - pos).Magnitude
+			if d < bestDist then
+				bestDist = d
+				best = inst
+			end
+		end
+	end
+	return best
+end
+
+local function getCompactorFrontPoint(): (BasePart?, Vector3?)
+	local cp = workspace:FindFirstChild("Compactor")
+	local hopper = if cp then cp:FindFirstChild("HopperZone") :: BasePart? else nil
+	if not hopper then
+		return nil, nil
+	end
+	local look = Vector3.new(hopper.CFrame.LookVector.X, 0, hopper.CFrame.LookVector.Z)
+	if look.Magnitude < 0.01 then
+		look = Vector3.new(-1, 0, 0)
+	else
+		look = look.Unit
+	end
+	local standPos = hopper.Position + look * 4.8
+	local gy = sampleGroundY(standPos.X, standPos.Z, standPos.Y) or 0.4
+	return hopper, Vector3.new(standPos.X, gy + Config.BOT_HOVER_HEIGHT, standPos.Z)
+end
+
+local function spawnBotFeedVisual(fromPos: Vector3, toPos: Vector3)
+	local visual = ScrapService.CreateScrapVisual("BotFeedVisual")
+	visual.CFrame = CFrame.new(fromPos) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, 0)
+	visual.Parent = workspace
+
+	local tween = TweenService:Create(
+		visual,
+		TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Position = toPos, Orientation = Vector3.new(120, 180, 60) }
+	)
+	tween:Play()
+	tween.Completed:Connect(function()
+		visual:Destroy()
+	end)
+end
+
+local function moveToward(bot: ActiveBot, target: Vector3, speed: number, dt: number): number
+	local flatDelta = Vector3.new(target.X - bot.Pos.X, 0, target.Z - bot.Pos.Z)
+	local dist = flatDelta.Magnitude
+	if dist < 0.05 then
+		return 0
+	end
+
+	local dir = flatDelta.Unit
+	local stepDist = math.min(dist, speed * dt)
+	local nextX = bot.Pos.X + dir.X * stepDist
+	local nextZ = bot.Pos.Z + dir.Z * stepDist
+	local gy = sampleGroundY(nextX, nextZ, bot.Pos.Y)
+	local nextY = if gy then (gy + Config.BOT_HOVER_HEIGHT) else bot.Pos.Y
+	local smoothY = bot.Pos.Y + (nextY - bot.Pos.Y) * math.min(1, dt * 8)
+
+	bot.Pos = Vector3.new(nextX, smoothY, nextZ)
+	local targetYaw = math.atan2(-dir.X, -dir.Z)
+	bot.Yaw = angleLerp(bot.Yaw, targetYaw, math.min(1, dt * Config.BOT_TURN_SPEED))
+	return dist - stepDist
+end
+
+local function facePoint(bot: ActiveBot, lookPos: Vector3, dt: number)
+	local flat = Vector3.new(lookPos.X - bot.Pos.X, 0, lookPos.Z - bot.Pos.Z)
+	if flat.Magnitude > 0.1 then
+		local targetYaw = math.atan2(-flat.X, -flat.Z)
+		bot.Yaw = angleLerp(bot.Yaw, targetYaw, math.min(1, dt * Config.BOT_TURN_SPEED))
+	end
+end
+
+function ScrapBotService.CanBuyBot(player: Player): boolean
+	return player:GetAttribute("Bot_Owned") ~= true
+end
+
+function ScrapBotService.GetBotStats(player: Player): UpgradeConfig.BotUpgradeStats
+	return UpgradeConfig.GetBotStats(player)
+end
+
+function ScrapBotService.GrantBot(player: Player): boolean
+	if activeBots[player] then
+		return false
+	end
+
+	local template = ReplicatedStorage:FindFirstChild("ScrapBot")
+	if not template or not template:IsA("Model") then
+		warn("[ScrapBotService] ReplicatedStorage.ScrapBot template missing")
+		return false
+	end
+
+	player:SetAttribute("Bot_Owned", true)
+	if UpgradeConfig.GetLevel(player, "BotUnit") < 2 then
+		player:SetAttribute(UpgradeConfig.AttrName("BotUnit"), 2)
+	end
+
+	local clone = template:Clone()
+	clone.Name = "ScrapBot_" .. player.Name
+	clone:SetAttribute("OwnerUserId", player.UserId)
+	clone:SetAttribute("BotState", "Idle")
+	clone:SetAttribute("BotCargo", 0)
+
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = (desc == clone.PrimaryPart)
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+		end
+	end
+
+	refreshRayFilter()
+	local spawnX, spawnZ = 5, -54
+	if player.Character and player.Character.PrimaryPart then
+		local p = player.Character.PrimaryPart.Position
+		spawnX = p.X + 4
+		spawnZ = p.Z + 5
+	end
+	local gy = sampleGroundY(spawnX, spawnZ, 5) or 1.6
+	local startPos = Vector3.new(spawnX, gy + Config.BOT_HOVER_HEIGHT, spawnZ)
+	local startYaw = math.pi
+
+	clone:PivotTo(CFrame.new(startPos) * CFrame.Angles(0, startYaw, 0))
+	clone.Parent = botsFolder
+
+	local bot: ActiveBot = {
+		Owner = player,
+		Model = clone,
+		AnimState = "Idle",
+		TaskMode = "Idle",
+		TaskTimer = 0.6,
+		TargetPart = nil,
+		TargetPos = startPos,
+		Pos = startPos,
+		Yaw = startYaw,
+		Cargo = 0,
+	}
+	activeBots[player] = bot
+	setCargo(bot, 0)
+	return true
+end
+
+local function chooseNextTask(bot: ActiveBot, stats: UpgradeConfig.BotUpgradeStats)
+	local matchState = ReplicatedStorage:GetAttribute("MatchState")
+	local canHarvest = (matchState == nil or matchState == "Active" or matchState == "Spawning")
+
+	-- 1. If cargo full (or has cargo and no loose scrap nearby / round inactive), go feed front of Compactor
+	local loose = if canHarvest then findNearestScrap(bot.Pos, 75) else nil
+	if bot.Cargo >= stats.CargoCapacity or (bot.Cargo > 0 and not loose) then
+		local _, frontPt = getCompactorFrontPoint()
+		if frontPt then
+			bot.TaskMode = "SeekCompactor"
+			bot.TargetPos = frontPt
+			bot.TargetPart = nil
+			setAnimState(bot, "HoverMove")
+			return
+		end
+	end
+
+	-- 2. Otherwise collect loose scrap
+	if canHarvest and loose and bot.Cargo < stats.CargoCapacity then
+		bot.TaskMode = "SeekScrap"
+		bot.TargetPart = loose
+		bot.TargetPos = loose.Position
+		setAnimState(bot, "HoverMove")
+		return
+	end
+
+	-- 3. No loose scrap: harvest a nearby junk pile piece
+	if canHarvest and bot.Cargo < stats.CargoCapacity then
+		local piece = TrashService.FindNearestPiece(bot.Pos, 70)
+		if piece then
+			bot.TaskMode = "SeekPile"
+			bot.TargetPart = piece
+			bot.TargetPos = piece.Position
+			setAnimState(bot, "HoverMove")
+			return
+		end
+	end
+
+	bot.TaskMode = "Idle"
+	bot.TaskTimer = 0.6
+	setAnimState(bot, "Idle")
+end
+
+local function stepBot(bot: ActiveBot, dt: number)
+	if not bot.Model.Parent or not bot.Owner then
+		return
+	end
+
+	local stats = UpgradeConfig.GetBotStats(bot.Owner)
+	bot.TaskTimer -= dt
+
+	if bot.TaskMode == "Idle" then
+		setAnimState(bot, "Idle")
+		if bot.TaskTimer <= 0 then
+			chooseNextTask(bot, stats)
+		end
+	elseif bot.TaskMode == "SeekScrap" then
+		local target = bot.TargetPart
+		if not target or not target.Parent or target:GetAttribute("Claimed") then
+			chooseNextTask(bot, stats)
+		else
+			setAnimState(bot, "HoverMove")
+			local remain = moveToward(bot, target.Position, stats.MoveSpeed, dt)
+			if remain <= 2.6 then
+				bot.TaskMode = "GrabScrap"
+				bot.TaskTimer = stats.ActionCadence * 0.65
+				setAnimState(bot, "Pickup")
+			end
+		end
+	elseif bot.TaskMode == "GrabScrap" then
+		local target = bot.TargetPart
+		if target and target.Parent then
+			facePoint(bot, target.Position, dt)
+		end
+		if bot.TaskTimer <= 0 then
+			if target and target.Parent and not target:GetAttribute("Claimed") then
+				if ScrapService.ConsumeScrapPart(target) then
+					setCargo(bot, bot.Cargo + 1)
+				end
+			end
+			bot.TargetPart = nil
+			chooseNextTask(bot, stats)
+		end
+	elseif bot.TaskMode == "SeekPile" then
+		local piece = bot.TargetPart
+		if not piece or not piece.Parent or piece:GetAttribute("Broken") then
+			chooseNextTask(bot, stats)
+		else
+			setAnimState(bot, "HoverMove")
+			local remain = moveToward(bot, piece.Position, stats.MoveSpeed, dt)
+			if remain <= 4.2 then
+				bot.TaskMode = "HarvestPile"
+				bot.TaskTimer = stats.ActionCadence
+				setAnimState(bot, "Pickup")
+			end
+		end
+	elseif bot.TaskMode == "HarvestPile" then
+		local piece = bot.TargetPart
+		if not piece or not piece.Parent or piece:GetAttribute("Broken") then
+			bot.TargetPart = nil
+			chooseNextTask(bot, stats)
+		else
+			facePoint(bot, piece.Position, dt)
+			if bot.TaskTimer <= 0 then
+				TrashService.DamagePieceFromBot(piece, stats.HarvestDamage, bot.Pos)
+				-- Check if scrap dropped right away, else hit again
+				local loose = findNearestScrap(bot.Pos, 18)
+				if loose or piece:GetAttribute("Broken") then
+					bot.TargetPart = nil
+					chooseNextTask(bot, stats)
+				else
+					bot.TaskTimer = stats.ActionCadence
+				end
+			end
+		end
+	elseif bot.TaskMode == "SeekCompactor" then
+		local hopper, frontPt = getCompactorFrontPoint()
+		if not hopper or not frontPt then
+			bot.TaskMode = "Idle"
+			bot.TaskTimer = 1.0
+		else
+			setAnimState(bot, "HoverMove")
+			local remain = moveToward(bot, frontPt, stats.MoveSpeed, dt)
+			if remain <= 1.2 then
+				bot.TaskMode = "FeedCompactor"
+				bot.TaskTimer = stats.ActionCadence * 0.5
+			end
+		end
+	elseif bot.TaskMode == "FeedCompactor" then
+		local hopper, frontPt = getCompactorFrontPoint()
+		if not hopper or not frontPt or bot.Cargo <= 0 then
+			chooseNextTask(bot, stats)
+		else
+			-- Ensure bot stays right in front of the hopper mouth
+			if (Vector3.new(bot.Pos.X - frontPt.X, 0, bot.Pos.Z - frontPt.Z)).Magnitude > 2.5 then
+				bot.TaskMode = "SeekCompactor"
+				setAnimState(bot, "HoverMove")
+			else
+				facePoint(bot, hopper.Position, dt)
+				if CompactorService.IsBusy() then
+					setAnimState(bot, "Idle")
+				else
+					setAnimState(bot, "Pickup")
+					if bot.TaskTimer <= 0 then
+						if CompactorService.FeedFromBot(bot.Owner) then
+							setCargo(bot, bot.Cargo - 1)
+							spawnBotFeedVisual(bot.Pos + Vector3.new(0, 1.8, 0), hopper.Position)
+						end
+						bot.TaskTimer = stats.ActionCadence * 0.65
+						if bot.Cargo <= 0 then
+							chooseNextTask(bot, stats)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	bot.Model:PivotTo(CFrame.new(bot.Pos) * CFrame.Angles(0, bot.Yaw, 0))
+end
+
+local function onPlayerAdded(player: Player)
+	if player:GetAttribute("Bot_Owned") == nil then
+		player:SetAttribute("Bot_Owned", false)
+	end
+	if player:GetAttribute("Bot_PowerLevel") == nil then
+		player:SetAttribute("Bot_PowerLevel", 1)
+	end
+	if player:GetAttribute("Bot_SpeedLevel") == nil then
+		player:SetAttribute("Bot_SpeedLevel", 1)
+	end
+	if player:GetAttribute("Bot_Cargo") == nil then
+		player:SetAttribute("Bot_Cargo", 0)
+	end
+
+	player.CharacterAdded:Connect(function()
+		task.defer(refreshRayFilter)
+	end)
+
+	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("BotUnit")):Connect(function()
+		if UpgradeConfig.GetLevel(player, "BotUnit") >= 2 then
+			ScrapBotService.GrantBot(player)
+		end
+	end)
+
+	if Config.BOT_PREVIEW_SPAWN_FREE or UpgradeConfig.GetLevel(player, "BotUnit") >= 2 then
+		task.defer(function()
+			if player.Parent then
+				ScrapBotService.GrantBot(player)
+			end
+		end)
+	end
+end
+
+local function onPlayerRemoving(player: Player)
+	local bot = activeBots[player]
+	if bot then
+		if bot.Model then
+			bot.Model:Destroy()
+		end
+		activeBots[player] = nil
+	end
+end
+
+function ScrapBotService.Init()
+	local existing = workspace:FindFirstChild("ScrapBots")
+	if existing and existing:IsA("Folder") then
+		botsFolder = existing
+	else
+		botsFolder = Instance.new("Folder")
+		botsFolder.Name = "ScrapBots"
+		botsFolder.Parent = workspace
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, plr in Players:GetPlayers() do
+		onPlayerAdded(plr)
+	end
+
+	RunService.Heartbeat:Connect(function(dt: number)
+		refreshRayFilter()
+		for _, bot in activeBots do
+			stepBot(bot, dt)
+		end
+	end)
+end
+
+return ScrapBotService

@@ -1,0 +1,276 @@
+--!strict
+
+export type UpgradeId =
+	"Power"
+	| "ScrapBag"
+	| "CubeRack"
+	| "Magnet"
+	| "Turbo"
+	| "Crusher"
+	| "BotUnit"
+	| "BotPower"
+	| "BotSpeed"
+
+export type UpgradeCategory = "Status" | "Ability"
+
+export type UpgradeDef = {
+	Id: UpgradeId,
+	Category: UpgradeCategory,
+	Tag: string,
+	Name: string,
+	MaxLevel: number,
+	Costs: { number },
+	ValuesText: { string },
+	Requires: UpgradeId?,
+}
+
+export type PlayerUpgradeStats = {
+	PunchDamage: number,
+	PunchCleaveCount: number,
+	PunchCleaveRadius: number,
+	PunchCooldown: number,
+	MaxScrap: number,
+	MaxCubes: number,
+	MagnetRadius: number,
+	InteractRange: number,
+	WalkSpeed: number,
+	CompactDuration: number,
+	CubeReward: number,
+}
+
+export type BotUpgradeStats = {
+	Owned: boolean,
+	CargoCapacity: number,
+	HarvestDamage: number,
+	MoveSpeed: number,
+	ActionCadence: number,
+}
+
+local UpgradeConfig = {}
+
+UpgradeConfig.ORDER = { "Power", "ScrapBag", "CubeRack", "Magnet", "Turbo", "Crusher" } :: { UpgradeId }
+UpgradeConfig.ABILITY_ORDER = { "BotUnit", "BotPower", "BotSpeed" } :: { UpgradeId }
+UpgradeConfig.ALL_ORDER = {
+	"Power",
+	"ScrapBag",
+	"CubeRack",
+	"Magnet",
+	"Turbo",
+	"Crusher",
+	"BotUnit",
+	"BotPower",
+	"BotSpeed",
+} :: { UpgradeId }
+
+local PUNCH_DAMAGE = { 1, 2, 3, 4, 6, 8, 11, 15, 20, 26 }
+local PUNCH_CLEAVE = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 5 }
+local MAX_SCRAP = { 15, 22, 30, 42, 58, 78, 105, 140, 185, 250 }
+local MAX_CUBES = { 6, 9, 12, 16, 21, 27, 35, 45 }
+local MAGNET_RADIUS = { 0, 7, 10, 14, 18, 23, 29, 36 }
+local INTERACT_RANGE = { 14, 16, 18, 21, 24, 27, 30, 34 }
+local WALK_SPEED = { 16, 18.5, 21, 23.5, 26, 28.5, 31, 34 }
+local PUNCH_COOLDOWN = { 0.25, 0.22, 0.195, 0.175, 0.155, 0.14, 0.125, 0.11 }
+local COMPACT_DURATION = { 2.2, 1.85, 1.55, 1.25, 1.0, 0.8, 0.62, 0.48 }
+local CUBE_REWARD = { 25, 34, 46, 62, 85, 115, 155, 210 }
+
+local BOT_CAPACITY = { 2, 4, 6, 8, 10, 14 }
+local BOT_HARVEST_DMG = { 1, 2, 3, 4, 5, 6 }
+local BOT_MOVE_SPEED = { 12, 16, 20, 25, 30, 36 }
+local BOT_CADENCE = { 0.85, 0.70, 0.55, 0.42, 0.32, 0.24 }
+
+UpgradeConfig.DEFS = {
+	Power = {
+		Id = "Power",
+		Category = "Status",
+		Tag = "PWR",
+		Name = "FIST POWER",
+		MaxLevel = #PUNCH_DAMAGE,
+		Costs = { 25, 65, 140, 280, 540, 980, 1700, 2900, 4800 },
+		ValuesText = {
+			"1 DMG", "2 DMG (1-HIT LT)", "3 DMG +1 AOE", "4 DMG +1 AOE", "6 DMG +2 AOE",
+			"8 DMG +2 AOE", "11 DMG +3 AOE", "15 DMG +3 AOE", "20 DMG +4 AOE", "26 DMG +5 AOE",
+		},
+	},
+	ScrapBag = {
+		Id = "ScrapBag",
+		Category = "Status",
+		Tag = "BAG",
+		Name = "SCRAP CARGO",
+		MaxLevel = #MAX_SCRAP,
+		Costs = { 20, 55, 120, 240, 460, 840, 1450, 2500, 4200 },
+		ValuesText = {
+			"15 CAP", "22 CAP", "30 CAP", "42 CAP", "58 CAP",
+			"78 CAP", "105 CAP", "140 CAP", "185 CAP", "250 CAP",
+		},
+	},
+	CubeRack = {
+		Id = "CubeRack",
+		Category = "Status",
+		Tag = "RCK",
+		Name = "CUBE RACK",
+		MaxLevel = #MAX_CUBES,
+		Costs = { 35, 90, 200, 420, 820, 1550, 2800 },
+		ValuesText = {
+			"6 CUBES", "9 CUBES", "12 CUBES", "16 CUBES",
+			"21 CUBES", "27 CUBES", "35 CUBES", "45 CUBES",
+		},
+	},
+	Magnet = {
+		Id = "Magnet",
+		Category = "Status",
+		Tag = "MAG",
+		Name = "AUTO MAGNET",
+		MaxLevel = #MAGNET_RADIUS,
+		Costs = { 30, 85, 190, 390, 760, 1400, 2500 },
+		ValuesText = {
+			"MANUAL [E]", "7m AUTO-VAC", "10m AUTO-VAC", "14m AUTO-VAC",
+			"18m AUTO-VAC", "23m AUTO-VAC", "29m AUTO-VAC", "36m AUTO-VAC",
+		},
+	},
+	Turbo = {
+		Id = "Turbo",
+		Category = "Status",
+		Tag = "TRB",
+		Name = "TURBO SERVO",
+		MaxLevel = #WALK_SPEED,
+		Costs = { 30, 75, 165, 340, 680, 1280, 2300 },
+		ValuesText = {
+			"16 SPD / 0.25s", "18.5 SPD / 0.22s", "21 SPD / 0.20s", "23.5 SPD / 0.18s",
+			"26 SPD / 0.16s", "28.5 SPD / 0.14s", "31 SPD / 0.13s", "34 SPD / 0.11s",
+		},
+	},
+	Crusher = {
+		Id = "Crusher",
+		Category = "Status",
+		Tag = "CRS",
+		Name = "CRUSHER + $",
+		MaxLevel = #CUBE_REWARD,
+		Costs = { 45, 115, 260, 540, 1050, 1950, 3500 },
+		ValuesText = {
+			"$25 / 2.2s", "$34 / 1.85s", "$46 / 1.55s", "$62 / 1.25s",
+			"$85 / 1.00s", "$115 / 0.80s", "$155 / 0.62s", "$210 / 0.48s",
+		},
+	},
+	BotUnit = {
+		Id = "BotUnit",
+		Category = "Ability",
+		Tag = "BOT",
+		Name = "SCRAPBOT UNIT",
+		MaxLevel = 2,
+		Costs = { 120 },
+		ValuesText = { "LOCKED (MAX 1)", "ACTIVE (AUTO)" },
+	},
+	BotPower = {
+		Id = "BotPower",
+		Category = "Ability",
+		Tag = "BPW",
+		Name = "BOT CARGO & PWR",
+		MaxLevel = #BOT_CAPACITY,
+		Costs = { 80, 180, 360, 680, 1200 },
+		ValuesText = {
+			"2 CAP / 1 DMG", "4 CAP / 2 DMG", "6 CAP / 3 DMG",
+			"8 CAP / 4 DMG", "10 CAP / 5 DMG", "14 CAP / 6 DMG",
+		},
+		Requires = "BotUnit",
+	},
+	BotSpeed = {
+		Id = "BotSpeed",
+		Category = "Ability",
+		Tag = "BSP",
+		Name = "BOT THRUSTERS",
+		MaxLevel = #BOT_MOVE_SPEED,
+		Costs = { 70, 160, 320, 600, 1050 },
+		ValuesText = {
+			"12 SPD / 0.85s", "16 SPD / 0.70s", "20 SPD / 0.55s",
+			"25 SPD / 0.42s", "30 SPD / 0.32s", "36 SPD / 0.24s",
+		},
+		Requires = "BotUnit",
+	},
+} :: { [UpgradeId]: UpgradeDef }
+
+function UpgradeConfig.AttrName(id: UpgradeId): string
+	return "Upg_" .. id
+end
+
+function UpgradeConfig.GetLevel(player: Player, id: UpgradeId): number
+	local def = UpgradeConfig.DEFS[id]
+	local raw = player:GetAttribute(UpgradeConfig.AttrName(id))
+	local lvl = if typeof(raw) == "number" then math.floor(raw) else 1
+	return math.clamp(lvl, 1, def.MaxLevel)
+end
+
+function UpgradeConfig.IsUnlocked(player: Player, id: UpgradeId): boolean
+	local def = UpgradeConfig.DEFS[id]
+	if not def.Requires then
+		return true
+	end
+	return UpgradeConfig.GetLevel(player, def.Requires) >= 2
+end
+
+function UpgradeConfig.GetCost(id: UpgradeId, currentLevel: number): number?
+	local def = UpgradeConfig.DEFS[id]
+	if currentLevel >= def.MaxLevel then
+		return nil
+	end
+	return def.Costs[currentLevel]
+end
+
+function UpgradeConfig.GetCheapestAffordableCost(player: Player): (number?, boolean)
+	local cash = (player:GetAttribute("Cash") :: number?) or 0
+	local cheapest: number? = nil
+	local canBuyAny = false
+	for _, id in UpgradeConfig.ALL_ORDER do
+		if UpgradeConfig.IsUnlocked(player, id) then
+			local lvl = UpgradeConfig.GetLevel(player, id)
+			local cost = UpgradeConfig.GetCost(id, lvl)
+			if cost then
+				if cheapest == nil or cost < cheapest then
+					cheapest = cost
+				end
+				if cash >= cost then
+					canBuyAny = true
+				end
+			end
+		end
+	end
+	return cheapest, canBuyAny
+end
+
+function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
+	local pwr = UpgradeConfig.GetLevel(player, "Power")
+	local bag = UpgradeConfig.GetLevel(player, "ScrapBag")
+	local rck = UpgradeConfig.GetLevel(player, "CubeRack")
+	local mag = UpgradeConfig.GetLevel(player, "Magnet")
+	local trb = UpgradeConfig.GetLevel(player, "Turbo")
+	local crs = UpgradeConfig.GetLevel(player, "Crusher")
+
+	return {
+		PunchDamage = PUNCH_DAMAGE[pwr],
+		PunchCleaveCount = PUNCH_CLEAVE[pwr],
+		PunchCleaveRadius = 7.5,
+		PunchCooldown = PUNCH_COOLDOWN[trb],
+		MaxScrap = MAX_SCRAP[bag],
+		MaxCubes = MAX_CUBES[rck],
+		MagnetRadius = MAGNET_RADIUS[mag],
+		InteractRange = INTERACT_RANGE[mag],
+		WalkSpeed = WALK_SPEED[trb],
+		CompactDuration = COMPACT_DURATION[crs],
+		CubeReward = CUBE_REWARD[crs],
+	}
+end
+
+function UpgradeConfig.GetBotStats(player: Player): BotUpgradeStats
+	local unitLvl = UpgradeConfig.GetLevel(player, "BotUnit")
+	local pwr = UpgradeConfig.GetLevel(player, "BotPower")
+	local spd = UpgradeConfig.GetLevel(player, "BotSpeed")
+
+	return {
+		Owned = unitLvl >= 2 or player:GetAttribute("Bot_Owned") == true,
+		CargoCapacity = BOT_CAPACITY[pwr],
+		HarvestDamage = BOT_HARVEST_DMG[pwr],
+		MoveSpeed = BOT_MOVE_SPEED[spd],
+		ActionCadence = BOT_CADENCE[spd],
+	}
+end
+
+return UpgradeConfig

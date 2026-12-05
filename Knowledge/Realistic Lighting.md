@@ -5,20 +5,23 @@ tags: [scrapit, lighting, realism]
 
 PBR materials look flat without matching lighting. Put all values in one config module (Crack Oysters used `Config/Look.luau`), not scattered in Studio.
 
-## Baseline (overcast junkyard, late afternoon)
-| Setting | Value |
-|---|---|
-| `Lighting.Technology` | `Future` (PC/console), auto-downgrades on low devices |
-| `Brightness` | 2-3 |
-| `EnvironmentDiffuseScale` / `EnvironmentSpecularScale` | 1 / 1 (key for PBR reflections) |
-| `Ambient` / `OutdoorAmbient` | dark, ~(40,40,45) / (110,110,115) |
-| `ClockTime` | 16.5-17.5 (long shadows) |
-| `ShadowSoftness` | 0.2-0.4 |
-| `Atmosphere` | Density 0.3-0.4, Haze 1-2, Glare 0-0.3, warm-grey Color |
-| `ColorCorrection` | Saturation -0.1 to -0.2, Contrast +0.05 to +0.1, slight warm Tint |
-| `Bloom` | Intensity 0.3-0.5, Threshold 1.5-2 (only hot spots) |
-| `SunRays` | Intensity 0.05 |
-| `Sky` | Overcast skybox matching the HDRI mood |
+## Baseline (Sunny WALL-E Golden-Sky Day -> Peach Sunset -> Cobalt Twilight, no rain)
+Implemented dynamically in `src/StarterPlayer/StarterPlayerScripts/Client/AtmosphereController.luau` using synced server time (`Config.DAY_CYCLE_SECONDS = 240`, `START_CLOCK_TIME = 14.0`). Bright blue-to-honey sunny daylight keeps `WallECubeTowers` skyscrapers, candy scrap, and `HubPlazaFloor` vivid and kid-friendly, while night renders as crisp cobalt twilight instead of murky darkness:
+
+| Setting | Sunny Day (`12:00`) | Sunset (`17:30`) | Cobalt Twilight (`0:00`) |
+|---|---|---|---|
+| `Brightness` | `2.65` | `2.30` | `1.55` |
+| `ExposureCompensation` | `0.12` | `0.15` | `0.14` |
+| `Ambient` / `OutdoorAmbient` | `(132,122,108)` / `(184,176,158)` | `(134,118,98)` / `(186,166,142)` | `(98,106,138)` / `(146,158,196)` |
+| `Atmosphere` `Density` / `Haze` | `0.15` / `1.4` | `0.18` / `1.6` | `0.14` / `1.4` |
+| `Atmosphere` `Color` / `Decay` | `(245,222,168)` / `(140,184,224)` | `(250,198,134)` / `(172,146,186)` | `(134,158,206)` / `(88,102,148)` |
+| `PostApocCC` (`Brightness`/`Contrast`/`Sat`) | `+0.04` / `+0.05` / `+0.10` | `+0.04` / `+0.06` / `+0.08` | `+0.03` / `+0.05` / `+0.04` |
+| `Bloom` (`Intensity`/`Threshold`) | `0.34` / `1.65` | `0.34` / `1.65` | `0.34` / `1.65` |
+| `SunRays.Intensity` | `0.07` | `0.07` | `0.07` |
+| `Clouds` (`Cover` / `Density`) | `0.42` / `0.46` | `0.46` / `0.48` | `0.42` / `0.44` |
+
+- **Dust & Ambience**: Warm golden-ochre dust puffs (`DustAnchor`) plus gentle low-volume breeze (`0.05–0.11`) so `SimBGM` & pop SFX stay cozy (rain disabled).
+- **Hero Worklights**: Warm amber `PointLight`s on `Compactor`, `CubeDeliveryStation`, and `PowerDock.LED` scale smoothly up from dusk into night without heavy per-light shadow casting.
 
 ## Notes
 - Realism comes from contrast between shadow and light, not saturation.

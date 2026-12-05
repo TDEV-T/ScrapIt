@@ -23,9 +23,13 @@ Visual direction for all screen HUD (`ScrapItHUD`) and in-world displays (`Compa
 3. **Cool Retro Term signatures**:
    - Inverted `Amber` header bars with dark `Ink` title text (e.g. `SYS // SCRAP_OPS`) and a blinking `█` terminal cursor (`2 Hz`).
    - Subtle horizontal CRT scanlines (`ClipsDescendants = true`) across panel backgrounds.
-   - Discrete segmented block meters (`[█████░░░░░]`, e.g., 15 blocks for `SCRAP`, 5 blocks for `COMPACTOR`) instead of smooth pills.
+   - Bottom-Right horizontal `/ INVENTORY:` bar with a full-width edge-to-edge `Amber` header slab (`386 x 22 px`) + `[M] BGM:ON/OFF` toggle pill, 4 bordered slots holding `64x64` (`Enum.ResamplerMode.Pixelated`) 8-bit pixel sprites (`RetroTheme.Icons`: Scrap Gear, Cube Bale, Compactor Press, Cash Coin) + crisp `7 px` bordered slot meters (10-scrap Compactor quota), paired with a Bottom-Left `/ [U] UPGRADES:` dock card (full-width `204 x 22 px` header) and centered `UpgradeBayModal` (`U` / `PowerDock.LED` `[E]`) with pixel icons & soft UI feedback SFX (`UiOpen`, `UiClick`).
+   - Discrete segmented level meters (`BuildSegmentedBar` with `SortOrder = LayoutOrder`, `Seg_01..Seg_NN`, `LayoutOrder = i`) so cells always fill strictly left-to-right without lexical sorting bugs.
    - **Typography**: `Enum.Font.Arcade` for crisp 8-bit pixel English/numeric counters & terminal headers; `Enum.Font.Code` (`>= 15 px`) for monospace commands & Thai prompt strings so all characters render cleanly.
-4. **Roblox safety & layout**:
+4. **CRT Glitch & Input Ergonomics**:
+   - **Glitch-In (`RetroTheme.PlayGlitchIn`)**: horizontal sync X-jitter (`±11 px` settling to `0`) + 2 scan-tear bright bars + stroke/opacity flicker over `~0.17 s` when booting HUD, opening/collapsing `ControlsTerminal`, spawning `TerminalToast`, or switching `TargetPrompt` targets (`PlayGlitchPulse` on cash updates).
+   - **FPS Mouse & Tooltip Control**: Keep `LockFirstPerson` mouse lock during combat (`LMB` punches cleanly), toggle `ControlsTerminal` (`> CMD // FIELD_OPS` <-> `> [H] CMD`) anytime via **`H`** without unlocking mouse, OR press **`LeftAlt`/`RightAlt`** to enable `CursorUnlockModal` (`Modal = true`), freeing the cursor to click `[X]` directly while suppressing combat clicks (`CursorFree`).
+5. **Roblox safety & layout**:
    - `ScrapItHUD.DisplayOrder = 10`, `ZIndexBehavior = Enum.ZIndexBehavior.Sibling`.
    - Keep top **64 px** clear on top-left so Roblox's topbar never overlaps the controls terminal.
    - Pop animations flash brightness/color or `UIScale` instead of mutating `TextSize` (prevents jitter/reflow).

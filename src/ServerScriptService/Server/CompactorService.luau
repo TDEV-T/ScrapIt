@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
+local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 
@@ -18,14 +19,22 @@ local CompactorService = {}
 local storedScrap = 0
 local state: "Idle" | "Compacting" = "Idle"
 local lastFeeder: Player? = nil
+local compactorEpoch = 0
 
 local compactorModel: Model?
 local hopperZone: BasePart?
 local crusherPlate: BasePart?
+local crusherBrackets: BasePart?
+local pistonPart: BasePart?
+local hopperBinPart: BasePart?
 local ejectPoint: BasePart?
 local statusLabel: TextLabel?
 local progressFill: Frame?
 local crusherRestCFrame: CFrame?
+local bracketsRestCFrame: CFrame?
+local pistonRestCFrame: CFrame?
+local hopperRestCFrame: CFrame?
+local machineShakeParts: { { Part: BasePart, RestCF: CFrame } } = {}
 
 -- Deposit Machine + Endless 4x4 Stacking Grid State
 local gridStation: Model?
@@ -73,10 +82,16 @@ end
 local function updateDisplay()
 	if statusLabel then
 		if state == "Compacting" then
-			statusLabel.Text = "CRUSHING..."
+			statusLabel.Text = "( >_< ) NOM!\nCRUSHING..."
 			statusLabel.TextColor3 = RetroTheme.Colors.Bright
+		elseif storedScrap >= Config.COMPACTOR_CAPACITY - 2 then
+			statusLabel.Text = string.format("( o . o ) YUM!\n%d/%d", storedScrap, Config.COMPACTOR_CAPACITY)
+			statusLabel.TextColor3 = RetroTheme.Colors.Bright
+		elseif storedScrap > 0 then
+			statusLabel.Text = string.format("( ^ w ^ ) FEED!\n%d/%d", storedScrap, Config.COMPACTOR_CAPACITY)
+			statusLabel.TextColor3 = RetroTheme.Colors.Amber
 		else
-			statusLabel.Text = string.format("SCRAP: %d/%d", storedScrap, Config.COMPACTOR_CAPACITY)
+			statusLabel.Text = string.format("( ^ v ^ ) READY!\n0/%d", Config.COMPACTOR_CAPACITY)
 			statusLabel.TextColor3 = RetroTheme.Colors.Amber
 		end
 	end
@@ -93,6 +108,12 @@ local function updateDisplay()
 		):Play()
 	end
 
+	if compactorModel then
+		compactorModel:SetAttribute("CompactorState", state)
+		compactorModel:SetAttribute("CompactorStored", storedScrap)
+		compactorModel:SetAttribute("CompactorCapacity", Config.COMPACTOR_CAPACITY)
+	end
+
 	Remotes.Get("CompactorUpdated"):FireAllClients(storedScrap, Config.COMPACTOR_CAPACITY, state)
 end
 
@@ -107,7 +128,7 @@ end
 local function updateGridDisplay()
 	local layer = getCurrentLayer()
 	if gridStatusLabel then
-		gridStatusLabel.Text = string.format("STACKED: %d\nLAYER: %d", totalStackedCubes, layer)
+		gridStatusLabel.Text = string.format("( $ v $ ) L%d\nSTACKED: %d", layer, totalStackedCubes)
 	end
 
 	Remotes.Get("GridUpdated"):FireAllClients(totalStackedCubes, layer)
@@ -146,6 +167,13 @@ local function spawnTrashCube()
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
 
 	CollectionService:AddTag(cube, "TrashCube")
+	local cubeHL = Instance.new("Highlight")
+	cubeHL.Name = "CubeGlow"
+	cubeHL.FillColor = Color3.fromRGB(164, 245, 206)
+	cubeHL.FillTransparency = 0.86
+	cubeHL.OutlineColor = Color3.fromRGB(168, 255, 214)
+	cubeHL.OutlineTransparency = 0.25
+	cubeHL.Parent = cube
 	cube.Parent = workspace
 
 	local forward = ejectPoint.CFrame.LookVector
@@ -166,31 +194,131 @@ local function runCompactCycle()
 		return
 	end
 
+	local myEpoch = compactorEpoch
 	state = "Compacting"
 	storedScrap -= Config.COMPACTOR_CAPACITY
 	updateDisplay()
 
+	local compactDuration = Config.COMPACT_DURATION
+	if lastFeeder and lastFeeder.Parent then
+		compactDuration = math.clamp(UpgradeConfig.GetPlayerStats(lastFeeder).CompactDuration, 0.45, 2.2)
+	end
+
 	if crusherPlate and crusherRestCFrame then
-		local downCFrame = crusherRestCFrame * CFrame.new(0, -3.4, 0)
-		local slamTween = TweenService:Create(
-			crusherPlate,
-			TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In),
-			{ CFrame = downCFrame }
-		)
-		slamTween:Play()
+		local windupTime = math.min(0.11, compactDuration * 0.12)
+		local slamTime = math.min(0.26, compactDuration * 0.25)
+		local liftTime = math.min(0.45, compactDuration * 0.30)
+		local holdTime = math.max(0.08, compactDuration - windupTime - slamTime - liftTime)
+
+		local function tweenGroup(offsetPlateY: number, offsetPistonY: number, duration: number, style: Enum.EasingStyle, dir: Enum.EasingDirection)
+			local tInfo = TweenInfo.new(duration, style, dir)
+			local mainTween = TweenService:Create(crusherPlate :: BasePart, tInfo, {
+				CFrame = (crusherRestCFrame :: CFrame) * CFrame.new(0, offsetPlateY, 0),
+			})
+			mainTween:Play()
+			if crusherBrackets and bracketsRestCFrame then
+				TweenService:Create(crusherBrackets, tInfo, {
+					CFrame = bracketsRestCFrame * CFrame.new(0, offsetPlateY, 0),
+				}):Play()
+			end
+			if pistonPart and pistonRestCFrame then
+				TweenService:Create(pistonPart, tInfo, {
+					CFrame = pistonRestCFrame * CFrame.new(0, offsetPistonY, 0),
+				}):Play()
+			end
+			return mainTween
+		end
+
+		-- 1. Anticipation lift
+		local windupTween = tweenGroup(0.35, 0.22, windupTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		windupTween.Completed:Wait()
+		if compactorEpoch ~= myEpoch then
+			return
+		end
+
+		-- 2. Heavy hydraulic slam down into hopper bin
+		local slamTween = tweenGroup(-4.8, -1.85, slamTime, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		slamTween.Completed:Wait()
+		if compactorEpoch ~= myEpoch then
+			return
+		end
 
-		task.wait(Config.COMPACT_DURATION - 0.95)
+		-- 3. Impact shudder on machine casing + hopper squash
+		task.spawn(function()
+			local impulses = {
+				Vector3.new(0.09, -0.22, -0.07),
+				Vector3.new(-0.08, 0.11, 0.06),
+				Vector3.new(0.04, -0.06, -0.03),
+				Vector3.new(0, 0, 0),
+			}
+			for _, offset in ipairs(impulses) do
+				if compactorEpoch ~= myEpoch then
+					break
+				end
+				local info = TweenInfo.new(0.065, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+				for _, entry in ipairs(machineShakeParts) do
+					local extraY = if entry.Part == hopperBinPart and offset.Y < 0 then -0.14 else 0
+					TweenService:Create(entry.Part, info, {
+						CFrame = entry.RestCF * CFrame.new(offset.X, offset.Y + extraY, offset.Z),
+					}):Play()
+				end
+				task.wait(0.065)
+			end
+		end)
 
-		local liftTween = TweenService:Create(
-			crusherPlate,
-			TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ CFrame = crusherRestCFrame }
-		)
-		liftTween:Play()
+		-- Extra hydraulic pulse if compact duration is long enough
+		if holdTime > 0.35 then
+			local pulseWait = holdTime * 0.35
+			task.wait(pulseWait)
+			if compactorEpoch ~= myEpoch then
+				return
+			end
+			local pulseDown = tweenGroup(-5.05, -1.95, 0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			pulseDown.Completed:Wait()
+			if compactorEpoch ~= myEpoch then
+				return
+			end
+			local pulseUp = tweenGroup(-4.65, -1.78, 0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			pulseUp.Completed:Wait()
+			if compactorEpoch ~= myEpoch then
+				return
+			end
+			task.wait(math.max(0.02, holdTime - pulseWait - 0.18))
+		else
+			task.wait(holdTime)
+		end
+		if compactorEpoch ~= myEpoch then
+			return
+		end
+
+		-- 4. Hydraulic lift + hopper upward pop when ejecting cube
+		if hopperBinPart and hopperRestCFrame then
+			task.spawn(function()
+				local popUp = TweenService:Create(
+					hopperBinPart,
+					TweenInfo.new(math.min(0.16, liftTime * 0.5), Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{ CFrame = hopperRestCFrame * CFrame.new(0, 0.22, 0) }
+				)
+				popUp:Play()
+				popUp.Completed:Wait()
+				if compactorEpoch == myEpoch then
+					TweenService:Create(
+						hopperBinPart,
+						TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ CFrame = hopperRestCFrame }
+					):Play()
+				end
+			end)
+		end
+
+		local liftTween = tweenGroup(0, 0, liftTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		liftTween.Completed:Wait()
 	else
-		task.wait(Config.COMPACT_DURATION)
+		task.wait(compactDuration)
+	end
+
+	if compactorEpoch ~= myEpoch then
+		return
 	end
 
 	spawnTrashCube()
@@ -203,16 +331,138 @@ local function runCompactCycle()
 end
 
 local function feedOneScrap(player: Player?): boolean
+	-- Enforce strict quota (10 scrap per cube) and lock during active crush cycle
+	if state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY then
+		return false
+	end
 	if player then
 		lastFeeder = player
 	end
 	storedScrap += 1
 	updateDisplay()
 
-	if state == "Idle" and storedScrap >= Config.COMPACTOR_CAPACITY then
+	if storedScrap < Config.COMPACTOR_CAPACITY and hopperBinPart and hopperRestCFrame then
+		task.spawn(function()
+			local dip = TweenService:Create(
+				hopperBinPart,
+				TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ CFrame = hopperRestCFrame * CFrame.new(0, -0.14, 0) }
+			)
+			dip:Play()
+			dip.Completed:Wait()
+			if state ~= "Compacting" then
+				TweenService:Create(
+					hopperBinPart,
+					TweenInfo.new(0.11, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+					{ CFrame = hopperRestCFrame }
+				):Play()
+			end
+		end)
+	end
+
+	if storedScrap >= Config.COMPACTOR_CAPACITY then
 		task.spawn(runCompactCycle)
 	end
 	return true
+end
+
+function CompactorService.IsBusy(): boolean
+	return state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY
+end
+
+function CompactorService.FeedFromBot(player: Player?): boolean
+	return feedOneScrap(player)
+end
+
+function CompactorService.GetStackedCount(): number
+	return totalStackedCubes
+end
+
+function CompactorService.GetStackedLayers(): number
+	return getCurrentLayer()
+end
+
+function CompactorService.ResetForNewMatch(clearGrid: boolean)
+	compactorEpoch += 1
+
+	local cashOutRatio = storedScrap / math.max(1, Config.COMPACTOR_CAPACITY)
+	if state == "Compacting" then
+		cashOutRatio += 1
+	end
+
+	-- Credit leftover hopper scrap / in-flight batch so nothing gets lost at match end
+	if cashOutRatio > 0 then
+		if lastFeeder and lastFeeder.Parent then
+			local reward = math.max(1, math.round(UpgradeConfig.GetPlayerStats(lastFeeder).CubeReward * cashOutRatio))
+			local cash = (lastFeeder:GetAttribute("Cash") :: number?) or 0
+			lastFeeder:SetAttribute("Cash", cash + reward)
+		else
+			local plrs = Players:GetPlayers()
+			if #plrs > 0 then
+				local totalReward = math.max(1, math.round(Config.CUBE_REWARD * cashOutRatio))
+				local per = math.max(1, math.round(totalReward / #plrs))
+				for _, plr in plrs do
+					local cash = (plr:GetAttribute("Cash") :: number?) or 0
+					plr:SetAttribute("Cash", cash + per)
+				end
+			end
+		end
+	end
+
+	-- Credit any unclaimed loose TrashCubes on the floor before clearing
+	local looseCubes = 0
+	for _, cube in CollectionService:GetTagged("TrashCube") do
+		if cube:IsA("BasePart") and cube.Parent then
+			if not cube:GetAttribute("Claimed") then
+				looseCubes += 1
+			end
+			cube:SetAttribute("Claimed", true)
+			cube:Destroy()
+		end
+	end
+	if looseCubes > 0 then
+		local plrs = Players:GetPlayers()
+		if #plrs > 0 then
+			local per = math.max(1, math.round((looseCubes * Config.CUBE_REWARD) / #plrs))
+			for _, plr in plrs do
+				local cash = (plr:GetAttribute("Cash") :: number?) or 0
+				plr:SetAttribute("Cash", cash + per)
+			end
+		end
+	end
+
+	-- Reset compactor parts & state
+	storedScrap = 0
+	state = "Idle"
+	if crusherPlate and crusherRestCFrame then
+		crusherPlate.CFrame = crusherRestCFrame
+	end
+	if crusherBrackets and bracketsRestCFrame then
+		crusherBrackets.CFrame = bracketsRestCFrame
+	end
+	if pistonPart and pistonRestCFrame then
+		pistonPart.CFrame = pistonRestCFrame
+	end
+	if hopperBinPart and hopperRestCFrame then
+		hopperBinPart.CFrame = hopperRestCFrame
+	end
+	for _, entry in machineShakeParts do
+		entry.Part.CFrame = entry.RestCF
+	end
+	updateDisplay()
+
+	-- Only wipe stacked cubes when starting a fresh run (keep tower standing on match finish!)
+	if clearGrid then
+		if gridStation then
+			for _, ch in gridStation:GetChildren() do
+				if ch:IsA("BasePart") and ch.Name:sub(1, 12) == "StackedCube_" then
+					ch:Destroy()
+				end
+			end
+		end
+		totalStackedCubes = 0
+		updateGridDisplay()
+	end
 end
 
 local function setupGridStation()
@@ -260,6 +510,8 @@ local function setupGridStation()
 		player:SetAttribute("Cubes", cubesInBag - 1)
 		totalStackedCubes += 1
 
+		local reward = UpgradeConfig.GetPlayerStats(player).CubeReward
+
 		local endCF = computeGridSlotCFrame(totalStackedCubes)
 		if endCF then
 			local cubeSize = Config.PLACED_CUBE_SIZE
@@ -277,11 +529,11 @@ local function setupGridStation()
 				{ CFrame = endCF }
 			):Play()
 
-			Remotes.Get("CubeSold"):FireAllClients(endCF.Position, Config.CUBE_REWARD, "Sold & Stacked!")
+			Remotes.Get("CubeSold"):FireAllClients(endCF.Position, reward, "Sold & Stacked!")
 		end
 
 		local cash = (player:GetAttribute("Cash") :: number?) or 0
-		player:SetAttribute("Cash", cash + Config.CUBE_REWARD)
+		player:SetAttribute("Cash", cash + reward)
 
 		updateGridDisplay()
 	end)
@@ -298,10 +550,35 @@ function CompactorService.Init()
 	if compactorModel then
 		hopperZone = compactorModel:FindFirstChild("HopperZone") :: BasePart?
 		crusherPlate = compactorModel:FindFirstChild("CrusherPlate") :: BasePart?
+		crusherBrackets = compactorModel:FindFirstChild("Compactor_CrusherBrackets") :: BasePart?
+		pistonPart = compactorModel:FindFirstChild("Compactor_Piston") :: BasePart?
+		hopperBinPart = compactorModel:FindFirstChild("Compactor_HopperBin") :: BasePart?
 		ejectPoint = compactorModel:FindFirstChild("EjectPoint") :: BasePart?
 
 		if crusherPlate then
 			crusherRestCFrame = crusherPlate.CFrame
+		end
+		if crusherBrackets then
+			bracketsRestCFrame = crusherBrackets.CFrame
+		end
+		if pistonPart then
+			pistonRestCFrame = pistonPart.CFrame
+		end
+		if hopperBinPart then
+			hopperRestCFrame = hopperBinPart.CFrame
+		end
+
+		table.clear(machineShakeParts)
+		for _, ch in compactorModel:GetChildren() do
+			if ch:IsA("BasePart")
+				and ch ~= hopperZone
+				and ch ~= ejectPoint
+				and ch ~= crusherPlate
+				and ch ~= crusherBrackets
+				and ch ~= pistonPart
+			then
+				table.insert(machineShakeParts, { Part = ch, RestCF = ch.CFrame })
+			end
 		end
 
 		local screen = compactorModel:FindFirstChild("StatusScreen") :: BasePart?
@@ -316,6 +593,9 @@ function CompactorService.Init()
 
 		if hopperZone then
 			hopperZone.Touched:Connect(function(hit)
+				if state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY then
+					return
+				end
 				if not CollectionService:HasTag(hit, "ScrapItem") or not hit:IsA("BasePart") then
 					return
 				end

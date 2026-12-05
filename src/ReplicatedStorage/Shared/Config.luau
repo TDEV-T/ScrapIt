@@ -17,27 +17,66 @@ local Config = {
 	SCRAP_LIFETIME = 120,
 	TRASH_RESPAWN_DELAY = 5,
 
-	-- Low-Poly Junk Mounds / Swarms
-	PILE_PIECE_RESPAWN_DELAY = 24,
-	YARD_PILE_COUNT = 3,
-	YARD_PILE_RESPAWN_THRESHOLD = 0.85,
+	-- Compact Junkyard Tall-Pile Match
+	YARD_MIN_X = -36,
+	YARD_MAX_X = 36,
+	YARD_MIN_Z = -56,
+	YARD_MAX_Z = 38,
+	MATCH_DURATION = 300,
+	MATCH_SPAWN_TIME = 2.5,
+	MATCH_AUTO_HIGHLIGHT_REMAINING = 8,
+	COLLAPSE_GRAVITY_DURATION_MIN = 0.16,
+	COLLAPSE_GRAVITY_DURATION_MAX = 0.44,
+
+	-- Sunny WALL-E Wasteland Atmosphere (Warm Golden-Sky Day -> Peach Sunset -> Starry Twilight)
+	DAY_CYCLE_SECONDS = 240,
+	START_CLOCK_TIME = 14.0,
+	WEATHER_CYCLE_SECONDS = 150,
 
 	-- Throwing & Compactor
 	THROW_COOLDOWN = 0.16,
 	THROW_SPEED = 58,
 	THROW_UPWARD_BOOST = 14,
-	AUTO_AIM_COMPACTOR_DISTANCE = 26,
-	COMPACTOR_CAPACITY = 5,
+	AUTO_AIM_COMPACTOR_DISTANCE = 12.0,
+	COMPACTOR_FRONT_DOT = 0.2,
+	COMPACTOR_CAPACITY = 10,
 	COMPACT_DURATION = 2.2,
 	CUBE_EJECT_SPEED = 24,
 
-	-- Deposit Machine & 4x4 Stacking Grid
-	GRID_COLS = 4,
-	GRID_ROWS = 4,
-	GRID_CELL_SPACING = 3.0,
-	PLACED_CUBE_SIZE = 2.8,
+	-- Deposit Machine & 2x2 Stacking Grid
+	GRID_COLS = 2,
+	GRID_ROWS = 2,
+	GRID_CELL_SPACING = 4.15,
+	PLACED_CUBE_SIZE = 3.0,
 	GRID_INTERACT_DISTANCE = 20,
 	CUBE_REWARD = 25,
+
+	-- Companion ScrapBot Ability (max 1 per player; upgrades in Ability tab)
+	BOT_MAX_COUNT = 1,
+	BOT_PREVIEW_SPAWN_FREE = false,
+	BOT_BASE_SPEED = 12,
+	BOT_BASE_POWER = 1,
+	BOT_HOVER_HEIGHT = 0.45,
+	BOT_TURN_SPEED = 7.5,
+	BOT_YARD_CENTER = Vector3.new(-6, 0, -22),
+	BOT_WANDER_RADIUS = 36,
+	BOT_DEFAULT_FACE_IMAGE = "rbxassetid://120056176364702",
 }
+
+function Config.IsAtCompactorFront(worldPos: Vector3, hopper: BasePart): boolean
+	local flatOffset = Vector3.new(worldPos.X - hopper.Position.X, 0, worldPos.Z - hopper.Position.Z)
+	local dist = flatOffset.Magnitude
+	if dist > Config.AUTO_AIM_COMPACTOR_DISTANCE then
+		return false
+	end
+	if dist < 0.25 then
+		return true
+	end
+	local frontVec = Vector3.new(hopper.CFrame.LookVector.X, 0, hopper.CFrame.LookVector.Z)
+	if frontVec.Magnitude < 0.01 then
+		return true
+	end
+	return flatOffset.Unit:Dot(frontVec.Unit) >= Config.COMPACTOR_FRONT_DOT
+end
 
 return Config

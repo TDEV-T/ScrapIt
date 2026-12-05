@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
+local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PunchController = require(script.Parent:WaitForChild("PunchController"))
 local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
@@ -19,7 +20,7 @@ local localPlayer = Players.LocalPlayer
 local GrabController = {}
 
 export type LookContext = {
-	Kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "None",
+	Kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "CompactorFar" | "PowerDock" | "None",
 	Target: Instance?,
 }
 
@@ -34,11 +35,13 @@ local touchStartTime = 0
 
 -- Rapid hold state
 local holdingFeed = false
+local holdingCollect = false
 local holdingPunch = false
 
 -- Core loop juice state
 local pickupStreak = 0
 local lastPickupAt = 0
+local lastPickupSfxAt = 0
 local lastBagWarnAt = 0
 
 local function warnBagFull(msg: string)
@@ -47,7 +50,7 @@ local function warnBagFull(msg: string)
 		return
 	end
 	lastBagWarnAt = now
-	SfxPlayer.Play("BagFull", 0.97 + math.random() * 0.06, 0.78)
+	SfxPlayer.Play("BagFull", 0.90 + math.random() * 0.06, 0.68)
 	localPlayer:SetAttribute("BagFullWarn", msg)
 	localPlayer:SetAttribute("BagFullWarnAt", now)
 end
@@ -158,14 +161,21 @@ local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "
 		return "Compactor", hopper or compactor
 	end
 
+	local powerDock = workspace:FindFirstChild("PowerDock")
+	local dockLed = if powerDock then powerDock:FindFirstChild("LED") else nil
+	if dockLed and (inst == dockLed or inst:IsDescendantOf(dockLed)) then
+		return "PowerDock", dockLed
+	end
+
 	return nil, nil
 end
 
-function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | nil, Instance?)
+function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | "PowerDock" | nil, Instance?)
 	local params = buildInteractRayParams()
 	local unitDir = direction.Unit
+	local interactRange = UpgradeConfig.GetPlayerStats(localPlayer).InteractRange
 
-	local direct = workspace:Raycast(origin, unitDir * Config.INTERACT_RANGE, params)
+	local direct = workspace:Raycast(origin, unitDir * interactRange, params)
 	if direct then
 		local kind, target = classifyInteractable(direct.Instance)
 		if kind and target then
@@ -174,7 +184,7 @@ function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vec
 	end
 
 	local backOrigin = origin - unitDir * 0.5
-	local sphere = workspace:Spherecast(backOrigin, Config.INTERACT_RADIUS, unitDir * (Config.INTERACT_RANGE + 0.5), params)
+	local sphere = workspace:Spherecast(backOrigin, Config.INTERACT_RADIUS, unitDir * (interactRange + 0.5), params)
 	if sphere then
 		local kind, target = classifyInteractable(sphere.Instance)
 		if kind and target then
@@ -193,7 +203,7 @@ function GrabController.IsNearCompactor(): boolean
 	if not root or not hopper then
 		return false
 	end
-	return (root.Position - hopper.Position).Magnitude <= Config.AUTO_AIM_COMPACTOR_DISTANCE
+	return Config.IsAtCompactorFront(root.Position, hopper)
 end
 
 function GrabController.IsNearGridStation(): boolean
@@ -217,6 +227,8 @@ function GrabController.GetLookContext(): LookContext
 		return { Kind = "Scrap", Target = target }
 	elseif kind == "TrashCube" and target then
 		return { Kind = "TrashCube", Target = target }
+	elseif kind == "PowerDock" and target then
+		return { Kind = "PowerDock", Target = target }
 	end
 
 	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
@@ -228,10 +240,14 @@ function GrabController.GetLookContext(): LookContext
 	end
 
 	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
-	if scrapCount > 0 and (kind == "Compactor" or GrabController.IsNearCompactor()) then
+	if scrapCount > 0 then
 		local compactor = workspace:FindFirstChild("Compactor")
 		local hopper = compactor and compactor:FindFirstChild("HopperZone") :: BasePart?
-		return { Kind = "Compactor", Target = hopper or compactor }
+		if GrabController.IsNearCompactor() then
+			return { Kind = "Compactor", Target = hopper or compactor }
+		elseif kind == "Compactor" then
+			return { Kind = "CompactorFar", Target = hopper or compactor }
+		end
 	end
 
 	return { Kind = "None", Target = nil }
@@ -289,11 +305,19 @@ local function animateMagnetPickup(sourcePart: BasePart)
 		return
 	end
 
-	local visual = Instance.new("Part")
+	local visual = sourcePart:Clone()
 	visual.Name = "MagnetVisual"
-	visual.Size = sourcePart.Size
-	visual.Material = sourcePart.Material
-	visual.Color = sourcePart.Color
+	for _, child in visual:GetChildren() do
+		if child:IsA("Highlight") or child:IsA("WeldConstraint") then
+			child:Destroy()
+		elseif child:IsA("BasePart") then
+			child.Anchored = true
+			child.CanCollide = false
+			child.CanQuery = false
+			child.CanTouch = false
+		end
+	end
+	local origSize = visual.Size
 	visual.Anchored = true
 	visual.CanCollide = false
 	visual.CanQuery = false
@@ -315,7 +339,7 @@ local function animateMagnetPickup(sourcePart: BasePart)
 			local alpha = math.clamp(elapsed / duration, 0, 1)
 			local dest = targetRoot.Position + Vector3.new(0, 1.2, 0)
 			visual.Position = startPos:Lerp(dest, alpha * alpha)
-			visual.Size = sourcePart.Size:Lerp(Vector3.new(0.25, 0.25, 0.25), alpha)
+			visual.Size = origSize:Lerp(origSize * 0.22, alpha)
 		end
 		if visual.Parent then
 			visual:Destroy()
@@ -325,13 +349,40 @@ end
 
 function GrabController.TryFeedCompactor()
 	local now = os.clock()
-	if now - lastFeedTime < Config.THROW_COOLDOWN then
+	local feedInterval = math.max(Config.THROW_COOLDOWN, 0.22)
+	if now - lastFeedTime < feedInterval then
 		return
 	end
 
 	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
 	if scrapCount <= 0 then
 		return
+	end
+
+	local assistHopper = GrabController.IsNearCompactor()
+	if not assistHopper then
+		local cam0 = workspace.CurrentCamera
+		if cam0 then
+			local k0 = GrabController.FindInteractableAlongRay(cam0.CFrame.Position, cam0.CFrame.LookVector)
+			if k0 == "Compactor" then
+				holdingFeed = false
+				warnBagFull("WALK TO FRONT OF COMPACTOR!")
+				return
+			end
+		end
+	else
+		local compactor = workspace:FindFirstChild("Compactor")
+		local compState = if compactor then compactor:GetAttribute("CompactorState") else nil
+		local compStored = if compactor then (compactor:GetAttribute("CompactorStored") :: number?) or 0 else 0
+		if compState == "Compacting" or compStored >= Config.COMPACTOR_CAPACITY then
+			holdingFeed = false
+			warnBagFull(
+				if compState == "Compacting"
+					then "COMPACTOR BUSY! Wait for crush..."
+					else "COMPACTOR FULL! Crushing..."
+			)
+			return
+		end
 	end
 
 	local cam = workspace.CurrentCamera
@@ -347,18 +398,22 @@ function GrabController.TryFeedCompactor()
 	local result = workspace:Raycast(origin, dir, params)
 	local targetPoint = if result then result.Position else (origin + dir)
 
-	local assistHopper = GrabController.IsNearCompactor()
 	Remotes.Get("ThrowScrap"):FireServer(targetPoint, assistHopper)
-	SfxPlayer.Play("ThrowScrap", 0.96 + math.random() * 0.12, 0.72)
+	if not assistHopper then
+		SfxPlayer.Play("ThrowScrap", 0.92 + math.random() * 0.08, 0.72)
+	end
 end
 
-local function collectScrapPart(part: BasePart)
+local function collectScrapPart(part: BasePart, silentFull: boolean?)
 	if part:GetAttribute("Claimed") or part:GetAttribute("ClientClaimed") then
 		return
 	end
 	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
-	if scrapCount >= Config.MAX_SCRAP then
-		warnBagFull("SCRAP BAG FULL! Toss Scrap in Compactor!")
+	local maxScrap = UpgradeConfig.GetPlayerStats(localPlayer).MaxScrap
+	if scrapCount >= maxScrap then
+		if not silentFull then
+			warnBagFull("SCRAP BAG FULL! Toss Scrap in Compactor!")
+		end
 		return
 	end
 	local scrapId = part:GetAttribute("ScrapId")
@@ -371,14 +426,17 @@ local function collectScrapPart(part: BasePart)
 	animateMagnetPickup(part)
 
 	local now = os.clock()
-	if now - lastPickupAt <= 1.65 then
-		pickupStreak = math.min(10, pickupStreak + 1)
+	if now - lastPickupAt <= 1.4 then
+		pickupStreak = math.min(6, pickupStreak + 1)
 	else
 		pickupStreak = 0
 	end
 	lastPickupAt = now
-	local pitch = 0.96 + (pickupStreak / 10) * 0.42
-	SfxPlayer.Play("PickupScrap", pitch, 0.85)
+	if now - lastPickupSfxAt >= 0.085 then
+		lastPickupSfxAt = now
+		local pitch = 0.95 + (pickupStreak / 6) * 0.22
+		SfxPlayer.Play("PickupScrap", pitch, 0.85)
+	end
 
 	Remotes.Get("PickupScrap"):FireServer(scrapId)
 end
@@ -388,7 +446,8 @@ local function collectCubePart(cube: BasePart)
 		return
 	end
 	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
-	if cubesInBag >= Config.MAX_CUBES then
+	local maxCubes = UpgradeConfig.GetPlayerStats(localPlayer).MaxCubes
+	if cubesInBag >= maxCubes then
 		warnBagFull("CUBE BAG FULL! Stack at Grid!")
 		return
 	end
@@ -422,7 +481,14 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 			placeCubeOnGrid()
 			return
 		elseif kind == "Compactor" and ((localPlayer:GetAttribute("Scrap") :: number?) or 0) > 0 then
-			GrabController.TryFeedCompactor()
+			if GrabController.IsNearCompactor() then
+				GrabController.TryFeedCompactor()
+			else
+				warnBagFull("WALK TO FRONT OF COMPACTOR!")
+			end
+			return
+		elseif kind == "PowerDock" then
+			localPlayer:SetAttribute("ToggleShopAt", os.clock())
 			return
 		end
 	end
@@ -436,25 +502,102 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 		placeCubeOnGrid()
 	elseif ctx.Kind == "Compactor" then
 		GrabController.TryFeedCompactor()
+	elseif ctx.Kind == "CompactorFar" then
+		warnBagFull("WALK TO FRONT OF COMPACTOR!")
+	elseif ctx.Kind == "PowerDock" then
+		localPlayer:SetAttribute("ToggleShopAt", os.clock())
+	end
+end
+
+local function collectNearbyScrap(radius: number, maxCount: number, now: number, silentFull: boolean)
+	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+	if scrapCount >= stats.MaxScrap then
+		if not silentFull then
+			warnBagFull("SCRAP BAG FULL! Toss Scrap in Compactor!")
+		end
+		return
+	end
+
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
+	if not root or not scrapFolder then
+		return
+	end
+
+	local maxDistSq = radius * radius
+	local serverNow = workspace:GetServerTimeNow()
+	local candidates: { { part: BasePart, d2: number } } = {}
+	for _, child in scrapFolder:GetChildren() do
+		if child:IsA("BasePart") and not child:GetAttribute("Claimed") and not child:GetAttribute("ClientClaimed") then
+			local blockedUntil = child:GetAttribute("PickupBlockedUntil")
+			if typeof(blockedUntil) ~= "number" or serverNow >= blockedUntil then
+				local delta = child.Position - root.Position
+				local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+				if d2 <= maxDistSq then
+					table.insert(candidates, { part = child, d2 = d2 })
+				end
+			end
+		end
+	end
+
+	if #candidates == 0 then
+		return
+	end
+	table.sort(candidates, function(a, b)
+		return a.d2 < b.d2
+	end)
+
+	local limit = math.min(maxCount, stats.MaxScrap - scrapCount, #candidates)
+	for i = 1, limit do
+		collectScrapPart(candidates[i].part, silentFull)
 	end
 end
 
 function GrabController.Init()
+	localPlayer:GetAttributeChangedSignal("CursorFree"):Connect(function()
+		if localPlayer:GetAttribute("CursorFree") then
+			holdingPunch = false
+			holdingFeed = false
+			holdingCollect = false
+		end
+	end)
+	localPlayer:GetAttributeChangedSignal("ShopOpen"):Connect(function()
+		if localPlayer:GetAttribute("ShopOpen") then
+			holdingPunch = false
+			holdingFeed = false
+			holdingCollect = false
+		end
+	end)
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if gameProcessed or localPlayer:GetAttribute("ShopOpen") then
 			return
 		end
 
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if localPlayer:GetAttribute("CursorFree") then
+				return
+			end
 			holdingPunch = true
 			PunchController.PerformPunch()
 		elseif input.KeyCode == Enum.KeyCode.E then
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "Compactor" then
 				holdingFeed = true
+			elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
+				holdingCollect = true
 			end
 			GrabController.PerformContextInteract()
+			if holdingCollect then
+				local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+				collectNearbyScrap(math.max(stats.InteractRange, 14), 2, os.clock(), false)
+			end
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
+			if input.UserInputType == Enum.UserInputType.MouseButton2 and localPlayer:GetAttribute("CursorFree") then
+				return
+			end
 			holdingFeed = true
 			GrabController.TryFeedCompactor()
 		elseif input.UserInputType == Enum.UserInputType.Touch then
@@ -469,7 +612,10 @@ function GrabController.Init()
 	UserInputService.InputEnded:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			holdingPunch = false
-		elseif input.KeyCode == Enum.KeyCode.E or input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
+		elseif input.KeyCode == Enum.KeyCode.E then
+			holdingFeed = false
+			holdingCollect = false
+		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			holdingFeed = false
 		elseif input.UserInputType == Enum.UserInputType.Touch and input == touchActiveInput then
 			touchActiveInput = nil
@@ -492,7 +638,11 @@ function GrabController.Init()
 				elseif kind == "GridStation" and ((localPlayer:GetAttribute("Cubes") :: number?) or 0) > 0 then
 					placeCubeOnGrid()
 				elseif kind == "Compactor" and ((localPlayer:GetAttribute("Scrap") :: number?) or 0) > 0 then
-					GrabController.TryFeedCompactor()
+					if GrabController.IsNearCompactor() then
+						GrabController.TryFeedCompactor()
+					else
+						warnBagFull("WALK TO FRONT OF COMPACTOR!")
+					end
 				else
 					PunchController.PerformPunch(screenRay.Origin, screenRay.Direction.Unit)
 				end
@@ -503,16 +653,40 @@ function GrabController.Init()
 	UserInputService.WindowFocusReleased:Connect(function()
 		holdingPunch = false
 		holdingFeed = false
+		holdingCollect = false
 	end)
 
+	local lastVacuumAt = 0
+	local lastHoldCollectAt = 0
 	RunService.Heartbeat:Connect(function()
-		if holdingPunch then
+		if localPlayer:GetAttribute("ShopOpen") then
+			return
+		end
+		if holdingPunch and not localPlayer:GetAttribute("CursorFree") then
 			PunchController.PerformPunch()
 		end
 		if holdingFeed then
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "Compactor" then
 				GrabController.TryFeedCompactor()
+			end
+		end
+
+		local now = os.clock()
+		if holdingCollect and now - lastHoldCollectAt >= 0.075 then
+			lastHoldCollectAt = now
+			local ctx = GrabController.GetLookContext()
+			if ctx.Kind ~= "Compactor" and ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
+				local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+				collectNearbyScrap(math.max(stats.InteractRange, 14), 2, now, true)
+			end
+		end
+
+		if now - lastVacuumAt >= 0.10 then
+			lastVacuumAt = now
+			local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+			if stats.MagnetRadius > 0 then
+				collectNearbyScrap(stats.MagnetRadius, stats.MaxScrap, now, true)
 			end
 		end
 	end)
@@ -527,7 +701,7 @@ function GrabController.Init()
 	end)
 
 	Remotes.Get("CubeSold").OnClientEvent:Connect(function(pos: unknown, amount: unknown)
-		SfxPlayer.Play("CashEarned", 0.97 + math.random() * 0.08, 0.92)
+		SfxPlayer.Play("CashEarned", 0.96 + math.random() * 0.06, 0.90)
 		if typeof(pos) == "Vector3" then
 			if typeof(amount) == "number" and amount > 0 then
 				spawnCashPopup(pos, amount)

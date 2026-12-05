@@ -22,6 +22,16 @@ RetroTheme.Fonts = {
 	Mono = Enum.Font.Code,
 }
 
+RetroTheme.Icons = {
+	Scrap = "rbxassetid://136281200804750",
+	Cube = "rbxassetid://99004087273470",
+	Compactor = "rbxassetid://94004287870231",
+	Cash = "rbxassetid://70510990025718",
+	Power = "rbxassetid://110063946454732",
+	Magnet = "rbxassetid://98177329071908",
+	Turbo = "rbxassetid://86297903115876",
+}
+
 RetroTheme.StrokeThickness = 2
 
 function RetroTheme.StylePanel(
@@ -153,6 +163,7 @@ function RetroTheme.BuildSegmentedBar(
 	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Padding = UDim.new(0, 2)
 	layout.Parent = container
 
@@ -166,7 +177,8 @@ function RetroTheme.BuildSegmentedBar(
 	local cells: { Frame } = {}
 	for i = 1, segments do
 		local cell = Instance.new("Frame")
-		cell.Name = "Seg_" .. tostring(i)
+		cell.Name = string.format("Seg_%02d", i)
+		cell.LayoutOrder = i
 		cell.Size = UDim2.new(1 / segments, -2, 1, 0)
 		cell.BackgroundColor3 = RetroTheme.Colors.TrackSlotEmpty
 		cell.BorderSizePixel = 0
@@ -197,6 +209,113 @@ function RetroTheme.AddTextStroke(lbl: TextLabel, thickness: number?)
 	stroke.Thickness = thickness or 2
 	stroke.LineJoinMode = Enum.LineJoinMode.Bevel
 	stroke.Parent = lbl
+end
+
+local function spawnTearSlice(parent: GuiObject, yScale: number, heightPx: number, color: Color3, alpha: number): Frame
+	local slice = Instance.new("Frame")
+	slice.Name = "GlitchTear"
+	slice.Size = UDim2.new(1, 0, 0, heightPx)
+	slice.Position = UDim2.fromScale(0, yScale)
+	slice.BackgroundColor3 = color
+	slice.BackgroundTransparency = alpha
+	slice.BorderSizePixel = 0
+	slice.ZIndex = 9
+	slice.Parent = parent
+	return slice
+end
+
+function RetroTheme.PlayGlitchIn(
+	panel: GuiObject,
+	basePosition: UDim2,
+	baseTransparency: number?,
+	baseStrokeColor: Color3?
+)
+	local finalAlpha = if baseTransparency ~= nil then baseTransparency else 0.14
+	local stroke = panel:FindFirstChild("RetroBorder") :: UIStroke?
+	local finalStroke = baseStrokeColor or (if stroke then stroke.Color else RetroTheme.Colors.Dim)
+
+	local nextToken = ((panel:GetAttribute("_GlitchToken") :: number?) or 0) + 1
+	panel:SetAttribute("_GlitchToken", nextToken)
+	panel.Visible = true
+
+	task.spawn(function()
+		local offsets = { -11, 9, -6, 4, -2, 0 }
+		local alphas = { 0.45, 0.04, 0.34, 0.08, 0.22, finalAlpha }
+		local tears: { Frame } = {}
+
+		local sliceA = spawnTearSlice(panel, 0.22, 5, RetroTheme.Colors.Flash, 0.35)
+		local sliceB = spawnTearSlice(panel, 0.68, 3, RetroTheme.Colors.Bright, 0.45)
+		table.insert(tears, sliceA)
+		table.insert(tears, sliceB)
+
+		for step = 1, #offsets do
+			if not panel.Parent or panel:GetAttribute("_GlitchToken") ~= nextToken or not panel.Visible then
+				break
+			end
+			local ox = offsets[step]
+			panel.Position = UDim2.new(
+				basePosition.X.Scale,
+				basePosition.X.Offset + ox,
+				basePosition.Y.Scale,
+				basePosition.Y.Offset
+			)
+			panel.BackgroundTransparency = alphas[step]
+			if stroke then
+				stroke.Color = if step % 2 == 1 then RetroTheme.Colors.Flash else RetroTheme.Colors.Amber
+			end
+			if sliceA.Parent then
+				sliceA.Position = UDim2.new(0, ox * 1.4, (step * 0.19) % 0.85, 0)
+				sliceA.BackgroundTransparency = if step == #offsets then 1 else 0.28 + step * 0.08
+			end
+			if sliceB.Parent then
+				sliceB.Position = UDim2.new(0, -ox, ((step * 0.37) + 0.4) % 0.88, 0)
+				sliceB.BackgroundTransparency = if step == #offsets then 1 else 0.35 + step * 0.08
+			end
+			task.wait(0.028)
+		end
+
+		for _, sl in tears do
+			if sl.Parent then
+				sl:Destroy()
+			end
+		end
+
+		if panel.Parent and panel:GetAttribute("_GlitchToken") == nextToken then
+			panel.Position = basePosition
+			panel.BackgroundTransparency = finalAlpha
+			if stroke then
+				stroke.Color = finalStroke
+			end
+		end
+	end)
+end
+
+function RetroTheme.PlayGlitchPulse(panel: GuiObject, baseStrokeColor: Color3?)
+	local stroke = panel:FindFirstChild("RetroBorder") :: UIStroke?
+	local finalStroke = baseStrokeColor or (if stroke then stroke.Color else RetroTheme.Colors.Dim)
+	local nextToken = ((panel:GetAttribute("_PulseToken") :: number?) or 0) + 1
+	panel:SetAttribute("_PulseToken", nextToken)
+
+	task.spawn(function()
+		local tear = spawnTearSlice(panel, math.random() * 0.75, 4, RetroTheme.Colors.Flash, 0.42)
+		for step = 1, 3 do
+			if not panel.Parent or panel:GetAttribute("_PulseToken") ~= nextToken then
+				break
+			end
+			if stroke then
+				stroke.Color = if step % 2 == 1 then RetroTheme.Colors.Bright else RetroTheme.Colors.Amber
+			end
+			tear.Position = UDim2.fromScale(0, ((step * 0.31) + 0.12) % 0.85)
+			tear.BackgroundTransparency = 0.4 + step * 0.14
+			task.wait(0.03)
+		end
+		if tear.Parent then
+			tear:Destroy()
+		end
+		if panel.Parent and stroke and panel:GetAttribute("_PulseToken") == nextToken then
+			stroke.Color = finalStroke
+		end
+	end)
 end
 
 return RetroTheme
