@@ -439,7 +439,7 @@ function HUDController.Init()
 	upgTabLbl.TextSize = 14
 	upgTabLbl.TextXAlignment = Enum.TextXAlignment.Left
 	upgTabLbl.TextColor3 = C.Ink
-	upgTabLbl.Text = if isTouch then "/ UPGRADES:" else "/ [U] UPGRADES:"
+	upgTabLbl.Text = "/ UPGRADES:"
 	upgTabLbl.ZIndex = 5
 	upgTabLbl.Parent = upgTab
 
@@ -456,20 +456,26 @@ function HUDController.Init()
 	local upgBodyIcon = makePixelIcon(upgBody, RetroTheme.Icons.Power, 44, UDim2.fromOffset(12, 14), 5)
 
 	local upgBtnTitle = Instance.new("TextLabel")
-	upgBtnTitle.Size = UDim2.new(1, -68, 0, 22)
-	upgBtnTitle.Position = UDim2.fromOffset(64, 14)
+	upgBtnTitle.Size = UDim2.new(1, -68, 0, 32)
+	upgBtnTitle.Position = UDim2.fromOffset(64, 8)
 	upgBtnTitle.BackgroundTransparency = 1
 	upgBtnTitle.Font = RetroTheme.Fonts.Pixel
 	upgBtnTitle.TextSize = 16
 	upgBtnTitle.TextXAlignment = Enum.TextXAlignment.Left
 	upgBtnTitle.TextColor3 = C.Bright
-	upgBtnTitle.Text = "UPGRADE"
+	upgBtnTitle.RichText = true
+	-- the shortcut key is the loudest thing on the card: big, gold, thick ink outline (no keyboard on touch)
+	upgBtnTitle.Text = if isTouch then "UPGRADE" else '<font size="30" color="rgb(255,206,56)">[U]</font> UPGRADE'
 	upgBtnTitle.ZIndex = 5
 	upgBtnTitle.Parent = upgBody
+	local upgBtnTitleStroke = Instance.new("UIStroke")
+	upgBtnTitleStroke.Thickness = 2
+	upgBtnTitleStroke.Color = C.Ink
+	upgBtnTitleStroke.Parent = upgBtnTitle
 
 	local upgBtnSub = Instance.new("TextLabel")
 	upgBtnSub.Size = UDim2.new(1, -68, 0, 20)
-	upgBtnSub.Position = UDim2.fromOffset(64, 38)
+	upgBtnSub.Position = UDim2.fromOffset(64, 42)
 	upgBtnSub.BackgroundTransparency = 1
 	upgBtnSub.Font = RetroTheme.Fonts.Mono
 	upgBtnSub.TextSize = 14
@@ -2229,10 +2235,10 @@ function HUDController.Init()
 			upgBody.Size = UDim2.new(1, 0, 1, -22)
 			upgBodyIcon.Size = UDim2.fromOffset(44, 44)
 			upgBodyIcon.Position = UDim2.fromOffset(12, 14)
-			upgBtnTitle.Position = UDim2.fromOffset(64, 14)
-			upgBtnTitle.Size = UDim2.new(1, -68, 0, 22)
+			upgBtnTitle.Position = UDim2.fromOffset(64, 8)
+			upgBtnTitle.Size = UDim2.new(1, -68, 0, 32)
 			upgBtnTitle.TextSize = 16
-			upgBtnSub.Position = UDim2.fromOffset(64, 38)
+			upgBtnSub.Position = UDim2.fromOffset(64, 42)
 			upgBtnSub.Size = UDim2.new(1, -68, 0, 20)
 			upgBtnSub.TextSize = 14
 			upgDockPos = UDim2.new(0, 20, 1, -18)

@@ -67,8 +67,8 @@ local Config = {
 	-- Deposit Machine & 2x2 Stacking Grid
 	GRID_COLS = 2,
 	GRID_ROWS = 2,
-	GRID_CELL_SPACING = 4.15,
-	PLACED_CUBE_SIZE = 3.0,
+	GRID_CELL_SPACING = 5.4,
+	PLACED_CUBE_SIZE = 5.0,
 	GRID_INTERACT_DISTANCE = 20,
 	CUBE_REWARD = 25,
 

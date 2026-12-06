@@ -47,10 +47,11 @@ local gridBasePart: BasePart?
 local gridStatusLabel: TextLabel?
 local totalStackedCubes = 0
 
--- ServerStorage.Assets.TrashCube is the original baled-scrap MeshPart (built in Studio, not synced by Rojo)
+-- ServerStorage.Assets.TrashCube / TrashCubeRust are the compressed-scrap bales (LP_ScrapCube*), built in Studio, not synced by Rojo
 local function newCube(size: number): MeshPart
-	local template = ServerStorage:WaitForChild("Assets"):WaitForChild("TrashCube") :: MeshPart
-	local cube = template:Clone()
+	local assets = ServerStorage:WaitForChild("Assets")
+	local template = (if math.random() < 0.5 then assets:FindFirstChild("TrashCubeRust") else nil) or assets:WaitForChild("TrashCube")
+	local cube = (template :: MeshPart):Clone()
 	cube.Size = Vector3.new(size, size, size)
 	return cube
 end
@@ -169,7 +170,7 @@ local function spawnTrashCube(batchValueUnits: number, mutRes: ScrapLoopMath.Cub
 
 	local hasMut = mutRes.CubeKind ~= "None"
 	local isGolden = hasMut or (batchValueUnits / math.max(1, Config.COMPACTOR_CAPACITY)) >= 1.45
-	local cube = newCube(if mutRes.IsHybrid then 3.75 elseif isGolden then 3.55 else 3.2)
+	local cube = newCube(if mutRes.IsHybrid then 5.8 elseif isGolden then 5.5 else 5.0)
 	cube.CFrame = ejectPoint.CFrame * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
 	if hasMut then

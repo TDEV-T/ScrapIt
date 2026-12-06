@@ -731,6 +731,81 @@ local function flashTrashModel(target: Instance)
 	end)
 end
 
+-- Cartoon outline on the trash piece the crosshair can punch: an inverted-hull mesh (faces reversed,
+-- pushed out along its normals) so only the shell around the silhouette shows. Meshes come from
+-- ReplicatedStorage.OutlineMeshes ("<PieceName>_Outline"); one clone is reused per piece type.
+local OUTLINE_REFRESH = 0.05
+local outlineClones: { [string]: MeshPart } = {}
+local outlineActive: MeshPart? = nil
+local outlineTarget: BasePart? = nil
+local lastAimCheck = 0
+
+local function getOutlineClone(pieceName: string): MeshPart?
+	local cached = outlineClones[pieceName]
+	if cached then
+		return cached
+	end
+	local folder = ReplicatedStorage:FindFirstChild("OutlineMeshes")
+	local source = folder and folder:FindFirstChild(pieceName .. "_Outline")
+	if not source or not source:IsA("MeshPart") then
+		return nil
+	end
+	local clone = source:Clone()
+	clone.Name = "AimOutline"
+	outlineClones[pieceName] = clone
+	return clone
+end
+
+local function placeOutline()
+	local clone, target = outlineActive, outlineTarget
+	if not clone or not target or not target.Parent then
+		return
+	end
+	local base = clone:GetAttribute("BaseSize")
+	local scale = if typeof(base) == "Vector3" then target.Size / (base :: Vector3) else Vector3.one
+	clone.Size = (clone:GetAttribute("OutlineSize") :: Vector3) * scale
+	clone.CFrame = target.CFrame
+end
+
+local function setOutlineTarget(target: BasePart?)
+	if target == outlineTarget and (outlineActive ~= nil or target == nil) then
+		return
+	end
+	if outlineActive then
+		outlineActive.Parent = nil
+		outlineActive = nil
+	end
+	outlineTarget = target
+	if not target then
+		return
+	end
+	local clone = getOutlineClone(target.Name)
+	if not clone then
+		return
+	end
+	if not clone:GetAttribute("OutlineSize") then
+		clone:SetAttribute("OutlineSize", clone.Size)
+	end
+	outlineActive = clone
+	clone.Parent = workspace.CurrentCamera
+end
+
+local function updateAimOutline()
+	local now = os.clock()
+	if now - lastAimCheck >= OUTLINE_REFRESH then
+		lastAimCheck = now
+		local target: Instance? = nil
+		if not localPlayer:GetAttribute("ShopOpen") and not localPlayer:GetAttribute("CursorFree") then
+			target = PunchController.GetHoveredTrash()
+			if target and (target:GetAttribute("Broken") or not target:IsA("BasePart")) then
+				target = nil
+			end
+		end
+		setOutlineTarget(target :: BasePart?)
+	end
+	placeOutline() -- every frame: pieces tween while the pile collapses
+end
+
 function PunchController.ResetPunchHold()
 	barrageHoldCount = 0
 	if isBarrageActive then
@@ -859,6 +934,22 @@ function PunchController.Init()
 			PunchController.PerformPunch(nil, nil, true)
 		end
 	end)
+
+	task.spawn(function()
+		local folder = ReplicatedStorage:WaitForChild("OutlineMeshes", 30)
+		if not folder then
+			return
+		end
+		for _, mesh in folder:GetChildren() do
+			if mesh:IsA("MeshPart") then
+				getOutlineClone((mesh.Name:gsub("_Outline$", "")))
+			end
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync(folder:GetChildren())
+		end)
+	end)
+	RunService.RenderStepped:Connect(updateAimOutline)
 
 	ensureVFXPool()
 	task.spawn(function()

@@ -72,8 +72,6 @@ local PIECE_TIERS = {
 		"LP_Rebar",
 	},
 	Tier3 = {
-		"LP_ScrapCube",
-		"LP_ScrapCubeRust",
 		"LP_Engine",
 		"LP_EngineBlock",
 		"LP_BeamBent",
@@ -89,10 +87,14 @@ local PIECE_TIERS = {
 		"LP_ContainerRed",
 		"LP_ContainerRust",
 	},
+	-- bulky base pieces; LP_ScrapCube* are compressed output of the compactor, never part of a pile
 	MoundCore = {
-		"LP_ScrapCubeRust",
-		"LP_ScrapCube",
 		"LP_SheetCrumpled",
+		"LP_EngineBlock",
+		"LP_Engine",
+		"LP_DrumRust",
+		"LP_DrumBlue",
+		"LP_Crate",
 	},
 	SlopeStrata = {
 		"LP_Corrugated",
@@ -112,6 +114,8 @@ local EXCLUDED_ASSETS: { [string]: boolean } = {
 	LP_Watchtower = true,
 	LP_PowerDock = true,
 	LP_TrashCube = true,
+	LP_ScrapCube = true,
+	LP_ScrapCubeRust = true,
 }
 
 local GRID_CELL_SIZE = Config.YARD_GRID_CELL_SIZE or 20
