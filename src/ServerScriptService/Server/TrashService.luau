@@ -16,7 +16,6 @@ local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 
 local TrashService = {}
 
-local MAX_YARD_PIECES = 460
 
 type PieceRecord = {
 	Part: BasePart,
@@ -28,12 +27,6 @@ type PieceRecord = {
 	Broken: boolean,
 	FallEpoch: number,
 	ActiveTween: Tween?,
-}
-
-type SlopeCell = {
-	X: number,
-	Z: number,
-	MaxLayers: number,
 }
 
 local PIECE_TIERS = {
@@ -126,12 +119,12 @@ function TrashService.GetCounts(): (number, number)
 end
 
 local function isClearingOrStationXZ(x: number, z: number): boolean
-	-- PowerDock + Spawn (22x22 centered at (0, -52))
-	if x >= -13 and x <= 13 and z >= -65 and z <= -39 then
+	-- PowerDock + Spawn (34 wide, centered at (0, -52))
+	if x >= -19 and x <= 19 and z >= -71 and z <= -33 then
 		return true
 	end
-	-- ExtractionZone (11x11 centered at (-18, -51))
-	if x >= -25 and x <= -11 and z >= -58 and z <= -44 then
+	-- ExtractionZone (11x11 centered at (-27, -51))
+	if x >= -34 and x <= -20 and z >= -58 and z <= -44 then
 		return true
 	end
 	-- Central work clearing + Compactor + CubeDeliveryStation
@@ -221,9 +214,9 @@ end
 
 local function computePieceScale(rng: Random, name: string, baseSize: Vector3): number
 	if name:sub(1, 12) == "LP_Container" then
-		return rng:NextNumber(0.55, 0.72)
+		return rng:NextNumber(0.36, 0.46)
 	elseif name:sub(1, 6) == "LP_Car" then
-		return rng:NextNumber(0.64, 0.82)
+		return rng:NextNumber(0.45, 0.56)
 	end
 
 	local maxDim = math.max(baseSize.X, baseSize.Y, baseSize.Z)
@@ -239,16 +232,16 @@ end
 local function pickTierKeyForHeight(rng: Random, layer: number, maxLayers: number): string
 	local r = rng:NextNumber()
 	if layer >= maxLayers then
-		if r < 0.24 then
+		if r < 0.1 then
 			return "Container"
-		elseif r < 0.54 then
+		elseif r < 0.17 then
 			return "Car"
-		elseif r < 0.85 then
+		elseif r < 0.75 then
 			return "Tier3"
 		end
 		return "Tier2"
 	elseif layer >= 3 then
-		if r < 0.14 then
+		if r < 0.04 then
 			return "Car"
 		elseif r < 0.45 then
 			return "Tier3"
@@ -298,7 +291,7 @@ end
 
 local function runCollapsePass(expectedGen: number)
 	collapseScheduled = false
-	if genToken ~= expectedGen then
+	if genToken ~= expectedGen or not yardModel then
 		return
 	end
 
@@ -308,69 +301,42 @@ local function runCollapsePass(expectedGen: number)
 			table.insert(unbroken, rec)
 		end
 	end
-
 	table.sort(unbroken, function(a, b)
 		return a.CurrentCF.Position.Y < b.CurrentCF.Position.Y
 	end)
 
-	for i = 1, #unbroken do
-		local rec = unbroken[i]
-		local pos = rec.CurrentCF.Position
-		local supportY = rec.GroundY
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { yardModel :: Instance, workspace.Terrain }
 
-		for j = 1, i - 1 do
-			local below = unbroken[j]
-			local bPos = below.CurrentCF.Position
-			if bPos.Y < pos.Y - 0.25 and math.abs(pos.X - bPos.X) <= 12 and math.abs(pos.Z - bPos.Z) <= 12 then
-				local dx = pos.X - bPos.X
-				local dz = pos.Z - bPos.Z
-				local maxDist = (rec.HalfXZ + below.HalfXZ) * 0.48
-				if (dx * dx + dz * dz) <= (maxDist * maxDist) then
-					local belowTop = bPos.Y + math.max(below.HalfY * 0.80, 0.85)
-					if belowTop > supportY then
-						supportY = belowTop
-					end
-				end
-			end
+	for _, rec in unbroken do
+		local part = rec.Part
+		local shown = part.CFrame
+		part.CFrame = rec.CurrentCF
+		-- shrunk box so side-by-side contact does not count as support
+		local hit = workspace:Blockcast(rec.CurrentCF, part.Size * 0.6, Vector3.new(0, -60, 0), params)
+		local gap = if hit then hit.Distance - math.min(part.Size.X, part.Size.Y, part.Size.Z) * 0.2 else 0
+		if gap <= 0.6 then
+			part.CFrame = shown
+			continue
 		end
 
-		local targetY = supportY + math.max(rec.HalfY * 0.72, 0.65)
-		local dropDist = pos.Y - targetY
-		if dropDist > 0.25 then
-			local nx = math.clamp(pos.X + (math.random() - 0.5) * 0.65, Config.YARD_MIN_X, Config.YARD_MAX_X)
-			local nz = math.clamp(pos.Z + (math.random() - 0.5) * 0.65, Config.YARD_MIN_Z, Config.YARD_MAX_Z)
-			if isClearingOrStationXZ(nx, nz) then
-				nx = pos.X
-				nz = pos.Z
-			end
-
-			local tumble = CFrame.Angles(
-				math.rad((math.random() - 0.5) * 16),
-				math.rad((math.random() - 0.5) * 12),
-				math.rad((math.random() - 0.5) * 16)
-			)
-			local rotOnly = rec.CurrentCF - rec.CurrentCF.Position
-			local nextCF = CFrame.new(nx, targetY, nz) * rotOnly * tumble
-			rec.CurrentCF = nextCF
-			rec.FallEpoch += 1
-			rec.Part:SetAttribute("FallEpoch", rec.FallEpoch)
-
-			if rec.ActiveTween then
-				rec.ActiveTween:Cancel()
-			end
-			local dur = math.clamp(
-				math.sqrt(2 * dropDist / 48),
-				Config.COLLAPSE_GRAVITY_DURATION_MIN,
-				Config.COLLAPSE_GRAVITY_DURATION_MAX
-			)
-			local tw = TweenService:Create(
-				rec.Part,
-				TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ CFrame = nextCF }
-			)
-			rec.ActiveTween = tw
-			tw:Play()
+		local nextCF = rec.CurrentCF - Vector3.new(0, gap, 0)
+		rec.CurrentCF = nextCF
+		rec.FallEpoch += 1
+		part.CFrame = shown
+		part:SetAttribute("FallEpoch", rec.FallEpoch)
+		if rec.ActiveTween then
+			rec.ActiveTween:Cancel()
 		end
+		local dur = math.clamp(
+			math.sqrt(2 * gap / 48),
+			Config.COLLAPSE_GRAVITY_DURATION_MIN,
+			Config.COLLAPSE_GRAVITY_DURATION_MAX
+		)
+		local tw = TweenService:Create(part, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = nextCF })
+		rec.ActiveTween = tw
+		tw:Play()
 	end
 end
 
@@ -524,25 +490,19 @@ local function registerStudioModel(model: Model): number
 	return totalYardPieces
 end
 
-local function computeSlopeLayersAt(x: number, z: number): number
-	if isClearingOrStationXZ(x, z) then
-		return 0
-	end
-
-	local distWest = math.max(0, -13 - x)
-	local distSouth = math.max(0, z - 18)
-	local distEast = if z < -13 then math.max(0, x - 32) else math.max(0, x - 34)
-	local distNW = if z < -40 and x < -25 then math.max(-25 - x, -40 - z) else 0
-	local edgeDist = math.max(distWest, distSouth, distEast, distNW)
-
-	if edgeDist <= 0.5 then
-		return 0
-	end
-
-	local ridgeNoise = (math.noise(x * 0.08, z * 0.08, 42) + 1) * 0.5
-	local rawLayers = 1.6 + (edgeDist / 3.0) + ridgeNoise * 2.5
-	return math.clamp(math.floor(rawLayers + 0.5), 1, 7)
-end
+-- heap centres around the working area (kept off the pad, machines and signs)
+local HEAP_CENTRES = {
+	Vector2.new(-32, -26),
+	Vector2.new(-32, 10),
+	Vector2.new(-13, 38),
+	Vector2.new(22, 38),
+	Vector2.new(48, 8),
+	Vector2.new(44, -30),
+	Vector2.new(-38, -66),
+}
+local PIECES_PER_HEAP = 52 -- shortcut: 364 simulated parts; lower this if phones stutter while heaps settle
+local PIECES_PER_DROP = 4
+local DROP_INTERVAL = 0.6
 
 function TrashService.SpawnFullYardMountains(): number
 	TrashService.ClearYard()
@@ -561,76 +521,83 @@ function TrashService.SpawnFullYardMountains(): number
 		return 0
 	end
 
+	local token = genToken
 	local model = Instance.new("Model")
 	model.Name = "JunkYardMountains"
+	model.Parent = trashFolder
 	yardModel = model
 
 	local rng = Random.new(os.clock() * 1000)
-	local placed: { PieceRecord } = {}
+	local friction = PhysicalProperties.new(4, 1, 0, 1, 1) -- heavy, grippy, no bounce: heaps stay heaped
+	local drops = math.ceil(PIECES_PER_HEAP / PIECES_PER_DROP)
+	local previous: { BasePart } = {}
 
-	local function spawnOnePiece(px: number, pz: number, layer: number, maxLayers: number): PieceRecord?
-		if #placed >= MAX_YARD_PIECES then
-			return nil
+	local function freeze(parts: { BasePart })
+		for _, piece in parts do
+			if piece.Parent then
+				piece.Anchored = true
+			end
 		end
-		if isClearingOrStationXZ(px, pz) then
-			return nil
-		end
+	end
 
-		local gy = sampleGroundY(px, pz)
-		if gy > 8.0 then
-			return nil
-		end
+	for drop = 1, drops do
+		local batch: { BasePart } = {}
+		for _, centre in HEAP_CENTRES do
+			local top = sampleGroundY(centre.X, centre.Y)
+			local lookDown = RaycastParams.new()
+			lookDown.FilterType = Enum.RaycastFilterType.Include
+			lookDown.FilterDescendantsInstances = { model }
+			local hit = workspace:Raycast(Vector3.new(centre.X, 80, centre.Y), Vector3.new(0, -90, 0), lookDown)
+			if hit then
+				top = math.max(top, hit.Position.Y)
+			end
 
-		local tierKey = pickTierKeyForHeight(rng, layer, maxLayers)
-		local proto = pickPrototype(rng, tierKey, protos)
-		if not proto then
-			return nil
-		end
-
-		local piece = proto:Clone()
-		local sc = computePieceScale(rng, proto.Name, proto.Size)
-		piece.Size = proto.Size * sc
-
-		local yaw = rng:NextNumber(0, math.pi * 2)
-		local tiltDeg = if tierKey == "Car" or tierKey == "Container" then 14 else 26
-		local pitch = math.rad(rng:NextNumber(-tiltDeg, tiltDeg))
-		local roll = math.rad(rng:NextNumber(-tiltDeg, tiltDeg))
-
-		local halfXZ = math.max(piece.Size.X, piece.Size.Z) * 0.45
-		local halfY = piece.Size.Y * 0.5
-		local supportY = gy
-
-		if layer > 1 then
-			for _, other in placed do
-				local oPos = other.CurrentCF.Position
-				if math.abs(px - oPos.X) <= 12 and math.abs(pz - oPos.Z) <= 12 then
-					local dx = px - oPos.X
-					local dz = pz - oPos.Z
-					local maxDist = (halfXZ + other.HalfXZ) * 0.52
-					if (dx * dx + dz * dz) <= (maxDist * maxDist) then
-						local oTop = oPos.Y + math.max(other.HalfY * 0.80, 0.85)
-						if oTop > supportY then
-							supportY = oTop
-						end
-					end
+			for n = 1, PIECES_PER_DROP do
+				-- heavy tiers first (bottom of the heap), small scrap last (on top)
+				local layer = math.max(1, 4 - math.floor(drop * 4 / drops))
+				local tierKey = pickTierKeyForHeight(rng, layer, 3)
+				local proto = pickPrototype(rng, tierKey, protos)
+				if not proto then
+					continue
 				end
-			end
-			if supportY <= gy + 0.1 then
-				piece:Destroy()
-				return nil
+				local piece = proto:Clone()
+				piece.Size = proto.Size * computePieceScale(rng, proto.Name, proto.Size)
+				local spread = 3.2 * (1 - drop / drops) + 0.6
+				local height = top + 2 + n * math.max(piece.Size.Y, 2.5)
+				piece.CFrame = CFrame.new(centre.X + rng:NextNumber(-spread, spread), height, centre.Y + rng:NextNumber(-spread, spread))
+					* CFrame.Angles(rng:NextNumber(-0.5, 0.5), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.5, 0.5))
+				piece.CustomPhysicalProperties = friction
+				piece.CanCollide = true
+				piece.CanQuery = true
+				piece.Anchored = false
+				piece.Parent = model
+				piece:SetNetworkOwner(nil)
+				table.insert(batch, piece)
 			end
 		end
 
-		local targetY = supportY + math.max(halfY * 0.72, 0.65)
-		local targetCF = CFrame.new(px, targetY, pz) * CFrame.Angles(pitch, yaw, roll)
-		local startCF = CFrame.new(px, targetY + 26 + layer * 3.5, pz) * CFrame.Angles(pitch, yaw, roll)
+		task.wait(DROP_INTERVAL)
+		if genToken ~= token then
+			return 0
+		end
+		-- freezing the batch before last gives the next ones a stable base
+		freeze(previous)
+		previous = batch
+	end
 
-		local pSpec = TrashTypes.GetPieceSpec(proto.Name)
+	task.wait(1.5)
+	if genToken ~= token then
+		return 0
+	end
+	freeze(previous)
 
+	local placed: { PieceRecord } = {}
+	for _, piece in model:GetChildren() do
+		if not piece:IsA("BasePart") then
+			continue
+		end
 		piece.Anchored = true
-		piece.CanCollide = true
-		piece.CanQuery = true
-		piece.CFrame = startCF
+		local pSpec = TrashTypes.GetPieceSpec(piece.Name)
 		piece:SetAttribute("TrashType", pSpec.TrashTypeId)
 		piece:SetAttribute("DisplayName", pSpec.DisplayName)
 		piece:SetAttribute("HP", pSpec.MaxHP)
@@ -639,75 +606,24 @@ function TrashService.SpawnFullYardMountains(): number
 		piece:SetAttribute("ScrapDropMax", pSpec.ScrapDropMax)
 		piece:SetAttribute("Broken", false)
 		piece:SetAttribute("FallEpoch", 0)
-		piece:SetAttribute("Layer", layer)
-		piece.Parent = model
-
+		piece:SetAttribute("Layer", 1)
 		CollectionService:AddTag(piece, "PunchableTrash")
 
 		local rec: PieceRecord = {
 			Part = piece,
-			Layer = layer,
-			GroundY = gy,
-			HalfXZ = halfXZ,
-			HalfY = halfY,
-			CurrentCF = targetCF,
+			Layer = 1,
+			GroundY = sampleGroundY(piece.Position.X, piece.Position.Z),
+			HalfXZ = math.max(piece.Size.X, piece.Size.Z) * 0.45,
+			HalfY = piece.Size.Y * 0.5,
+			CurrentCF = piece.CFrame,
 			Broken = false,
 			FallEpoch = 0,
 			ActiveTween = nil,
 		}
 		table.insert(placed, rec)
 		pieceMap[piece] = rec
-
-		local dropDur = 0.30 + (layer - 1) * 0.07 + rng:NextNumber(0, 0.08)
-		local tw = TweenService:Create(
-			piece,
-			TweenInfo.new(dropDur, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-			{ CFrame = targetCF }
-		)
-		rec.ActiveTween = tw
-		tw:Play()
-
-		return rec
 	end
 
-	local cells: { SlopeCell } = {}
-	local stepXZ = 6.2
-	local x = Config.YARD_MIN_X
-	while x <= Config.YARD_MAX_X do
-		local z = Config.YARD_MIN_Z
-		while z <= Config.YARD_MAX_Z do
-			local jx = x + rng:NextNumber(-1.1, 1.1)
-			local jz = z + rng:NextNumber(-1.1, 1.1)
-			local maxL = computeSlopeLayersAt(jx, jz)
-			if maxL > 0 then
-				table.insert(cells, { X = jx, Z = jz, MaxLayers = maxL })
-			end
-			z += stepXZ
-		end
-		x += stepXZ
-	end
-
-	for layer = 1, 7 do
-		if #placed >= MAX_YARD_PIECES then
-			break
-		end
-		for idx = #cells, 2, -1 do
-			local j = rng:NextInteger(1, idx)
-			cells[idx], cells[j] = cells[j], cells[idx]
-		end
-		for _, cell in cells do
-			if #placed >= MAX_YARD_PIECES then
-				break
-			end
-			if cell.MaxLayers >= layer then
-				local ox = cell.X + rng:NextNumber(-1.0, 1.0)
-				local oz = cell.Z + rng:NextNumber(-1.0, 1.0)
-				spawnOnePiece(ox, oz, layer, cell.MaxLayers)
-			end
-		end
-	end
-
-	model.Parent = trashFolder
 	piecesList = placed
 	totalYardPieces = #placed
 	brokenYardPieces = 0
