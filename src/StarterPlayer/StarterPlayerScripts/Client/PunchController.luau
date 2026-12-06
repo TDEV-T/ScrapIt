@@ -879,6 +879,62 @@ function PunchController.Init()
 			triggerEffects()
 		end
 	end)
+
+	local batchRemote = Remotes.Get("TrashBatchDamaged")
+	batchRemote.OnClientEvent:Connect(function(
+		center: unknown,
+		brokenParts: unknown,
+		damagedParts: unknown,
+		samplePositions: unknown,
+		brokenCount: unknown,
+		_hitCount: unknown
+	)
+		local bCount = if typeof(brokenCount) == "number" then brokenCount else 0
+		if bCount > 0 then
+			SfxPlayer.Play("BreakMetal", 0.96, 1.0)
+			SfxPlayer.Play("HitPunchSub", 0.92, 0.95)
+		else
+			SfxPlayer.Play("HitMetal", 1.02, 0.88)
+		end
+
+		if typeof(center) == "Vector3" then
+			local ringRad = if bCount >= 12 then 14 elseif bCount >= 4 then 9 else 6
+			spawnCuteShockRing(center, Color3.fromRGB(132, 244, 212), ringRad)
+			spawnCuteHitPopup(center, bCount > 0, math.min(6, math.max(1, bCount)))
+		end
+
+		if typeof(samplePositions) == "table" then
+			for idx, pos in samplePositions do
+				if idx > 8 then
+					break
+				end
+				if typeof(pos) == "Vector3" then
+					spawnHitParticles(pos, "ScrapHeap", bCount > 0, nil, true)
+					if bCount > 0 and idx <= 4 then
+						spawnBreakDebris(pos, "ScrapHeap", nil, nil)
+					end
+				end
+			end
+		end
+
+		if typeof(brokenParts) == "table" then
+			for _, part in brokenParts do
+				if typeof(part) == "Instance" then
+					stopTrashReaction(part)
+				end
+			end
+		end
+		if typeof(damagedParts) == "table" then
+			for idx, part in damagedParts do
+				if idx > 12 then
+					break
+				end
+				if typeof(part) == "Instance" and part.Parent then
+					flashTrashModel(part)
+				end
+			end
+		end
+	end)
 end
 
 return PunchController

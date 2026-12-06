@@ -1,9 +1,10 @@
 --!strict
--- Pooled, preload-safe client SFX & Moody BGM mixer (Compressor + Warm/Punch EQ + Live Audio Config)
+-- Pooled, preload-safe client SFX & Dusty Wind BGM/Ambience mixer (Compressor + Warm/Dusty EQ + Live Audio Config)
 
 local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -18,6 +19,7 @@ local pools: { [string]: { Sounds: { Sound }, Index: number, Def: SoundBank.Soun
 local lastPlayedAt: { [string]: number } = {}
 local bgmSound: Sound? = nil
 local musicGroupRef: SoundGroup? = nil
+local ambienceGroupRef: SoundGroup? = nil
 local sfxGroupRef: SoundGroup? = nil
 local musicMuted = false
 local initialized = false
@@ -47,6 +49,9 @@ local function applyBusMix()
 		end
 		if musicGroupRef then
 			musicGroupRef.Volume = if musicMuted then 0 else math.clamp(master * bgm, 0, 1.0)
+		end
+		if ambienceGroupRef then
+			ambienceGroupRef.Volume = math.clamp(master * (audioMix.Ambience or 1.0), 0, 1.0)
 		end
 		if bgmSound then
 			local def = SoundBank.SimBGM
@@ -119,7 +124,7 @@ function SfxPlayer.Init()
 	eq.MidGain = 0.5
 	eq.LowGain = 1.0
 
-	-- Separate Music bus tuned darker & moodier under SFX, with instant mute toggle
+	-- Separate Music bus tuned warm & dusty under SFX, with instant mute toggle
 	local musicGroup = SoundService:FindFirstChild("ScrapItMusicGroup") :: SoundGroup?
 	if not musicGroup then
 		musicGroup = Instance.new("SoundGroup")
@@ -136,11 +141,34 @@ function SfxPlayer.Init()
 		musicEq.Name = "WarmMusicEQ"
 		musicEq.Parent = musicGroup
 	end
-	musicEq.HighGain = -5.5
-	musicEq.MidGain = -1.5
-	musicEq.LowGain = 2.5
+	musicEq.HighGain = -4.0
+	musicEq.MidGain = 0.5
+	musicEq.LowGain = 2.0
 
 	musicGroupRef = musicGroup
+
+	-- Dedicated Ambience bus for dusty wind beds & sparse gust one-shots (never masks gameplay SFX)
+	local ambienceGroup = SoundService:FindFirstChild("ScrapItAmbienceGroup") :: SoundGroup?
+	if not ambienceGroup then
+		ambienceGroup = Instance.new("SoundGroup")
+		ambienceGroup.Name = "ScrapItAmbienceGroup"
+		ambienceGroup.Parent = SoundService
+	end
+
+	local existingAmbEq = ambienceGroup:FindFirstChild("DustyWindEQ")
+	local ambEq: EqualizerSoundEffect
+	if existingAmbEq and existingAmbEq:IsA("EqualizerSoundEffect") then
+		ambEq = existingAmbEq
+	else
+		ambEq = Instance.new("EqualizerSoundEffect")
+		ambEq.Name = "DustyWindEQ"
+		ambEq.Parent = ambienceGroup
+	end
+	ambEq.HighGain = -3.0
+	ambEq.MidGain = 0.5
+	ambEq.LowGain = 1.5
+
+	ambienceGroupRef = ambienceGroup
 	applyBusMix()
 
 	local folder = SoundService:FindFirstChild("ScrapItSFX")
@@ -156,20 +184,20 @@ function SfxPlayer.Init()
 			local m = Instance.new("Sound")
 			m.Name = role
 			m.SoundId = def.Id
-			m.Volume = def.Volume
+			m.Volume = 0
 			m.PlaybackSpeed = def.PitchMin
 			m.Looped = true
 			m.SoundGroup = musicGroup
 			m.Parent = folder
 			bgmSound = m
 			table.insert(toPreload, m)
-		elseif def.Looped then
+		elseif def.Looped or def.Category == "Ambience" then
 			local t = Instance.new("Sound")
 			t.Name = role .. "_Template"
 			t.SoundId = def.Id
 			t.Volume = 0
-			t.Looped = true
-			t.SoundGroup = soundGroup
+			t.Looped = def.Looped == true
+			t.SoundGroup = if def.Category == "Ambience" then ambienceGroup else soundGroup
 			t.Parent = folder
 			table.insert(toPreload, t)
 		else
@@ -202,7 +230,17 @@ function SfxPlayer.Init()
 			ContentProvider:PreloadAsync(toPreload)
 		end)
 		if bgmSound and not musicMuted and not bgmSound.IsPlaying then
+			local def = SoundBank.SimBGM
+			if def and def.Length > 10 then
+				bgmSound.TimePosition = math.random() * (def.Length * 0.65)
+			end
+			bgmSound.Volume = 0
 			bgmSound:Play()
+			TweenService:Create(
+				bgmSound,
+				TweenInfo.new(2.0, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+				{ Volume = if def then def.Volume else 0.15 }
+			):Play()
 		end
 	end)
 end
@@ -228,6 +266,13 @@ end
 
 function SfxPlayer.GetAmbienceScale(): number
 	return (audioMix.Master or 1.0) * (audioMix.Ambience or 1.0)
+end
+
+function SfxPlayer.GetAmbienceGroup(): SoundGroup?
+	if not initialized then
+		SfxPlayer.Init()
+	end
+	return ambienceGroupRef
 end
 
 function SfxPlayer.SetAudioGain(key: string, value: number)

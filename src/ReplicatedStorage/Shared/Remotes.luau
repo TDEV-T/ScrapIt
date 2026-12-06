@@ -8,6 +8,7 @@ local REMOTE_FOLDER_NAME = "Remotes"
 local REMOTE_NAMES = {
 	"PunchHit",
 	"TrashDamaged",
+	"TrashBatchDamaged",
 	"PickupScrap",
 	"ThrowScrap",
 	"PickupCube",

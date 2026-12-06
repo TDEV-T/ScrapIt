@@ -1,10 +1,11 @@
 --!strict
--- Wasteland atmosphere: synced Day/Night cycle, bright golden-ochre dusty mist (no rain), and ambient beds.
+-- Wasteland atmosphere: synced Day/Night cycle, bright golden-ochre dusty mist, and layered dusty wind soundscape.
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -13,9 +14,8 @@ local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 
 local AtmosphereController = {}
 
-local WIND_SOUND = "rbxassetid://9125742262" -- ProSoundEffects windy bed
-local RUMBLE_SOUND = "rbxassetid://9112775624" -- ProSoundEffects eerie wasteland rumble
 local DUST_PUFF_TEX = "rbxassetid://118454347940956"
+local DUST_GUST_ROLES = { "DustGust1", "DustGust2", "DustGust3" }
 
 type LightingKeyframe = {
 	Hour: number,
@@ -163,14 +163,35 @@ local function sampleKeyframes(hour: number): (LightingKeyframe, LightingKeyfram
 	return a, b, math.clamp(alpha, 0, 1)
 end
 
-local function loopSound(id: string, volume: number): Sound
+-- Create a looped ambient bed on the Ambience SoundGroup with random start offset & gentle fade-in
+local function createAmbienceBed(role: string, targetVol: number): Sound?
+	local def = SfxPlayer.GetDef(role)
+	if not def then
+		return nil
+	end
+	local folder = SoundService:FindFirstChild("ScrapItSFX") or SoundService
+	local ambGroup = SfxPlayer.GetAmbienceGroup()
+
 	local s = Instance.new("Sound")
-	s.SoundId = id
+	s.Name = role
+	s.SoundId = def.Id
 	s.Looped = true
-	s.Volume = volume
-	s.Parent = SoundService
+	s.Volume = 0
+	s.PlaybackSpeed = def.PitchMin
+	if ambGroup then
+		s.SoundGroup = ambGroup
+	end
+	s.Parent = folder
 	pcall(function()
+		if def.Length > 4 then
+			s.TimePosition = math.random() * (def.Length * 0.7)
+		end
 		s:Play()
+		TweenService:Create(
+			s,
+			TweenInfo.new(2.0, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+			{ Volume = targetVol }
+		):Play()
 	end)
 	return s
 end
@@ -297,12 +318,74 @@ function AtmosphereController.Init()
 	local grit = createDustEmitter(dustAtt, 18, 0.32, 12, 0.66)
 	grit.Lifetime = NumberRange.new(1.5, 3.0)
 
-	-- Subtle dark wasteland wind + low rumble bed under moody BGM (scaled by Audio Config)
-	local ambScale = SfxPlayer.GetAmbienceScale()
-	local wind = loopSound(WIND_SOUND, 0.055 * ambScale)
-	local rumble = loopSound(RUMBLE_SOUND, 0.042 * ambScale)
-	SfxPlayer.OnAudioConfigChanged(function()
-		rumble.Volume = 0.042 * SfxPlayer.GetAmbienceScale()
+	-- Layered dusty wind soundscape (LihFolk Vault Ambient Soundscapes pattern: bed stack + sparse one-shot pool)
+	local desertWind = createAmbienceBed("AmbienceDesertWind", 0.075)
+	local windHowl = createAmbienceBed("AmbienceWindHowl", 0.035)
+	local windRumble = createAmbienceBed("AmbienceRumble", 0.032)
+
+	-- 3-voice positional dust-gust one-shot pool (never repeats the same variant back-to-back)
+	local ambGroup = SfxPlayer.GetAmbienceGroup()
+	local gustVoices: { { Attach: Attachment, Sound: Sound, BusyUntil: number } } = {}
+	for i = 1, 3 do
+		local att = Instance.new("Attachment")
+		att.Name = "DustGustAttach_" .. tostring(i)
+		att.Parent = dustAnchor
+
+		local s = Instance.new("Sound")
+		s.Name = "DustGustVoice_" .. tostring(i)
+		s.RollOffMode = Enum.RollOffMode.InverseTapered
+		s.RollOffMinDistance = 12
+		s.RollOffMaxDistance = 75
+		if ambGroup then
+			s.SoundGroup = ambGroup
+		end
+		s.Parent = att
+		table.insert(gustVoices, { Attach = att, Sound = s, BusyUntil = 0 })
+	end
+
+	task.spawn(function()
+		local lastIdx = 0
+		while dustAnchor.Parent do
+			task.wait(7 + math.random() * 8)
+			local idx = math.random(1, #DUST_GUST_ROLES)
+			if idx == lastIdx then
+				idx = (idx % #DUST_GUST_ROLES) + 1
+			end
+			lastIdx = idx
+
+			local role = DUST_GUST_ROLES[idx]
+			local def = SfxPlayer.GetDef(role)
+			if def then
+				local now = os.clock()
+				local chosen = gustVoices[1]
+				for _, v in ipairs(gustVoices) do
+					if v.BusyUntil <= now then
+						chosen = v
+						break
+					elseif v.BusyUntil < chosen.BusyUntil then
+						chosen = v
+					end
+				end
+
+				local angle = math.random() * math.pi * 2
+				local radius = 14 + math.random() * 20
+				chosen.Attach.Position = Vector3.new(math.cos(angle) * radius, math.random() * 5, math.sin(angle) * radius)
+				local pitch = def.PitchMin + math.random() * (def.PitchMax - def.PitchMin)
+				chosen.Sound.SoundId = def.Id
+				chosen.Sound.PlaybackSpeed = pitch
+				chosen.Sound.Volume = def.Volume * (0.75 + math.random() * 0.4)
+				chosen.Sound.TimePosition = def.StartOffset
+				pcall(function()
+					chosen.Sound:Play()
+				end)
+				chosen.BusyUntil = now + (def.Length / math.max(0.5, pitch)) + 0.2
+			end
+		end
+	end)
+
+	local bedsReady = false
+	task.delay(2.1, function()
+		bedsReady = true
 	end)
 
 	RunService.RenderStepped:Connect(function()
@@ -355,7 +438,18 @@ function AtmosphereController.Init()
 		Workspace.GlobalWind = Vector3.new(9 + gust * 15, 0, 3 + gust * 5)
 		grit.Rate = 14 + gust * 22
 		haze.Rate = 3 + gust * 3
-		wind.Volume = (0.04 + gust * 0.045) * SfxPlayer.GetAmbienceScale()
+
+		if bedsReady then
+			if desertWind then
+				desertWind.Volume = 0.055 + gust * 0.055
+			end
+			if windHowl then
+				windHowl.Volume = 0.02 + gust * 0.045
+			end
+			if windRumble then
+				windRumble.Volume = 0.025 + gust * 0.018
+			end
+		end
 	end)
 end
 

@@ -307,8 +307,9 @@ local function stepBot(bot: ActiveBot, dt: number)
 		end
 		if bot.TaskTimer <= 0 then
 			if target and target.Parent and not target:GetAttribute("Claimed") then
+				local val = math.max(1, math.floor((target:GetAttribute("ScrapValue") :: number?) or 1))
 				if ScrapService.ConsumeScrapPart(target) then
-					setCargo(bot, bot.Cargo + 1)
+					setCargo(bot, bot.Cargo + val)
 				end
 			end
 			bot.TargetPart = nil

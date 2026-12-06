@@ -198,6 +198,33 @@ function ScrapService.SpawnBurst(origin: Vector3, count: number)
 	end
 end
 
+function ScrapService.SpawnBatchBurst(dropPoints: { Vector3 }, totalScrap: number)
+	local total = math.floor(totalScrap)
+	if total <= 0 or #dropPoints == 0 then
+		return
+	end
+
+	local maxParts = Config.YARD_MAX_BATCH_SCRAP_PARTS or 24
+	local chunkCount = math.min(total, maxParts)
+	local baseVal = math.floor(total / chunkCount)
+	local extraCount = total - baseVal * chunkCount
+
+	for i = 1, chunkCount do
+		local origin = dropPoints[((i - 1) % #dropPoints) + 1]
+		local angle = math.random() * math.pi * 2
+		local speed = math.random(8, 17)
+		local upSpeed = math.random(14, 24)
+		local velocity = Vector3.new(math.cos(angle) * speed, upSpeed, math.sin(angle) * speed)
+		local spawnPos = origin + Vector3.new(math.cos(angle) * 0.8, 1.0, math.sin(angle) * 0.8)
+		local part = createScrapPart(spawnPos, velocity, 0.25)
+		local val = baseVal + (if i <= extraCount then 1 else 0)
+		if val > 1 then
+			part:SetAttribute("ScrapValue", val)
+			part.Size = part.Size * math.min(1.45, 1.0 + math.log10(val) * 0.28)
+		end
+	end
+end
+
 function ScrapService.SpawnThrownScrap(player: Player, startPos: Vector3, velocity: Vector3): BasePart
 	local part = createScrapPart(startPos, velocity, 0.55)
 	part:SetAttribute("ThrownByUserId", player.UserId)
@@ -324,12 +351,19 @@ function ScrapService.Init()
 		end
 
 		local currentScrap = (player:GetAttribute("Scrap") :: number?) or 0
-		if currentScrap >= stats.MaxScrap then
+		local spaceLeft = stats.MaxScrap - currentScrap
+		if spaceLeft <= 0 then
 			return
 		end
 
-		if ScrapService.ConsumeScrapPart(part) then
-			player:SetAttribute("Scrap", currentScrap + 1)
+		local chunkVal = math.max(1, math.floor((part:GetAttribute("ScrapValue") :: number?) or 1))
+		if chunkVal <= spaceLeft then
+			if ScrapService.ConsumeScrapPart(part) then
+				player:SetAttribute("Scrap", currentScrap + chunkVal)
+			end
+		else
+			part:SetAttribute("ScrapValue", chunkVal - spaceLeft)
+			player:SetAttribute("Scrap", currentScrap + spaceLeft)
 		end
 	end)
 

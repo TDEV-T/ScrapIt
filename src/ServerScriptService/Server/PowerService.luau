@@ -59,7 +59,6 @@ function PowerService.Init()
 			if not humanoid or not root or humanoid.Health <= 0 then
 				continue
 			end
-<<<<<<< HEAD
 
 			local stats = UpgradeConfig.GetPlayerStats(player)
 			local maxPower = stats.MaxPower
@@ -80,14 +79,6 @@ function PowerService.Init()
 			end
 
 			power = math.clamp(power, 0, maxPower)
-=======
-			local power = (player:GetAttribute("Power") :: number?) or Config.POWER_MAX
-			if isOnDock(root.Position) then
-				power = math.min(Config.POWER_MAX, power + Config.POWER_CHARGE_PER_SEC * dt)
-			elseif active then
-				power = math.max(0, power - Config.POWER_DRAIN_PER_SEC * dt)
-			end
->>>>>>> e9f7b4f63185f23951d1d1363c2ca986d9a9af81
 			player:SetAttribute("Power", power)
 			if power <= 0 then
 				humanoid.Health = 0

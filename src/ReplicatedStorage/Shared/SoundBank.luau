@@ -1,7 +1,7 @@
 --!strict
 -- Simulator-tuned, Creator Store & Studio-verified SFX/BGM catalog (IsLoaded + TimeLength gated)
 
-export type AudioCategory = "PunchHit" | "Break" | "Pickup" | "Compactor" | "BGM" | "UI" | "Movement"
+export type AudioCategory = "PunchHit" | "Break" | "Pickup" | "Compactor" | "BGM" | "Ambience" | "UI" | "Movement"
 
 export type SoundDef = {
 	Id: string,
@@ -304,11 +304,11 @@ local SoundBank: { [string]: SoundDef } = {
 		MinGap = 0.05,
 		Category = "UI",
 	},
-	-- Dark moody dystopian wasteland bed track (APMOfficial)
+	-- Windy dusty desert wasteland BGM bed (APMOfficial)
 	SimBGM = {
-		Id = "rbxassetid://1838056301",
-		Length = 149.180,
-		Volume = 0.14,
+		Id = "rbxassetid://1846452510",
+		Length = 166.087,
+		Volume = 0.15,
 		PitchMin = 0.96,
 		PitchMax = 0.96,
 		StartOffset = 0,
@@ -316,6 +316,67 @@ local SoundBank: { [string]: SoundDef } = {
 		Looped = true,
 		IsMusic = true,
 		Category = "BGM",
+	},
+	-- Layered dusty desert wind beds & sparse gust one-shots (ProSoundEffects, Studio-verified)
+	AmbienceDesertWind = {
+		Id = "rbxassetid://9114057128",
+		Length = 92.014,
+		Volume = 0.08,
+		PitchMin = 0.94,
+		PitchMax = 0.94,
+		StartOffset = 0,
+		Looped = true,
+		Category = "Ambience",
+	},
+	AmbienceWindHowl = {
+		Id = "rbxassetid://9113286969",
+		Length = 37.020,
+		Volume = 0.05,
+		PitchMin = 0.92,
+		PitchMax = 0.92,
+		StartOffset = 0,
+		Looped = true,
+		Category = "Ambience",
+	},
+	AmbienceRumble = {
+		Id = "rbxassetid://9118747853",
+		Length = 40.139,
+		Volume = 0.035,
+		PitchMin = 0.95,
+		PitchMax = 0.95,
+		StartOffset = 0,
+		Looped = true,
+		Category = "Ambience",
+	},
+	DustGust1 = {
+		Id = "rbxassetid://9120697823",
+		Length = 6.581,
+		Volume = 0.08,
+		PitchMin = 0.88,
+		PitchMax = 1.02,
+		StartOffset = 0.1,
+		MinGap = 4.0,
+		Category = "Ambience",
+	},
+	DustGust2 = {
+		Id = "rbxassetid://9120697982",
+		Length = 6.240,
+		Volume = 0.08,
+		PitchMin = 0.88,
+		PitchMax = 1.02,
+		StartOffset = 0.1,
+		MinGap = 4.0,
+		Category = "Ambience",
+	},
+	DustGust3 = {
+		Id = "rbxassetid://9120698415",
+		Length = 5.621,
+		Volume = 0.08,
+		PitchMin = 0.88,
+		PitchMax = 1.02,
+		StartOffset = 0.1,
+		MinGap = 4.0,
+		Category = "Ambience",
 	},
 }
 

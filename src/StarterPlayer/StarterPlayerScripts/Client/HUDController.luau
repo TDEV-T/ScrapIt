@@ -1049,7 +1049,7 @@ function HUDController.Init()
 	audioModal.Name = "AudioConfigModal"
 	audioModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	audioModal.Position = AUDIO_POS
-	audioModal.Size = UDim2.fromOffset(444, 344)
+	audioModal.Size = UDim2.fromOffset(444, 382)
 	audioModal.Visible = false
 	audioModal.ZIndex = 13
 	audioModal.Parent = gui
@@ -1079,7 +1079,8 @@ function HUDController.Init()
 
 	local audioRowsSpec = {
 		{ Key = "Master", Label = "MASTER", Max = 1.0, Preview = "UiClick" },
-		{ Key = "BGM", Label = "BGM (DARK)", Max = 1.0, Preview = "" },
+		{ Key = "BGM", Label = "BGM (WIND)", Max = 1.0, Preview = "" },
+		{ Key = "Ambience", Label = "DUST / WIND", Max = 1.0, Preview = "" },
 		{ Key = "SFX", Label = "SFX (ALL)", Max = 1.0, Preview = "UiClick" },
 		{ Key = "PunchHit", Label = "PUNCH HIT", Max = 1.5, Preview = "HitMetal" },
 		{ Key = "Break", Label = "BREAK", Max = 1.5, Preview = "BreakMetal" },
@@ -1209,7 +1210,7 @@ function HUDController.Init()
 
 	local resetAudioBtn = Instance.new("TextButton")
 	resetAudioBtn.Name = "ResetAudioButton"
-	resetAudioBtn.Position = UDim2.fromOffset(14, 302)
+	resetAudioBtn.Position = UDim2.fromOffset(14, 340)
 	resetAudioBtn.Size = UDim2.fromOffset(144, 28)
 	resetAudioBtn.BackgroundColor3 = C.Ink
 	resetAudioBtn.BorderSizePixel = 0
@@ -1222,7 +1223,7 @@ function HUDController.Init()
 	RetroTheme.StylePanel(resetAudioBtn, C.Dim, C.Ink, 0.05)
 
 	local audioHintLbl = Instance.new("TextLabel")
-	audioHintLbl.Position = UDim2.fromOffset(168, 302)
+	audioHintLbl.Position = UDim2.fromOffset(168, 340)
 	audioHintLbl.Size = UDim2.new(1, -182, 0, 28)
 	audioHintLbl.BackgroundTransparency = 1
 	audioHintLbl.Font = RetroTheme.Fonts.Mono
