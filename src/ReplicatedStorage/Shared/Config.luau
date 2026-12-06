@@ -3,6 +3,49 @@
 local Config = {
 	-- First-person punch combat
 	PUNCH_RANGE = 8.5,
+
+	-- Fighter SCRAP BARRAGE (hold [F]; server owns duration/cooldown)
+	BARRAGE_MAX_DURATION = 3.0,
+	BARRAGE_COOLDOWN = 8.0,
+
+	-- Void SCRAP SINGULARITY (tap [F]: throw a black hole at the aim point)
+	VOID_RANGE = 40,
+	VOID_DURATION = 5.0,
+	VOID_PULL_RADIUS = 32,
+	VOID_PULL_INTERVAL = 0.25,
+	VOID_MAX_PIECES = 40,
+	VOID_BLAST_RADIUS = 12,
+	VOID_PLAYER_PULL_RADIUS = 36, -- players inside feel the pull (no damage)
+	VOID_PLAYER_PULL_SPEED = 18, -- studs/s at the core, falls off to 0 at the edge
+	VOID_BLAST_KNOCKBACK = 70, -- collapse throws nearby players outward
+	VOID_COOLDOWN = 15.0,
+	VOID_POWER_COST = 15,
+	VOID_FX_THROW_TIME = 0.4,
+	VOID_FX_NEAR_RADIUS = 40,
+
+	-- Player vs player punch: knockback only, never damage
+	PVP_KNOCKBACK = 38,
+	PVP_KNOCKBACK_UP = 22,
+	PVP_PUNCH_COOLDOWN = 0.35,
+
+	-- DEV flags: only honoured inside Studio (RunService:IsStudio), so a forgotten flag can't reach live players
+	DEV_ABILITY_ALWAYS_ON = true, -- ability unlocked without upgrades / purchase
+	DEV_FORCE_CLASS = "Void", -- "Fighter" | "Void" | nil = player's real class
+	DEV_ABILITY_COOLDOWN = 3.0, -- nil = each class's real cooldown
+	BARRAGE_DAMAGE_MULT = 0.35,
+	BARRAGE_WALK_MULT = 0.5,
+	BARRAGE_POWER_DRAIN = 2.0,
+	BARRAGE_FINISHER_MULT = 3.0, -- closing heavy punch = 3x normal punch damage
+	BARRAGE_FINISHER_RADIUS = 10,
+	-- Barrage juice (client feel only)
+	BARRAGE_FX_OPEN_HITSTOP = 0.08,
+	BARRAGE_FX_HIT_HITSTOP = 0.015,
+	BARRAGE_FX_FINISH_HITSTOP = 0.12,
+	BARRAGE_FX_FOV_KICK = -8,
+	BARRAGE_FX_FINISH_SHAKE = 0.035, -- radians
+	BARRAGE_FX_FINISH_SHAKE_TIME = 0.25,
+	BARRAGE_FX_SHOCK_RADIUS = 12,
+	BARRAGE_FX_MAX_PARTS = 40,
 	PUNCH_RADIUS = 1.4,
 	PUNCH_COOLDOWN = 0.25,
 	PUNCH_DAMAGE = 1,

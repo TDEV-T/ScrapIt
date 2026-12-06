@@ -302,7 +302,13 @@ function UpgradeConfig.IsFistOwned(player: Player, fistId: ScrapLoopMath.FistId)
 	return player:GetAttribute("Fist_" .. fistId) == true
 end
 
+local IS_STUDIO = game:GetService("RunService"):IsStudio()
+
 function UpgradeConfig.GetEquippedClass(player: Player): ScrapLoopMath.ClassId
+	local forced = if IS_STUDIO then Config.DEV_FORCE_CLASS else nil
+	if typeof(forced) == "string" and ScrapLoopMath.CLASS_DEFS[forced :: ScrapLoopMath.ClassId] then
+		return forced :: ScrapLoopMath.ClassId
+	end
 	local raw = player:GetAttribute("EquippedClass")
 	if typeof(raw) == "string" and ScrapLoopMath.CLASS_DEFS[raw :: ScrapLoopMath.ClassId] then
 		return raw :: ScrapLoopMath.ClassId
@@ -311,7 +317,7 @@ function UpgradeConfig.GetEquippedClass(player: Player): ScrapLoopMath.ClassId
 end
 
 function UpgradeConfig.IsClassOwned(player: Player, classId: ScrapLoopMath.ClassId): boolean
-	if classId == "Fighter" then
+	if classId == "Fighter" or (IS_STUDIO and Config.DEV_ABILITY_ALWAYS_ON) then
 		return true
 	end
 	return player:GetAttribute("Class_" .. classId) == true
@@ -349,7 +355,7 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 
 	local barrageSpec = ScrapLoopMath.GetClassBarrageSpec(
 		classId,
-		pwr,
+		if IS_STUDIO and Config.DEV_ABILITY_ALWAYS_ON then UpgradeConfig.DEFS.Power.MaxLevel else pwr,
 		UpgradeConfig.DEFS.Power.MaxLevel,
 		trb,
 		UpgradeConfig.DEFS.Turbo.MaxLevel,

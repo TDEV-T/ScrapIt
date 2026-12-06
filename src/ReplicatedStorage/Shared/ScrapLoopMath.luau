@@ -4,7 +4,7 @@
 export type SpecialScrapKind = "Standard" | "Copper" | "TechCore" | "BatteryCell" | "GoldenRelic"
 export type MutationId = "None" | "Rusted" | "Volt" | "Toxic" | "Molten" | "Void"
 export type FistId = "Boxing" | "ShockKnuckle" | "MagnetClaw" | "PlasmaHammer"
-export type ClassId = "Fighter"
+export type ClassId = "Fighter" | "Void"
 export type QuestKind = "BreakPieces" | "StackCubes" | "CollectRare" | "MaxCombo" | "BreakHeavy"
 
 export type MutationDef = {
@@ -345,6 +345,7 @@ ScrapLoopMath.FIST_DEFS = {
 
 ScrapLoopMath.CLASS_ORDER = {
 	"Fighter",
+	"Void",
 } :: { ClassId }
 
 ScrapLoopMath.CLASS_DEFS = {
@@ -355,9 +356,20 @@ ScrapLoopMath.CLASS_DEFS = {
 		Cost = 0,
 		RequiredCubes = 0,
 		AccentColorRGB = { 255, 134, 62 },
-		BarrageTitle = "ORA BARRAGE",
+		BarrageTitle = "SCRAP BARRAGE",
 		Description = "Frontline brawler built to shatter scrap mountains fast.",
-		PerkSummary = "MAX FIST POWER -> HOLD PUNCH FOR RAPID ORA BARRAGE!",
+		PerkSummary = "MAX FIST POWER -> HOLD [F] FOR SCRAP BARRAGE!",
+	},
+	Void = {
+		Id = "Void",
+		Name = "VOID",
+		Tag = "VOD",
+		Cost = 2500, -- placeholder: unlock price ($ vs Cubes) not decided yet
+		RequiredCubes = 0,
+		AccentColorRGB = { 150, 80, 255 },
+		BarrageTitle = "SCRAP SINGULARITY",
+		Description = "Throws a tiny black hole that swallows whole junk piles.",
+		PerkSummary = "PRESS [F] -> BLACK HOLE EATS JUNK, BURSTS INTO SCRAP!",
 	},
 } :: { [ClassId]: ClassDef }
 
@@ -382,7 +394,7 @@ function ScrapLoopMath.GetClassBarrageSpec(
 
 	local turboRatio = math.clamp((turboLevel - 1) / math.max(1, maxTurboLevel - 1), 0, 1)
 	local visualInterval = 0.052 - 0.012 * turboRatio
-	local serverCooldown = 0.095 - 0.020 * turboRatio
+	local serverCooldown = 1 / 12 - 0.018 * turboRatio -- 12 hits/s at base
 	local animSpeed = 2.9 + 0.9 * turboRatio
 	if isOverdrive then
 		visualInterval *= 0.85
@@ -400,16 +412,45 @@ function ScrapLoopMath.GetClassBarrageSpec(
 	}
 end
 
-function ScrapLoopMath.IsBarrageActiveFromHold(
-	unlocked: boolean,
-	isHolding: boolean,
-	holdPunchCount: number,
-	rampHitsNeeded: number
-): boolean
-	if not unlocked or not isHolding then
-		return false
+function ScrapLoopMath.BarrageHitDamage(punchDamage: number, mult: number): number
+	return math.max(1, math.round(punchDamage * mult))
+end
+
+function ScrapLoopMath.CanStartBarrage(unlocked: boolean, active: boolean, now: number, cooldownUntil: number, power: number): boolean
+	return unlocked and not active and now >= cooldownUntil and power > 0
+end
+
+function ScrapLoopMath.BarrageFinisherDamage(punchDamage: number, mult: number): number
+	return math.max(1, math.round(punchDamage * mult))
+end
+
+-- Void: throw distance the server allows along the aim ray
+function ScrapLoopMath.VoidThrowDistance(hitDist: number?, maxRange: number): number
+	return math.clamp(hitDist or maxRange, 0, maxRange)
+end
+
+export type VoidCandidate = { Dist: number, IsCube: boolean, RecentlyHit: boolean }
+-- Void: which candidates (indices, nearest first) get swallowed this tick
+function ScrapLoopMath.VoidPickTargets(cands: { VoidCandidate }, radius: number, alreadyTaken: number, maxTotal: number): { number }
+	local idx: { number } = {}
+	for i, c in cands do
+		if c.Dist <= radius and not c.IsCube and not c.RecentlyHit then
+			table.insert(idx, i)
+		end
 	end
-	return holdPunchCount >= math.max(1, rampHitsNeeded)
+	table.sort(idx, function(a, b)
+		return cands[a].Dist < cands[b].Dist
+	end)
+	local room = math.max(0, maxTotal - alreadyTaken)
+	while #idx > room do
+		table.remove(idx)
+	end
+	return idx
+end
+
+-- true when a running barrage must end: held past the max duration or out of power
+function ScrapLoopMath.BarrageShouldStop(now: number, startedAt: number, maxDuration: number, power: number): boolean
+	return now - startedAt >= maxDuration or power <= 0
 end
 
 ScrapLoopMath.COMBO_WINDOW_SEC = 3.0

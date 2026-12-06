@@ -65,6 +65,7 @@ function RetroTheme.StylePanel(
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	stroke.LineJoinMode = Enum.LineJoinMode.Round
 	stroke.Parent = frame
+	return stroke
 end
 
 function RetroTheme.AddCornerTicks(parent: GuiObject, color: Color3?, tickSize: number?)
