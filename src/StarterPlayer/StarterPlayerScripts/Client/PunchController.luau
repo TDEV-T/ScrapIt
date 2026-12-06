@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -30,6 +32,7 @@ local MAX_ACTIVE_POPUPS = 10
 
 local CUTE_HIT_WORDS = { "BONK!", "BOOP!", "TAP!", "POW!" }
 local CUTE_BREAK_WORDS = { "POP!", "CRUNCH!", "YAY!", "NICE!" }
+local ORA_BARRAGE_WORDS = { "POW!", "BAM!", "WHAM!", "POW!" }
 local CANDY_COLORS = {
 	Color3.fromRGB(255, 214, 92),  -- Sunny gold
 	Color3.fromRGB(255, 146, 178), -- Candy pink
@@ -62,6 +65,10 @@ local lastSwingTime = 0
 local lastSwingHeavy = false
 local breakCombo = 0
 local lastBreakAt = 0
+local BARRAGE_SFX = { "PunchWhoosh", "HitPunchSub", "PunchWhooshHeavy" }
+local barrageSfxIdx = 0
+local lastServerPunchTime = 0
+local isBarrageActive = false -- mirrors the server-owned "AbilityActive" attribute
 
 local vfxPool: { HitFXSlot } = {}
 local vfxPoolIdx = 1
@@ -402,7 +409,7 @@ local function spawnCuteShockRing(position: Vector3, color: Color3, maxRadius: n
 	end)
 end
 
-local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount: number)
+local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount: number, isBarrage: boolean?)
 	local now = os.clock()
 	local minGap = if isBreak then 0.08 else 0.12
 	if activePopupCount >= MAX_ACTIVE_POPUPS or (now - lastPopupAt < minGap) then
@@ -428,7 +435,9 @@ local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount
 	anchor.Parent = folder
 
 	local bbg = Instance.new("BillboardGui")
-	bbg.Size = UDim2.fromOffset(110, 42)
+	-- barrage: numbers grow with the hit count (comboCount = barrage hits landed)
+	local grow = if isBarrage then 1 + math.min(comboCount, 36) / 36 else 1
+	bbg.Size = UDim2.fromOffset(110 * grow, 42 * grow)
 	bbg.AlwaysOnTop = true
 	bbg.MaxDistance = 48
 	bbg.Parent = anchor
@@ -441,7 +450,13 @@ local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount
 	lbl.TextTransparency = 0
 	lbl.TextStrokeTransparency = 0.15
 	lbl.TextStrokeColor3 = Color3.fromRGB(28, 16, 10)
-	if isBreak and comboCount >= 3 then
+	if isBarrage then
+		local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+		lbl.Text = if comboCount % 6 == 0
+			then ORA_BARRAGE_WORDS[math.random(1, #ORA_BARRAGE_WORDS)]
+			else tostring(ScrapLoopMath.BarrageHitDamage(stats.PunchDamage, Config.BARRAGE_DAMAGE_MULT))
+		lbl.TextColor3 = if math.random() > 0.4 then Color3.fromRGB(255, 168, 72) else Color3.fromRGB(255, 236, 118)
+	elseif isBreak and comboCount >= 3 then
 		lbl.Text = "COMBO x" .. tostring(comboCount) .. "!"
 		lbl.TextColor3 = Color3.fromRGB(255, 168, 214)
 	elseif isBreak then
@@ -727,7 +742,386 @@ local function flashTrashModel(target: Instance)
 	end)
 end
 
-function PunchController.ResetPunchHold()
+-- Cartoon outline on the trash piece the crosshair can punch: an inverted-hull mesh (faces reversed,
+-- pushed out along its normals) so only the shell around the silhouette shows. Meshes come from
+-- ReplicatedStorage.OutlineMeshes ("<PieceName>_Outline"); one clone is reused per piece type.
+local OUTLINE_REFRESH = 0.05
+local outlineClones: { [string]: MeshPart } = {}
+local outlineActive: MeshPart? = nil
+local outlineTarget: BasePart? = nil
+local lastAimCheck = 0
+
+local function getOutlineClone(pieceName: string): MeshPart?
+	local cached = outlineClones[pieceName]
+	if cached then
+		return cached
+	end
+	local folder = ReplicatedStorage:FindFirstChild("OutlineMeshes")
+	local source = folder and folder:FindFirstChild(pieceName .. "_Outline")
+	if not source or not source:IsA("MeshPart") then
+		return nil
+	end
+	local clone = source:Clone()
+	clone.Name = "AimOutline"
+	outlineClones[pieceName] = clone
+	return clone
+end
+
+local function placeOutline()
+	local clone, target = outlineActive, outlineTarget
+	if not clone or not target or not target.Parent then
+		return
+	end
+	local base = clone:GetAttribute("BaseSize")
+	local scale = if typeof(base) == "Vector3" then target.Size / (base :: Vector3) else Vector3.one
+	clone.Size = (clone:GetAttribute("OutlineSize") :: Vector3) * scale
+	clone.CFrame = target.CFrame
+end
+
+local function setOutlineTarget(target: BasePart?)
+	if target == outlineTarget and (outlineActive ~= nil or target == nil) then
+		return
+	end
+	if outlineActive then
+		outlineActive.Parent = nil
+		outlineActive = nil
+	end
+	outlineTarget = target
+	if not target then
+		return
+	end
+	local clone = getOutlineClone(target.Name)
+	if not clone then
+		return
+	end
+	if not clone:GetAttribute("OutlineSize") then
+		clone:SetAttribute("OutlineSize", clone.Size)
+	end
+	outlineActive = clone
+	clone.Parent = workspace.CurrentCamera
+end
+
+local function updateAimOutline()
+	local now = os.clock()
+	if now - lastAimCheck >= OUTLINE_REFRESH then
+		lastAimCheck = now
+		local target: Instance? = nil
+		if not localPlayer:GetAttribute("ShopOpen") and not localPlayer:GetAttribute("CursorFree") then
+			target = PunchController.GetHoveredTrash()
+			if target and (target:GetAttribute("Broken") or not target:IsA("BasePart")) then
+				target = nil
+			end
+		end
+		setOutlineTarget(target :: BasePart?)
+	end
+	placeOutline() -- every frame: pieces tween while the pile collapses
+end
+
+-- LMB hold keeps no state any more; the barrage lives on [F] and plays out on its own
+function PunchController.ResetPunchHold() end
+
+-- Class ability: one tap ([F] / touch ABILITY) and it plays its full duration; the server ends it
+function PunchController.TriggerAbility()
+	if not isBarrageActive and not localPlayer:GetAttribute("ShopOpen") then
+		local cam = workspace.CurrentCamera
+		Remotes.Get("AbilityRequest"):FireServer(true, if cam then cam.CFrame.LookVector else nil) -- Void aims with it
+	end
+end
+
+local function stopAbility() -- only for opening the shop mid-barrage
+	if isBarrageActive then
+		Remotes.Get("AbilityRequest"):FireServer(false)
+	end
+end
+
+-- ===== SCRAP BARRAGE presentation: opener -> ramping barrage -> finisher =====
+local IS_TOUCH = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local GOLD = Color3.fromRGB(255, 206, 56)
+local EMBER = Color3.fromRGB(255, 96, 40)
+
+-- Pooled neon parts (fists, streaks, bursts, rings): never more than BARRAGE_FX_MAX_PARTS alive
+local fxParts: { BasePart } = {}
+local fxIdx = 0
+local function takeFxPart(cam: Camera): BasePart
+	fxIdx = (fxIdx % Config.BARRAGE_FX_MAX_PARTS) + 1
+	local part = fxParts[fxIdx]
+	if not part then
+		part = Instance.new("Part")
+		part.Name = "BarrageFX"
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Material = Enum.Material.Neon
+		fxParts[fxIdx] = part
+	end
+	part.Parent = cam
+	return part
+end
+local function playFx(part: BasePart, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, trans: number, toSize: Vector3, toCf: CFrame, time: number)
+	part.Shape = shape
+	part.Size = size
+	part.CFrame = cf
+	part.Color = color
+	part.Transparency = trans
+	TweenService:Create(part, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = toSize,
+		CFrame = toCf,
+		Transparency = 1,
+	}):Play()
+end
+
+local barrageCC: ColorCorrectionEffect? = nil
+local barrageGui: ScreenGui? = nil
+local flashFrame: Frame? = nil
+local titleLbl: TextLabel? = nil
+local counterLbl: TextLabel? = nil
+local barrageStartClock = 0
+local barrageHits = 0
+
+local function ensureBarrageScreen(): (ColorCorrectionEffect, ScreenGui)
+	if not barrageCC then
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "BarrageFocusCC"
+		cc.Parent = Lighting
+		barrageCC = cc
+	end
+	if not barrageGui then
+		local g = Instance.new("ScreenGui")
+		g.Name = "BarrageFX"
+		g.IgnoreGuiInset = true
+		g.ResetOnSpawn = false
+		g.DisplayOrder = -1 -- under the HUD
+		g.Enabled = false
+		g.Parent = localPlayer:WaitForChild("PlayerGui")
+		-- 4 edge strips fading inward = vignette
+		for _, side in { { 90, UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0) }, { -90, UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7) },
+			{ 0, UDim2.fromScale(0.25, 1), UDim2.fromScale(0, 0) }, { 180, UDim2.fromScale(0.25, 1), UDim2.fromScale(0.75, 0) } } do
+			local f = Instance.new("Frame")
+			f.BorderSizePixel = 0
+			f.BackgroundColor3 = Color3.new(0, 0, 0)
+			f.Size = side[2]
+			f.Position = side[3]
+			local grad = Instance.new("UIGradient")
+			grad.Rotation = side[1]
+			grad.Transparency = NumberSequence.new(0.05, 1)
+			grad.Parent = f
+			f.Parent = g
+		end
+		local fl = Instance.new("Frame") -- white flash
+		fl.Name = "Flash"
+		fl.BorderSizePixel = 0
+		fl.BackgroundColor3 = Color3.new(1, 1, 1)
+		fl.BackgroundTransparency = 1
+		fl.Size = UDim2.fromScale(1, 1)
+		fl.ZIndex = 5
+		fl.Parent = g
+		flashFrame = fl
+		local title = Instance.new("TextLabel")
+		title.Name = "Title"
+		title.AnchorPoint = Vector2.new(0.5, 0.5)
+		title.Position = UDim2.fromScale(0.5, 0.3)
+		title.Size = UDim2.fromOffset(620, 90)
+		title.BackgroundTransparency = 1
+		title.Font = Enum.Font.Arcade
+		title.TextScaled = true
+		title.TextColor3 = GOLD
+		title.TextStrokeColor3 = Color3.new(0, 0, 0)
+		title.TextStrokeTransparency = 0
+		title.Text = "SCRAP BARRAGE!"
+		title.TextTransparency = 1
+		title.TextStrokeTransparency = 1
+		title.ZIndex = 4
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 4
+		stroke.Color = Color3.new(0, 0, 0)
+		stroke.Transparency = 1
+		stroke.Parent = title
+		local sc = Instance.new("UIScale")
+		sc.Parent = title
+		title.Parent = g
+		titleLbl = title
+		local counter = Instance.new("TextLabel")
+		counter.Name = "Counter"
+		counter.AnchorPoint = Vector2.new(1, 0.5)
+		counter.Position = UDim2.fromScale(0.86, 0.42)
+		counter.Size = UDim2.fromOffset(200, 64)
+		counter.BackgroundTransparency = 1
+		counter.Font = Enum.Font.Arcade
+		counter.TextScaled = true
+		counter.TextColor3 = Color3.new(1, 1, 1)
+		counter.TextStrokeTransparency = 0
+		counter.Text = ""
+		counter.ZIndex = 4
+		local cs = Instance.new("UIStroke")
+		cs.Thickness = 3
+		cs.Color = EMBER
+		cs.Parent = counter
+		counter.Parent = g
+		counterLbl = counter
+		barrageGui = g
+	end
+	return barrageCC :: ColorCorrectionEffect, barrageGui :: ScreenGui
+end
+
+local function screenFlash(peak: number, fade: number)
+	ensureBarrageScreen()
+	local fl = flashFrame :: Frame
+	fl.BackgroundTransparency = peak
+	TweenService:Create(fl, TweenInfo.new(fade), { BackgroundTransparency = 1 }):Play()
+end
+
+local function tweenFov(from: number, to: number, time: number)
+	task.spawn(function()
+		local t0 = os.clock()
+		while true do
+			local a = math.min(1, (os.clock() - t0) / time)
+			FirstPersonView.SetFovOffset(from + (to - from) * a)
+			if a >= 1 then
+				break
+			end
+			RunService.RenderStepped:Wait()
+		end
+	end)
+end
+
+-- Phase A: opener
+local function playBarrageOpener()
+	local cc, g = ensureBarrageScreen()
+	g.Enabled = true
+	barrageStartClock = os.clock()
+	barrageHits = 0
+	FirstPersonView.Hitstop(Config.BARRAGE_FX_OPEN_HITSTOP)
+	FirstPersonView.CameraShake(0.012, 0.15)
+	screenFlash(0.1, 0.12)
+	cc.Brightness, cc.Contrast, cc.Saturation = -0.12, 0.3, -0.1
+	tweenFov(0, Config.BARRAGE_FX_FOV_KICK, 0.12)
+	SfxPlayer.Play("PunchWhooshHeavy", 0.55, 1.0) -- low charge-up
+	SfxPlayer.Play("HitPunchSub", 0.6, 1.0)
+	local title = titleLbl :: TextLabel
+	local sc = title:FindFirstChildOfClass("UIScale") :: UIScale
+	sc.Scale = 1.6
+	title.TextTransparency = 0
+	title.TextStrokeTransparency = 0
+	local titleStroke = title:FindFirstChildOfClass("UIStroke") :: UIStroke
+	titleStroke.Transparency = 0
+	TweenService:Create(sc, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	task.delay(0.6, function()
+		TweenService:Create(title, TweenInfo.new(0.25), { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
+		TweenService:Create(titleStroke, TweenInfo.new(0.25), { Transparency = 1 }):Play()
+	end)
+	local counter = counterLbl :: TextLabel
+	counter.Text = ""
+end
+
+-- Phase C: finisher (fullRun = barrage lasted its whole duration, server dealt the 3x hit)
+local function playBarrageFinisher(fullRun: boolean)
+	local cc, g = ensureBarrageScreen()
+	tweenFov(Config.BARRAGE_FX_FOV_KICK, 0, 0.35)
+	if fullRun then
+		FirstPersonView.Hitstop(Config.BARRAGE_FX_FINISH_HITSTOP)
+		FirstPersonView.AddImpactThud("Right", true)
+		FirstPersonView.CameraShake(Config.BARRAGE_FX_FINISH_SHAKE, Config.BARRAGE_FX_FINISH_SHAKE_TIME)
+		screenFlash(0, 0.4)
+		SfxPlayer.Play("PunchWhooshHeavy", 0.85, 1.1)
+		SfxPlayer.Play("CompactorSlam", 1.15, 1.0) -- bass boom
+		SfxPlayer.Play("BreakMetal", 0.8, 1.0) -- metal crunch
+		local cam = workspace.CurrentCamera
+		local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if cam and root then
+			local ground = root.Position - Vector3.new(0, 2.9, 0) + root.CFrame.LookVector * 4
+			local flat = CFrame.new(ground) * CFrame.Angles(0, 0, math.rad(90))
+			local d = Config.BARRAGE_FX_SHOCK_RADIUS * 2
+			playFx(takeFxPart(cam), Enum.PartType.Cylinder, Vector3.new(0.3, 2, 2), flat, GOLD, 0.05,
+				Vector3.new(0.3, d, d), flat, 0.35)
+			playFx(takeFxPart(cam), Enum.PartType.Cylinder, Vector3.new(1.4, 2, 2), flat + Vector3.new(0, 0.6, 0), Color3.fromRGB(150, 128, 100), 0.35,
+				Vector3.new(2.4, d * 0.85, d * 0.85), flat + Vector3.new(0, 1.2, 0), 0.5) -- dust ring
+			playFx(takeFxPart(cam), Enum.PartType.Ball, Vector3.new(1, 1, 1), CFrame.new(ground + Vector3.new(0, 2, 0)), Color3.new(1, 1, 1), 0,
+				Vector3.new(7, 7, 7), CFrame.new(ground + Vector3.new(0, 2, 0)), 0.2)
+		end
+		local counter = counterLbl :: TextLabel
+		counter.Text = "FINISH!"
+	end
+	-- colour comes back over 0.4s, then the screen layer turns off
+	TweenService:Create(cc, TweenInfo.new(0.4), { Brightness = 0, Contrast = 0, Saturation = 0 }):Play()
+	task.delay(0.6, function()
+		if not isBarrageActive then
+			g.Enabled = false
+			local counter = counterLbl :: TextLabel
+			counter.Text = ""
+		end
+	end)
+end
+
+-- Phase B: per-frame ramp, darker + denser the longer the barrage runs
+local function barrageRamp(): number
+	return math.clamp((os.clock() - barrageStartClock) / Config.BARRAGE_MAX_DURATION, 0, 1)
+end
+
+-- Anime speed lines: thin white streaks around the screen edge pointing at the crosshair
+local function spawnSpeedLines(count: number)
+	local _, g = ensureBarrageScreen()
+	if not g.Enabled then
+		return
+	end
+	for _ = 1, count do
+		local ang = math.random() * math.pi * 2
+		local r = 0.32 + math.random() * 0.12
+		local line = Instance.new("Frame")
+		line.BorderSizePixel = 0
+		line.BackgroundColor3 = Color3.new(1, 1, 1)
+		line.BackgroundTransparency = 0.15
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.Size = UDim2.fromOffset(math.random(120, 260), math.random(2, 4))
+		line.Position = UDim2.fromScale(0.5 + math.cos(ang) * r, 0.5 + math.sin(ang) * r * 1.4)
+		line.Rotation = math.deg(ang)
+		line.Parent = g
+		TweenService:Create(line, TweenInfo.new(0.12), { BackgroundTransparency = 1 }):Play()
+		Debris:AddItem(line, 0.13)
+	end
+end
+
+-- Hit flash on the struck piece (one shared Highlight, never per-hit instances)
+local hitHighlight: Highlight? = nil
+local function flashPiece(target: Instance)
+	if not hitHighlight then
+		local h = Instance.new("Highlight")
+		h.Name = "BarrageHitFlash"
+		h.FillColor = Color3.new(1, 1, 1)
+		h.FillTransparency = 0.2
+		h.OutlineTransparency = 1
+		h.DepthMode = Enum.HighlightDepthMode.Occluded
+		h.Parent = workspace.CurrentCamera
+		hitHighlight = h
+	end
+	local h = hitHighlight :: Highlight
+	h.Adornee = target
+	h.Enabled = true
+	task.delay(0.05, function()
+		if h.Adornee == target then
+			h.Enabled = false
+		end
+	end)
+end
+
+-- Gold shock-ring flash where a barrage fist lands
+local function spawnImpactBurst(pos: Vector3, cam: Camera)
+	local cf = CFrame.new(pos)
+	playFx(takeFxPart(cam), Enum.PartType.Ball, Vector3.new(0.6, 0.6, 0.6), cf, Color3.fromRGB(255, 236, 150), 0.1,
+		Vector3.new(3.4, 3.4, 3.4), cf, 0.13)
+end
+
+-- Golden see-through "ghost fists" + speed streak shooting forward from the camera
+local function spawnGhostFist(cam: Camera)
+	local side = if math.random() < 0.5 then -1 else 1
+	local offset = Vector3.new(side * (0.7 + math.random() * 1.0), -0.7 + (math.random() - 0.5) * 1.2, -2.4)
+	local start = cam.CFrame * CFrame.new(offset)
+	local color = if math.random() < 0.25 then EMBER else GOLD
+	playFx(takeFxPart(cam), Enum.PartType.Ball, Vector3.new(0.8, 0.8, 0.8), start, color, 0.05,
+		Vector3.new(0.6, 0.6, 0.6), start * CFrame.new(0, 0, -4.5), 0.14)
+	playFx(takeFxPart(cam), Enum.PartType.Block, Vector3.new(0.3, 0.3, 3.2), start * CFrame.new(0, 0, 1.2), color, 0.35,
+		Vector3.new(0.1, 0.1, 3.2), start * CFrame.new(0, 0, -3.3), 0.14)
 end
 
 function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3?)
@@ -736,8 +1130,10 @@ function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3
 	end
 
 	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+	local willBarrage = isBarrageActive -- tap [F]: barrage auto-plays until the server ends it
+	local cadence = if willBarrage then stats.BarrageVisualInterval else stats.PunchCooldown
 	local now = os.clock()
-	if now - lastPunchTime < stats.PunchCooldown then
+	if now - lastPunchTime < cadence then
 		return
 	end
 	lastPunchTime = now
@@ -755,14 +1151,31 @@ function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3
 		return
 	end
 
-	local punchSide, isHeavy = FirstPersonView.PlayPunch()
+	local punchSide, isHeavy = FirstPersonView.PlayPunch(willBarrage, stats.BarrageAnimSpeedMult)
 	lastSwingTime = now
 	lastSwingHeavy = isHeavy
-	SfxPlayer.Play(if isHeavy then "PunchWhooshHeavy" else "PunchWhoosh")
+	if not willBarrage then
+		SfxPlayer.Play(if isHeavy then "PunchWhooshHeavy" else "PunchWhoosh")
+	end
 
 	local cam = workspace.CurrentCamera
 	if not cam then
 		return
+	end
+	if willBarrage then
+		local ramp = barrageRamp()
+		for _ = 1, if IS_TOUCH then 2 else 3 do
+			spawnGhostFist(cam)
+		end
+		local lines = 2 + math.floor(ramp * 4)
+		spawnSpeedLines(if IS_TOUCH then math.ceil(lines / 2) else lines)
+		if barrageCC then
+			barrageCC.Brightness = -0.12 - 0.13 * ramp
+			barrageCC.Saturation = -0.1 - 0.1 * ramp
+		end
+		-- whoosh layer: rotate 3 variants, never the same twice, volume climbs through the barrage
+		barrageSfxIdx = (barrageSfxIdx % 3) + 1
+		SfxPlayer.Play(BARRAGE_SFX[barrageSfxIdx], 0.95 + math.random() * 0.3, 0.6 + 0.35 * ramp)
 	end
 
 	local params = buildRaycastParams()
@@ -778,23 +1191,135 @@ function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3
 	if result then
 		local target, kind = resolvePunchTarget(result.Instance)
 		if target and kind then
-			task.delay(HIT_BEAT_DELAY, function()
-				FirstPersonView.AddImpactThud(punchSide, isHeavy)
-			end)
-			Remotes.Get("PunchHit"):FireServer(target, result.Position)
+			if willBarrage then
+				barrageHits += 1
+				FirstPersonView.AddImpactThud(punchSide, false)
+				FirstPersonView.Hitstop(Config.BARRAGE_FX_HIT_HITSTOP)
+				spawnImpactBurst(result.Position, cam)
+				flashPiece(target)
+				spawnCuteHitPopup(result.Position, false, barrageHits, true)
+				if barrageHits % 4 == 0 then
+					SfxPlayer.Play("HitPunchSub", 0.7, 1.0) -- bass thump every 4th hit = rhythm
+				end
+				if counterLbl then
+					counterLbl.Text = "x" .. tostring(barrageHits)
+					counterLbl.Rotation = (math.random() - 0.5) * 14
+				end
+			else
+				task.delay(HIT_BEAT_DELAY, function()
+					FirstPersonView.AddImpactThud(punchSide, isHeavy)
+				end)
+			end
+			if not willBarrage or (now - lastServerPunchTime >= stats.BarrageCooldown) then
+				lastServerPunchTime = now
+				Remotes.Get("PunchHit"):FireServer(target, result.Position, willBarrage)
+			end
+		else
+			-- punched another player: knockback only (server checks range + cooldown, no damage)
+			local model = result.Instance:FindFirstAncestorWhichIsA("Model")
+			local victim = model and Players:GetPlayerFromCharacter(model)
+			if victim and victim ~= localPlayer then
+				FirstPersonView.AddImpactThud(punchSide, true)
+				SfxPlayer.Play("HitPunchSub", 0.9, 1.0)
+				spawnImpactBurst(result.Position, cam)
+				Remotes.Get("PunchPlayer"):FireServer(victim)
+			end
 		end
 	end
 end
 
+-- Throw the local character (we own its physics): used by PvP punches and the Void blast
+function PunchController.ApplyKnockback(velocity: Vector3)
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+	hum:ChangeState(Enum.HumanoidStateType.Freefall)
+	-- a short forced push: setting velocity alone gets braked away by the grounded humanoid
+	local att = root:FindFirstChild("KnockAtt") :: Attachment? or Instance.new("Attachment")
+	att.Name = "KnockAtt"
+	att.Parent = root
+	local lv = Instance.new("LinearVelocity")
+	lv.Attachment0 = att
+	lv.MaxForce = 1e6
+	lv.RelativeTo = Enum.ActuatorRelativeTo.World
+	lv.VectorVelocity = velocity
+	lv.Parent = root
+	task.delay(0.18, function()
+		lv:Destroy()
+	end)
+	FirstPersonView.CameraShake(0.02, 0.15)
+end
+
 function PunchController.Init()
+	localPlayer:GetAttributeChangedSignal("ShopOpen"):Connect(function()
+		if localPlayer:GetAttribute("ShopOpen") then
+			stopAbility()
+		end
+	end)
+
+	Remotes.Get("Knockback").OnClientEvent:Connect(function(velocity: unknown)
+		if typeof(velocity) == "Vector3" and velocity.Magnitude < 200 then
+			SfxPlayer.Play("HitPunchSub", 0.85, 1.0)
+			PunchController.ApplyKnockback(velocity)
+		end
+	end)
+
+	localPlayer:GetAttributeChangedSignal("AbilityActive"):Connect(function()
+		-- barrage visuals only for Fighter; other classes render their own ability (VoidController)
+		local active = localPlayer:GetAttribute("AbilityActive") == true and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter"
+		if active == isBarrageActive then
+			return
+		end
+		isBarrageActive = active
+		FirstPersonView.SetBarrageActive(active)
+		if active then
+			playBarrageOpener()
+		else
+			-- server only grants the finisher when the barrage ran to its end time
+			local endsAt = (localPlayer:GetAttribute("AbilityEndsAt") :: number?) or 0
+			playBarrageFinisher(workspace:GetServerTimeNow() >= endsAt - 0.25)
+		end
+	end)
+
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed then
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.F then
-			ClassVfxController.TryUseSkill()
+			if UpgradeConfig.GetEquippedClass(localPlayer) == "Void" then
+				PunchController.TriggerAbility()
+			else
+				ClassVfxController.TryUseSkill()
+			end
+		elseif input.KeyCode == Enum.KeyCode.G and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter" then
+			PunchController.TriggerAbility()
 		end
 	end)
+
+	RunService.Heartbeat:Connect(function()
+		if isBarrageActive and not localPlayer:GetAttribute("ShopOpen") then
+			PunchController.PerformPunch()
+		end
+	end)
+
+	task.spawn(function()
+		local folder = ReplicatedStorage:WaitForChild("OutlineMeshes", 30)
+		if not folder then
+			return
+		end
+		for _, mesh in folder:GetChildren() do
+			if mesh:IsA("MeshPart") then
+				getOutlineClone((mesh.Name:gsub("_Outline$", "")))
+			end
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync(folder:GetChildren())
+		end)
+	end)
+	RunService.RenderStepped:Connect(updateAimOutline)
 
 	ensureVFXPool()
 	task.spawn(function()

@@ -12,6 +12,7 @@ local LowPowerGlitchController = require(script.Parent:WaitForChild("LowPowerGli
 local ShiftHudController = require(script.Parent:WaitForChild("ShiftHudController"))
 local MutationVfxController = require(script.Parent:WaitForChild("MutationVfxController"))
 local ClassVfxController = require(script.Parent:WaitForChild("ClassVfxController"))
+local VoidController = require(script.Parent:WaitForChild("VoidController"))
 
 SfxPlayer.Init()
 FirstPersonView.Init()
@@ -25,5 +26,6 @@ LowPowerGlitchController.Init()
 ShiftHudController.Init()
 MutationVfxController.Init()
 ClassVfxController.Init()
+VoidController.Init()
 
 print("[Scrap It] Client initialized")

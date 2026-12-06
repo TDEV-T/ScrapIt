@@ -158,6 +158,9 @@ function ClassSkillService.Init()
 
 	useSkillRemote.OnServerEvent:Connect(function(player: Player, rawOrigin: unknown, rawDir: unknown)
 		local stats = UpgradeConfig.GetPlayerStats(player)
+		if stats.EquippedClass == "Void" then
+			return
+		end
 		local spec = ScrapLoopMath.GetClassSkillSpec(stats.EquippedClass, stats.ClassSkillLevel, stats.PunchDamage)
 
 		local now = os.clock()

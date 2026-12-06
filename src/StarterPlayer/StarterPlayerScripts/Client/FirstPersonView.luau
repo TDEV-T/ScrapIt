@@ -77,6 +77,9 @@ local camLungePos = 0
 local camLungeVel = 0
 local impactTremor = 0
 local hitstopTimer = 0
+local fovOffset = 0 -- ability FOV punch-in (negative = zoom in)
+local camShakeTimer = 0 -- real camera shake, only for big ability beats
+local camShakeAmp = 0
 local lastCamEffectCF = CFrame.identity
 
 local swingTrailL: Trail? = nil
@@ -656,6 +659,21 @@ function FirstPersonView.AddImpactThud(_side: "Left" | "Right", isHeavy: boolean
 	camLungeVel -= if isHeavy then 3.2 else 2.4
 end
 
+-- Freeze the arm animation briefly so a hit "lands"
+function FirstPersonView.Hitstop(duration: number)
+	hitstopTimer = math.max(hitstopTimer, duration)
+end
+
+function FirstPersonView.SetFovOffset(offset: number)
+	fovOffset = offset
+end
+
+-- Real camera shake (radians amplitude); keep for rare big beats only
+function FirstPersonView.CameraShake(amplitude: number, duration: number)
+	camShakeAmp = amplitude
+	camShakeTimer = math.max(camShakeTimer, duration)
+end
+
 function FirstPersonView.SetGrabbing(grabbing: boolean)
 	isGrabbing = grabbing
 end
@@ -779,8 +797,15 @@ function FirstPersonView.Init()
 			impactTremor = math.max(0, impactTremor - dt * 5.5)
 		end
 
-		if math.abs(camera.FieldOfView - BASE_FOV) > 0.05 then
-			camera.FieldOfView = BASE_FOV
+		if math.abs(camera.FieldOfView - (BASE_FOV + fovOffset)) > 0.05 then
+			camera.FieldOfView = BASE_FOV + fovOffset
+		end
+		if camShakeTimer > 0 then
+			camShakeTimer = math.max(0, camShakeTimer - dt)
+			local a = camShakeAmp * (camShakeTimer > 0 and 1 or 0)
+			local shake = CFrame.Angles((math.random() - 0.5) * a, (math.random() - 0.5) * a, (math.random() - 0.5) * a * 0.5)
+			camera.CFrame *= shake
+			lastCamEffectCF = shake -- restored by ScrapItCameraRestore next frame
 		end
 
 		local targetBlend = if isGrabbing then 1 else 0

@@ -111,6 +111,102 @@ end
 local gridPlaced = 0
 local gridLayer = 1
 
+local function createAbilityHud(gui: ScreenGui, scalePanel: (GuiObject) -> ()): () -> ()
+	local C = RetroTheme.Colors
+	-- Bottom-Center Class Awakening / SCRAP BARRAGE indicator (big [F] key + cooldown)
+	local barrageHudPill = Instance.new("Frame")
+	barrageHudPill.Name = "BarrageHudPill"
+	barrageHudPill.AnchorPoint = Vector2.new(0.5, 1)
+	barrageHudPill.Position = UDim2.new(0.5, 0, 1, -16)
+	barrageHudPill.Size = UDim2.fromOffset(396, 36)
+	barrageHudPill.Visible = false
+	barrageHudPill.ZIndex = 6
+	barrageHudPill.Parent = gui
+	scalePanel(barrageHudPill)
+	local barragePillStroke = RetroTheme.StylePanel(barrageHudPill, C.Amber, C.Bg, 0.14)
+	RetroTheme.AddCornerTicks(barrageHudPill, C.Bright, 3)
+
+	local barrageHudLbl = Instance.new("TextLabel")
+	barrageHudLbl.Name = "BarrageHudLabel"
+	barrageHudLbl.Size = UDim2.fromScale(1, 1)
+	barrageHudLbl.BackgroundTransparency = 1
+	barrageHudLbl.Font = RetroTheme.Fonts.Pixel
+	barrageHudLbl.TextSize = 14
+	barrageHudLbl.RichText = true
+	barrageHudLbl.TextColor3 = C.Bright
+	barrageHudLbl.Text = 'PRESS <font size="22" color="rgb(255,206,56)">[F]</font>  SCRAP BARRAGE READY'
+	barrageHudLbl.ZIndex = 7
+	barrageHudLbl.Parent = barrageHudPill
+	-- loading bar behind the text: drains while active, refills while recharging
+	local barrageFill = Instance.new("Frame")
+	barrageFill.Name = "BarrageFill"
+	barrageFill.BorderSizePixel = 0
+	barrageFill.BackgroundColor3 = C.Amber
+	barrageFill.BackgroundTransparency = 0.35
+	barrageFill.Size = UDim2.fromScale(0, 1)
+	barrageFill.ZIndex = 6
+	barrageFill.Parent = barrageHudPill
+
+	return function()
+		local playerStats = UpgradeConfig.GetPlayerStats(localPlayer)
+		local barrageActive = localPlayer:GetAttribute("AbilityActive") == true
+		-- Show the ability and its cooldown for Fighter and Void.
+		local abilityClass = UpgradeConfig.GetEquippedClass(localPlayer)
+		local abilityDef = ScrapLoopMath.CLASS_DEFS[abilityClass]
+		local abilityTitle = abilityDef.BarrageTitle or abilityDef.SkillName
+		local abilityUnlocked = if abilityClass == "Fighter"
+			then playerStats.BarrageUnlocked
+			else UpgradeConfig.IsClassOwned(localPlayer, abilityClass)
+		local abilityDur = (localPlayer:GetAttribute("AbilityDuration") :: number?) or Config.BARRAGE_MAX_DURATION
+		local abilityCd = (localPlayer:GetAttribute("AbilityCooldown") :: number?) or Config.BARRAGE_COOLDOWN
+		local abilityKey = if abilityClass == "Fighter" then "[G]" else "[F]"
+		barrageHudPill.Visible = abilityClass == "Fighter" or abilityClass == "Void"
+		barrageHudPill.Position = UDim2.new(0.5, 0, 1, if abilityClass == "Fighter" then -56 else -16)
+		if not abilityUnlocked and abilityClass ~= "Fighter" then
+			barrageHudLbl.Text = string.format(abilityKey .. " %s  LOCKED  BUY IN SHOP", abilityTitle)
+			barrageHudLbl.TextColor3 = C.Dim
+			barrageHudPill.BackgroundColor3 = C.Bg
+			barragePillStroke.Color = C.Dim
+			barrageFill.Size = UDim2.fromScale(0, 1)
+		elseif not abilityUnlocked then
+			local pwrLv = UpgradeConfig.GetLevel(localPlayer, "Power")
+			barrageHudLbl.Text = string.format(abilityKey .. " %s  LOCKED  FIST LV %d/%d", abilityTitle, pwrLv, UpgradeConfig.DEFS.Power.MaxLevel)
+			barrageHudLbl.TextColor3 = C.Dim
+			barrageHudPill.BackgroundColor3 = C.Bg
+			barragePillStroke.Color = C.Dim
+			barrageFill.Size = UDim2.fromScale(math.clamp(pwrLv / UpgradeConfig.DEFS.Power.MaxLevel, 0, 1), 1)
+			barrageFill.BackgroundColor3 = C.Dim
+		else
+			local nowT = workspace:GetServerTimeNow()
+			local readyIn = ((localPlayer:GetAttribute("AbilityReadyAt") :: number?) or 0) - nowT
+			local leftIn = ((localPlayer:GetAttribute("AbilityEndsAt") :: number?) or 0) - nowT
+			barrageFill.Size = UDim2.fromScale(
+				if barrageActive then math.clamp(leftIn / abilityDur, 0, 1)
+					elseif readyIn > 0 then math.clamp(1 - readyIn / abilityCd, 0, 1)
+					else 0,
+				1
+			)
+			barrageFill.BackgroundColor3 = if barrageActive then C.Cash else C.Amber
+			if barrageActive then
+				barrageHudLbl.Text = "> " .. abilityTitle .. " ACTIVE!"
+				barrageHudLbl.TextColor3 = C.Ink
+				barrageHudPill.BackgroundColor3 = C.Bright
+				barragePillStroke.Color = C.Cash
+			elseif readyIn > 0 then
+				barrageHudLbl.Text = string.format(abilityKey .. "  RECHARGING %.1fs", readyIn)
+				barrageHudLbl.TextColor3 = C.Bright -- Dim text vanished on the amber fill
+				barrageHudPill.BackgroundColor3 = C.Bg
+				barragePillStroke.Color = C.Dim
+			else
+				barrageHudLbl.Text = 'PRESS <font size="22" color="rgb(255,206,56)">' .. abilityKey .. '</font>  ' .. abilityTitle .. " READY"
+				barrageHudLbl.TextColor3 = C.Bright
+				barrageHudPill.BackgroundColor3 = C.Bg
+				barragePillStroke.Color = C.Amber
+			end
+		end
+	end
+end
+
 function HUDController.Init()
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
 	local isTouch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
@@ -442,7 +538,7 @@ function HUDController.Init()
 	upgTabLbl.TextSize = 14
 	upgTabLbl.TextXAlignment = Enum.TextXAlignment.Left
 	upgTabLbl.TextColor3 = C.Ink
-	upgTabLbl.Text = if isTouch then "/ UPGRADES:" else "/ [U] UPGRADES:"
+	upgTabLbl.Text = "/ UPGRADES:"
 	upgTabLbl.ZIndex = 5
 	upgTabLbl.Parent = upgTab
 
@@ -459,20 +555,26 @@ function HUDController.Init()
 	local upgBodyIcon = makePixelIcon(upgBody, RetroTheme.Icons.Power, 44, UDim2.fromOffset(12, 14), 5)
 
 	local upgBtnTitle = Instance.new("TextLabel")
-	upgBtnTitle.Size = UDim2.new(1, -68, 0, 22)
-	upgBtnTitle.Position = UDim2.fromOffset(64, 14)
+	upgBtnTitle.Size = UDim2.new(1, -68, 0, 32)
+	upgBtnTitle.Position = UDim2.fromOffset(64, 8)
 	upgBtnTitle.BackgroundTransparency = 1
 	upgBtnTitle.Font = RetroTheme.Fonts.Pixel
 	upgBtnTitle.TextSize = 16
 	upgBtnTitle.TextXAlignment = Enum.TextXAlignment.Left
 	upgBtnTitle.TextColor3 = C.Bright
-	upgBtnTitle.Text = "UPGRADE"
+	upgBtnTitle.RichText = true
+	-- the shortcut key is the loudest thing on the card: big, gold, thick ink outline (no keyboard on touch)
+	upgBtnTitle.Text = if isTouch then "UPGRADE" else '<font size="30" color="rgb(255,206,56)">[U]</font> UPGRADE'
 	upgBtnTitle.ZIndex = 5
 	upgBtnTitle.Parent = upgBody
+	local upgBtnTitleStroke = Instance.new("UIStroke")
+	upgBtnTitleStroke.Thickness = 2
+	upgBtnTitleStroke.Color = C.Ink
+	upgBtnTitleStroke.Parent = upgBtnTitle
 
 	local upgBtnSub = Instance.new("TextLabel")
 	upgBtnSub.Size = UDim2.new(1, -68, 0, 20)
-	upgBtnSub.Position = UDim2.fromOffset(64, 38)
+	upgBtnSub.Position = UDim2.fromOffset(64, 42)
 	upgBtnSub.BackgroundTransparency = 1
 	upgBtnSub.Font = RetroTheme.Fonts.Mono
 	upgBtnSub.TextSize = 14
@@ -611,6 +713,9 @@ function HUDController.Init()
 	skillCdFill.BorderSizePixel = 0
 	skillCdFill.ZIndex = 8
 	skillCdFill.Parent = skillCdTrack
+	local refreshAbilityHud = createAbilityHud(gui, function(panel)
+		attachScale(panel, hudScaleObjects)
+	end)
 
 	-- End-of-Run Summary Card (shown when yard cleared or timer ends)
 	local summaryCard = Instance.new("Frame")
@@ -752,7 +857,7 @@ function HUDController.Init()
 	controlsText.TextColor3 = C.Amber
 	controlsText.Text = if isTouch
 		then "> [PUNCH/BOLT] โจมตีกองขยะ | [SKILL] ใช้สกิลคลาส\n> [ปุ่ม ACTION ค้าง] ดูด Scrap / ใส่เครื่องบีบ\n> [จุดขาย] วางก้อนบน Grid สูงขึ้นเรื่อยๆ!\n> แตะ UPGRADES มุมซ้ายบนเพื่ออัปเกรด"
-		else "> [LMB]  โจมตี / ยิงพลัง (Gojo) -> ดรอป Scrap\n> [F]    ใช้สกิล Class (Stand Rush / Blackhole / Purple)\n> [E]    ดูดเก็บ Scrap / ใส่เครื่องบีบ / ขาย\n> [U]    เปิดร้านอัปเกรด & เลือก Class\n> [H]    ปิด/เปิดคู่มือ  |  [ALT] ปลดล็อกเมาส์"
+		else "> [LMB]  โจมตี / ยิงพลัง (Gojo) -> ดรอป Scrap\n> [F]    ใช้สกิล Class (Stand Rush / Blackhole / Purple / Void)\n> [G]    Scrap Barrage (Fighter พลังหมัดเต็ม)\n> [E]    ดูดเก็บ Scrap / ใส่เครื่องบีบ / ขาย\n> [U]    เปิดร้านอัปเกรด & เลือก Class\n> [H]    ปิด/เปิดคู่มือ  |  [ALT] ปลดล็อกเมาส์"
 	controlsText.ZIndex = 10
 	controlsText.Parent = controlsCard
 
@@ -1123,7 +1228,7 @@ function HUDController.Init()
 	classBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
 	classBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
 	classBannerDesc.TextColor3 = C.Bright
-	classBannerDesc.Text = "Press [F] to trigger your Class Skill! Unlock Blackhole or Gojo (ranged projectile primary + Hollow Purple), and upgrade skills up to LV 5."
+	classBannerDesc.Text = "Press [F] for your class skill. Max Fighter Power to unlock Scrap Barrage [G]. Void throws a black hole."
 	classBannerDesc.ZIndex = 15
 	classBannerDesc.Parent = classBanner
 
@@ -2239,6 +2344,69 @@ function HUDController.Init()
 	mobileSkillBtn.Activated:Connect(function()
 		ClassVfxController.TryUseSkill()
 	end)
+	do
+		-- Touch ABILITY button (no [F] key on phones): hold = SCRAP BARRAGE, left of the punch button
+		local mobileAbilityBtn = Instance.new("TextButton")
+		mobileAbilityBtn.Name = "MobileAbilityButton"
+		mobileAbilityBtn.AnchorPoint = Vector2.new(1, 1)
+		mobileAbilityBtn.Position = UDim2.new(1, -224, 1, -20)
+		mobileAbilityBtn.Size = UDim2.fromOffset(84, 76)
+		mobileAbilityBtn.BorderSizePixel = 0
+		mobileAbilityBtn.Font = RetroTheme.Fonts.Pixel
+		mobileAbilityBtn.TextSize = 16
+		mobileAbilityBtn.TextColor3 = C.Bright
+		mobileAbilityBtn.Text = "ABILITY"
+		mobileAbilityBtn.AutoButtonColor = false
+		mobileAbilityBtn.Visible = false -- shown once the barrage is unlocked
+		mobileAbilityBtn.ZIndex = 7
+		mobileAbilityBtn.Parent = gui
+		attachScale(mobileAbilityBtn, touchBtnScales)
+		RetroTheme.StylePanel(mobileAbilityBtn, C.Amber, C.Bg, 0.12)
+		RetroTheme.AddCornerTicks(mobileAbilityBtn, C.Bright, 3)
+		local abilityBtnStroke = mobileAbilityBtn:FindFirstChild("RetroBorder") :: UIStroke
+		local abilityFill = Instance.new("Frame") -- recharge loading: fills bottom-up
+		abilityFill.Name = "AbilityFill"
+		abilityFill.AnchorPoint = Vector2.new(0, 1)
+		abilityFill.Position = UDim2.fromScale(0, 1)
+		abilityFill.Size = UDim2.fromScale(1, 0)
+		abilityFill.BorderSizePixel = 0
+		abilityFill.BackgroundColor3 = C.Amber
+		abilityFill.BackgroundTransparency = 0.45
+		abilityFill.ZIndex = 6
+		abilityFill.Parent = mobileAbilityBtn
+		bindHoldButton(mobileAbilityBtn, function(holding: boolean)
+			if holding then
+				PunchController.TriggerAbility() -- tap starts it; lifting the finger does not cancel
+			end
+			mobileAbilityBtn.BackgroundColor3 = if holding then C.Amber else C.Bg
+			mobileAbilityBtn.TextColor3 = if holding then C.Ink else C.Bright
+			abilityBtnStroke.Color = if holding then C.Flash else C.Amber
+		end)
+		local function refreshAbilityBtn()
+			local cls = UpgradeConfig.GetEquippedClass(localPlayer)
+			mobileAbilityBtn.Visible = isTouch and not shopOpen and not audioOpen and (cls == "Void" or cls == "Fighter")
+			mobileAbilityBtn.Position = UDim2.new(1, -224, 1, if cls == "Fighter" then -104 else -20)
+			if not (if cls == "Fighter" then UpgradeConfig.GetPlayerStats(localPlayer).BarrageUnlocked else UpgradeConfig.IsClassOwned(localPlayer, cls)) then
+				mobileAbilityBtn.Text = "LOCKED"
+				mobileAbilityBtn.TextColor3 = C.Dim
+				return
+			end
+			if mobileAbilityBtn.TextColor3 == C.Dim then
+				mobileAbilityBtn.TextColor3 = C.Bright
+			end
+			local readyIn = ((localPlayer:GetAttribute("AbilityReadyAt") :: number?) or 0) - workspace:GetServerTimeNow()
+			mobileAbilityBtn.Text = if readyIn > 0 then string.format("%.0fs", math.ceil(readyIn)) else if cls == "Fighter" then "BARRAGE" else "ABILITY"
+			abilityFill.Size = UDim2.fromScale(1, if readyIn > 0 then math.clamp(1 - readyIn / ((localPlayer:GetAttribute("AbilityCooldown") :: number?) or Config.BARRAGE_COOLDOWN), 0, 1) else 0)
+		end
+		if isTouch then
+			task.spawn(function()
+				while true do
+					refreshAbilityBtn()
+					task.wait(0.1)
+				end
+			end)
+		end
+	end
 
 	local function updateResponsiveLayout()
 		local cam = workspace.CurrentCamera
@@ -2351,10 +2519,10 @@ function HUDController.Init()
 			upgBody.Size = UDim2.new(1, 0, 1, -22)
 			upgBodyIcon.Size = UDim2.fromOffset(44, 44)
 			upgBodyIcon.Position = UDim2.fromOffset(12, 14)
-			upgBtnTitle.Position = UDim2.fromOffset(64, 14)
-			upgBtnTitle.Size = UDim2.new(1, -68, 0, 22)
+			upgBtnTitle.Position = UDim2.fromOffset(64, 8)
+			upgBtnTitle.Size = UDim2.new(1, -68, 0, 32)
 			upgBtnTitle.TextSize = 16
-			upgBtnSub.Position = UDim2.fromOffset(64, 38)
+			upgBtnSub.Position = UDim2.fromOffset(64, 42)
 			upgBtnSub.Size = UDim2.new(1, -68, 0, 20)
 			upgBtnSub.TextSize = 14
 			upgDockPos = UDim2.new(0, 20, 1, -18)
@@ -2563,9 +2731,12 @@ function HUDController.Init()
 				local skillLvl = UpgradeConfig.GetClassSkillLevel(localPlayer, cid)
 				local skillCost = ScrapLoopMath.GetClassSkillUpgradeCost(cid, skillLvl)
 				local skillText = def.SkillValuesText[skillLvl] or ""
+				if cid == "Fighter" then
+					skillText ..= " | [G] BARRAGE AT MAX FIST POWER"
+				end
 
 				RetroTheme.UpdateSegmentedBar(cRefs.Cells, skillLvl, if not owned then C.Dim elseif skillCost then C.Amber else C.Cash)
-				cRefs.SkillInfoLbl.Text = string.format("%s [LV %d/%d]", def.SkillName, skillLvl, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
+				cRefs.SkillInfoLbl.Text = if cid == "Void" then def.SkillName else string.format("%s [LV %d/%d]", def.SkillName, skillLvl, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
 				cRefs.ReqLbl.Text = skillText
 
 				if isEq then
@@ -2616,6 +2787,7 @@ function HUDController.Init()
 
 		local eqDef = ScrapLoopMath.CLASS_DEFS[equippedClass] or ScrapLoopMath.CLASS_DEFS.Fighter
 		punchBtnLbl.Text = if eqDef.PrimaryMode == "Projectile" then "BOLT" else "PUNCH"
+		refreshAbilityHud()
 
 		local discCount = UpgradeConfig.GetDiscoveredCount(localPlayer)
 		local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(discCount)
@@ -2701,6 +2873,16 @@ function HUDController.Init()
 	for _, cid in ScrapLoopMath.CLASS_ORDER do
 		localPlayer:GetAttributeChangedSignal("ClassSkill_" .. cid):Connect(refreshStats)
 	end
+	localPlayer:GetAttributeChangedSignal("AbilityActive"):Connect(refreshUpgradeUI)
+	task.spawn(function() -- tick the [F] recharge countdown
+		while true do
+			task.wait(0.1)
+			local readyAt = (localPlayer:GetAttribute("AbilityReadyAt") :: number?) or 0
+			if localPlayer:GetAttribute("AbilityActive") == true or readyAt > workspace:GetServerTimeNow() - 0.3 then
+				refreshUpgradeUI()
+			end
+		end
+	end)
 	localPlayer:GetAttributeChangedSignal("CubesMade"):Connect(refreshUpgradeUI)
 	for _, kind in ScrapLoopMath.SPECIAL_ORDER do
 		localPlayer:GetAttributeChangedSignal("Dex_" .. kind):Connect(refreshUpgradeUI)
@@ -2779,7 +2961,11 @@ function HUDController.Init()
 		end
 		local def = if typeof(id) == "string" then UpgradeConfig.DEFS[id :: UpgradeConfig.UpgradeId] else nil
 		if def and typeof(newLevel) == "number" then
-			showToast(string.format("%s UPGRADED -> LV.%d!", def.Name, newLevel), C.Cash)
+			if id == "Power" and newLevel >= UpgradeConfig.DEFS.Power.MaxLevel and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter" then
+				showToast("FIGHTER AWAKENED: SCRAP BARRAGE! PRESS [G]", C.Bright)
+			else
+				showToast(string.format("%s UPGRADED -> LV.%d!", def.Name, newLevel), C.Cash)
+			end
 		end
 		refreshStats()
 	end)
@@ -3211,12 +3397,13 @@ function HUDController.Init()
 
 		local anyModalOpen = shopOpen or audioOpen
 		mobilePunchBtn.Visible = isTouch and not anyModalOpen
-		mobileSkillBtn.Visible = isTouch and not anyModalOpen
+		local usesClassSkill = UpgradeConfig.GetEquippedClass(localPlayer) ~= "Void"
+		mobileSkillBtn.Visible = isTouch and not anyModalOpen and usesClassSkill
+		skillHudPill.Visible = usesClassSkill
 		local showTouchAction = isTouch and not anyModalOpen
 
 		local pStats = UpgradeConfig.GetPlayerStats(localPlayer)
 		local cDef = ScrapLoopMath.CLASS_DEFS[pStats.EquippedClass] or ScrapLoopMath.CLASS_DEFS.Fighter
-		local cSpec = ScrapLoopMath.GetClassSkillSpec(pStats.EquippedClass, pStats.ClassSkillLevel, pStats.PunchDamage)
 		local readyAt = (localPlayer:GetAttribute("ClassSkillReadyAt") :: number?) or 0
 		local cdLeft = math.max(0, readyAt - workspace:GetServerTimeNow())
 		local accentCol = Color3.fromRGB(cDef.AccentColorRGB[1], cDef.AccentColorRGB[2], cDef.AccentColorRGB[3])
@@ -3229,7 +3416,7 @@ function HUDController.Init()
 			mobileSkillLbl.Text = "READY"
 			mobileSkillLbl.TextColor3 = C.Cash
 		else
-			local ratio = math.clamp(1 - cdLeft / math.max(0.1, cSpec.Cooldown), 0, 1)
+			local ratio = math.clamp(1 - cdLeft / math.max(0.1, ScrapLoopMath.GetClassSkillSpec(pStats.EquippedClass, pStats.ClassSkillLevel, pStats.PunchDamage).Cooldown), 0, 1)
 			skillHudLbl.Text = string.format("> [F] %s // %s [%.1fs]", cDef.Name, cDef.SkillName, cdLeft)
 			skillHudLbl.TextColor3 = C.Amber
 			skillPillStroke.Color = C.Dim

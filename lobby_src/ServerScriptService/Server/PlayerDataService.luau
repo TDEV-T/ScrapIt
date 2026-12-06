@@ -69,6 +69,10 @@ local function serializePlayer(player: Player): { [string]: any }
 	local base = table.clone(cachedRaw[player] or {})
 
 	local ownedClasses: { [string]: boolean } = {}
+	local previousOwnership = base.OwnedClasses
+	if typeof(previousOwnership) == "table" and previousOwnership.Void == true then
+		ownedClasses.Void = true -- Void is purchased in the yard, outside the lobby catalog.
+	end
 	local skillLevels: { [string]: number } = {}
 	for _, cid in LobbyConfig.CLASS_ORDER do
 		if cid == "Fighter" or player:GetAttribute("Class_" .. cid) == true then

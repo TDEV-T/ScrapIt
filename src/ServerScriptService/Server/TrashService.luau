@@ -72,8 +72,6 @@ local PIECE_TIERS = {
 		"LP_Rebar",
 	},
 	Tier3 = {
-		"LP_ScrapCube",
-		"LP_ScrapCubeRust",
 		"LP_Engine",
 		"LP_EngineBlock",
 		"LP_BeamBent",
@@ -89,10 +87,14 @@ local PIECE_TIERS = {
 		"LP_ContainerRed",
 		"LP_ContainerRust",
 	},
+	-- bulky base pieces; LP_ScrapCube* are compressed output of the compactor, never part of a pile
 	MoundCore = {
-		"LP_ScrapCubeRust",
-		"LP_ScrapCube",
 		"LP_SheetCrumpled",
+		"LP_EngineBlock",
+		"LP_Engine",
+		"LP_DrumRust",
+		"LP_DrumBlue",
+		"LP_Crate",
 	},
 	SlopeStrata = {
 		"LP_Corrugated",
@@ -112,6 +114,8 @@ local EXCLUDED_ASSETS: { [string]: boolean } = {
 	LP_Watchtower = true,
 	LP_PowerDock = true,
 	LP_TrashCube = true,
+	LP_ScrapCube = true,
+	LP_ScrapCubeRust = true,
 }
 
 local GRID_CELL_SIZE = Config.YARD_GRID_CELL_SIZE or 20
@@ -1201,6 +1205,57 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 end
 
 -- Spatial-grid radius query (returns unbroken PunchableTrash BaseParts)
+-- ===== Void black hole: capture pieces (pulled visually by AbilityService), then break them all at once =====
+local lastPunchedAt: { [BasePart]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- Takes up to (maxTotal - alreadyTaken) nearest pieces out of play: punches, queries and collapse ignore them.
+function TrashService.VoidCapture(center: Vector3, radius: number, alreadyTaken: number, maxTotal: number): { any }
+	local recs: { PieceRecord } = {}
+	local cands: { ScrapLoopMath.VoidCandidate } = {}
+	local now = os.clock()
+	local rCell = math.ceil((radius + 16) / GRID_CELL_SIZE)
+	local cx0, cz0 = cellCoords(center.X, center.Z)
+	for dx = -rCell, rCell do
+		for dz = -rCell, rCell do
+			local bucket = spatialGrid[packCellKey(cx0 + dx, cz0 + dz)]
+			if bucket then
+				for _, rec in bucket do
+					if not rec.Broken and rec.Part.Parent then
+						table.insert(recs, rec)
+						table.insert(cands, {
+							Dist = (rec.Part.Position - center).Magnitude,
+							IsCube = CollectionService:HasTag(rec.Part, "TrashCube"),
+							RecentlyHit = now - (lastPunchedAt[rec.Part] or -1e9) < 0.5, -- someone is punching it
+						})
+					end
+				end
+			end
+		end
+	end
+	local taken: { any } = {}
+	for _, i in ScrapLoopMath.VoidPickTargets(cands, radius, alreadyTaken, maxTotal) do
+		local rec = recs[i]
+		rec.Broken = true -- out of play while it is being pulled
+		if rec.ActiveTween then
+			rec.ActiveTween:Cancel()
+			rec.ActiveTween = nil
+		end
+		rec.Part.Anchored = true
+		rec.Part.CanCollide = false
+		rec.Part.CanQuery = false
+		table.insert(taken, rec)
+	end
+	return taken
+end
+
+-- Breaks every captured piece at the hole centre: scrap drops land in one pile, owner gets the credit.
+function TrashService.VoidRelease(taken: { any }, center: Vector3, breaker: Player?): (number, number)
+	for _, rec in taken do
+		rec.Broken = false
+	end
+	return applyDamageBatch(taken :: { PieceRecord }, 1e6, center, breaker, center)
+end
+
 function TrashService.QueryRadius(center: Vector3, radius: number): { BasePart }
 	local results: { BasePart } = {}
 	if radius <= 0 then
@@ -1480,7 +1535,7 @@ function TrashService.Init()
 	local punchRemote = Remotes.Get("PunchHit")
 	local damagedRemote = Remotes.Get("TrashDamaged")
 
-	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown)
+	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown, rawIsBarrage: unknown)
 		if typeof(targetInstance) ~= "Instance" then
 			return
 		end
@@ -1489,8 +1544,12 @@ function TrashService.Init()
 		if stats.PrimaryMode == "Projectile" then
 			return
 		end
+		local isBarrage = (rawIsBarrage == true)
+			and player:GetAttribute("AbilityActive") == true -- AbilityService owns the window
+			and UpgradeConfig.GetEquippedClass(player) == "Fighter"
+		local effectiveCooldown = if isBarrage then stats.BarrageCooldown else stats.PunchCooldown
 		local now = os.clock()
-		if lastPunchTime[player] and now - lastPunchTime[player] < stats.PunchCooldown * 0.72 then
+		if lastPunchTime[player] and now - lastPunchTime[player] < effectiveCooldown * 0.72 then
 			return
 		end
 		lastPunchTime[player] = now
@@ -1541,13 +1600,17 @@ function TrashService.Init()
 				return
 			end
 
+			lastPunchedAt[targetInstance] = os.clock()
+			local damage = if isBarrage
+				then ScrapLoopMath.BarrageHitDamage(stats.PunchDamage, Config.BARRAGE_DAMAGE_MULT)
+				else stats.PunchDamage
 			TrashService.HitTrashPiece(
 				player,
 				targetInstance,
 				fxPos,
 				root.Position,
-				stats.PunchDamage,
-				stats.PunchCleaveCount,
+				damage,
+				stats.PunchCleaveCount + (if isBarrage then stats.BarrageCleaveBonus else 0),
 				stats.PunchCleaveRadius,
 				stats.ChainEveryNHits
 			)

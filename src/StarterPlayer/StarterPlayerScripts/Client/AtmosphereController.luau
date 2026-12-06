@@ -143,6 +143,25 @@ local KEYFRAMES: { LightingKeyframe } = {
 	},
 }
 
+-- Post-collapse grade: push every keyframe toward a dim, dusty grey-ochre world with heavy distance haze.
+local RUIN_TINT = Color3.fromRGB(150, 138, 118)
+for _, k in ipairs(KEYFRAMES) do
+	k.Brightness *= 0.62
+	k.Exposure -= 0.06
+	k.Ambient = k.Ambient:Lerp(RUIN_TINT, 0.45)
+	k.OutdoorAmbient = k.OutdoorAmbient:Lerp(RUIN_TINT, 0.5)
+	k.AtmoDensity = math.min(0.55, k.AtmoDensity * 2.3)
+	k.AtmoHaze *= 1.7
+	k.AtmoColor = k.AtmoColor:Lerp(Color3.fromRGB(176, 150, 116), 0.6)
+	k.AtmoDecay = k.AtmoDecay:Lerp(Color3.fromRGB(110, 98, 88), 0.6)
+	k.CCContrast += 0.08
+	k.CCSaturation -= 0.28
+	k.CCTint = k.CCTint:Lerp(Color3.fromRGB(226, 208, 178), 0.55)
+	k.CloudCover = math.min(1, k.CloudCover + 0.3)
+	k.CloudDensity = math.min(1, k.CloudDensity + 0.2)
+	k.CloudColor = k.CloudColor:Lerp(Color3.fromRGB(120, 110, 100), 0.6)
+end
+
 local function lerpNum(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
@@ -269,6 +288,17 @@ function AtmosphereController.Init()
 		bloom.Size = 24
 		bloom.Threshold = 1.65
 	end
+
+	-- Far blur: near/mid stays sharp, the distant junk skyline softens into the haze
+	local dof = Lighting:FindFirstChildOfClass("DepthOfFieldEffect")
+	if not dof then
+		dof = Instance.new("DepthOfFieldEffect")
+		dof.Parent = Lighting
+	end
+	dof.FarIntensity = 0.75
+	dof.NearIntensity = 0
+	dof.FocusDistance = 45
+	dof.InFocusRadius = 35
 
 	local sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
 	if sunRays then

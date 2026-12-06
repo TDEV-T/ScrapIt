@@ -4,7 +4,7 @@
 export type SpecialScrapKind = "Standard" | "Copper" | "TechCore" | "BatteryCell" | "GoldenRelic"
 export type MutationId = "None" | "Rusted" | "Volt" | "Toxic" | "Molten" | "Void"
 export type FistId = "Boxing" | "ShockKnuckle" | "MagnetClaw" | "PlasmaHammer"
-export type ClassId = "Fighter" | "Blackhole" | "Gojo"
+export type ClassId = "Fighter" | "Blackhole" | "Gojo" | "Void"
 export type PrimaryMode = "Melee" | "Projectile"
 export type QuestKind = "BreakPieces" | "StackCubes" | "CollectRare" | "MaxCombo" | "BreakHeavy"
 
@@ -65,6 +65,7 @@ export type ClassDef = {
 	AccentColorRGB: { number },
 	SecondaryColorRGB: { number },
 	SkillName: string,
+	BarrageTitle: string?,
 	Description: string,
 	PerkSummary: string,
 	SkillUpgradeCosts: { number },
@@ -83,6 +84,15 @@ export type ClassSkillSpec = {
 	DamagePerTick: number,
 	FinisherDamage: number,
 	ProjectileRange: number,
+}
+
+export type ClassBarrageSpec = {
+	Unlocked: boolean,
+	VisualInterval: number,
+	ServerCooldown: number,
+	AnimSpeedMult: number,
+	CleaveBonus: number,
+	RampHitsNeeded: number,
 }
 
 export type RoundSpec = {
@@ -360,6 +370,7 @@ ScrapLoopMath.CLASS_ORDER = {
 	"Fighter",
 	"Blackhole",
 	"Gojo",
+	"Void",
 } :: { ClassId }
 
 ScrapLoopMath.CLASS_DEFS = {
@@ -374,6 +385,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		AccentColorRGB = { 255, 162, 66 },
 		SecondaryColorRGB = { 255, 224, 128 },
 		SkillName = "ORA STAND RUSH",
+		BarrageTitle = "SCRAP BARRAGE",
 		Description = "Starter JoJo brawler. Rapid boxing punches + Stand flurry.",
 		PerkSummary = "[LMB] MELEE  |  [F] ORA STAND RUSH (MULTI-ARM FLURRY + FINISHER)",
 		SkillUpgradeCosts = { 75, 190, 420, 880 },
@@ -428,6 +440,23 @@ ScrapLoopMath.CLASS_DEFS = {
 			"10m ORB / 56m PIERCE / 7.1s CD",
 			"11m ORB / 56m PIERCE / 6.2s CD",
 		},
+	},
+	Void = {
+		Id = "Void",
+		Name = "VOID",
+		Tag = "VOD",
+		Cost = 2500, -- placeholder: unlock price ($ vs Cubes) not decided yet
+		RequiredCubes = 0,
+		AccentColorRGB = { 150, 80, 255 },
+		PrimaryMode = "Melee",
+		ProjectileRange = 0,
+		SecondaryColorRGB = { 72, 224, 255 },
+		SkillName = "SCRAP SINGULARITY",
+		BarrageTitle = "SCRAP SINGULARITY",
+		SkillUpgradeCosts = {},
+		SkillValuesText = { "AIM TO THROW THE BLACK HOLE" },
+		Description = "Throws a tiny black hole that swallows whole junk piles.",
+		PerkSummary = "PRESS [F] -> BLACK HOLE EATS JUNK, BURSTS INTO SCRAP!",
 	},
 } :: { [ClassId]: ClassDef }
 
@@ -498,6 +527,86 @@ function ScrapLoopMath.GetClassSkillSpec(classId: ClassId, skillLevel: number, p
 		FinisherDamage = math.max(5, math.round(baseDmg * (2.2 + 0.45 * lvl))),
 		ProjectileRange = 0,
 	}
+end
+
+function ScrapLoopMath.GetClassBarrageSpec(
+	classId: ClassId,
+	powerLevel: number,
+	maxPowerLevel: number,
+	turboLevel: number,
+	maxTurboLevel: number,
+	isOverdrive: boolean
+): ClassBarrageSpec
+	if classId ~= "Fighter" or powerLevel < maxPowerLevel then
+		return {
+			Unlocked = false,
+			VisualInterval = 0.14,
+			ServerCooldown = 0.14,
+			AnimSpeedMult = 1.0,
+			CleaveBonus = 0,
+			RampHitsNeeded = 2,
+		}
+	end
+
+	local turboRatio = math.clamp((turboLevel - 1) / math.max(1, maxTurboLevel - 1), 0, 1)
+	local visualInterval = 0.052 - 0.012 * turboRatio
+	local serverCooldown = 1 / 12 - 0.018 * turboRatio -- 12 hits/s at base
+	local animSpeed = 2.9 + 0.9 * turboRatio
+	if isOverdrive then
+		visualInterval *= 0.85
+		serverCooldown *= 0.85
+		animSpeed += 0.45
+	end
+
+	return {
+		Unlocked = true,
+		VisualInterval = math.max(0.034, visualInterval),
+		ServerCooldown = math.max(0.065, serverCooldown),
+		AnimSpeedMult = animSpeed,
+		CleaveBonus = 2,
+		RampHitsNeeded = 2,
+	}
+end
+
+function ScrapLoopMath.BarrageHitDamage(punchDamage: number, mult: number): number
+	return math.max(1, math.round(punchDamage * mult))
+end
+
+function ScrapLoopMath.CanStartBarrage(unlocked: boolean, active: boolean, now: number, cooldownUntil: number, power: number): boolean
+	return unlocked and not active and now >= cooldownUntil and power > 0
+end
+
+function ScrapLoopMath.BarrageFinisherDamage(punchDamage: number, mult: number): number
+	return math.max(1, math.round(punchDamage * mult))
+end
+
+-- Void: throw distance the server allows along the aim ray
+function ScrapLoopMath.VoidThrowDistance(hitDist: number?, maxRange: number): number
+	return math.clamp(hitDist or maxRange, 0, maxRange)
+end
+
+export type VoidCandidate = { Dist: number, IsCube: boolean, RecentlyHit: boolean }
+-- Void: which candidates (indices, nearest first) get swallowed this tick
+function ScrapLoopMath.VoidPickTargets(cands: { VoidCandidate }, radius: number, alreadyTaken: number, maxTotal: number): { number }
+	local idx: { number } = {}
+	for i, c in cands do
+		if c.Dist <= radius and not c.IsCube and not c.RecentlyHit then
+			table.insert(idx, i)
+		end
+	end
+	table.sort(idx, function(a, b)
+		return cands[a].Dist < cands[b].Dist
+	end)
+	local room = math.max(0, maxTotal - alreadyTaken)
+	while #idx > room do
+		table.remove(idx)
+	end
+	return idx
+end
+
+-- true when a running barrage must end: held past the max duration or out of power
+function ScrapLoopMath.BarrageShouldStop(now: number, startedAt: number, maxDuration: number, power: number): boolean
+	return now - startedAt >= maxDuration or power <= 0
 end
 
 ScrapLoopMath.COMBO_WINDOW_SEC = 3.0

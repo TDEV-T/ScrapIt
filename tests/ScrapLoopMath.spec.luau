@@ -94,12 +94,14 @@ test("quests rotate and scale with round", function()
 	assert(q2[1].Target > q1[1].Target)
 end)
 
-test("all 3 classes exist with distinct primary modes and skill curves", function()
-	assert(#ScrapLoopMath.CLASS_ORDER == 3)
+test("all four classes retain their primary modes and skill behavior", function()
+	assert(#ScrapLoopMath.CLASS_ORDER == 4)
 	assert(ScrapLoopMath.CLASS_DEFS.Fighter.PrimaryMode == "Melee")
 	assert(ScrapLoopMath.CLASS_DEFS.Blackhole.PrimaryMode == "Melee")
 	assert(ScrapLoopMath.CLASS_DEFS.Gojo.PrimaryMode == "Projectile")
 	assert(ScrapLoopMath.CLASS_DEFS.Gojo.ProjectileRange >= 40)
+	assert(ScrapLoopMath.CLASS_DEFS.Void.SkillName == "SCRAP SINGULARITY")
+	assert(ScrapLoopMath.GetClassSkillUpgradeCost("Void", 1) == nil)
 
 	local f1 = ScrapLoopMath.GetClassSkillSpec("Fighter", 1, 10)
 	local f5 = ScrapLoopMath.GetClassSkillSpec("Fighter", 5, 10)
@@ -127,6 +129,49 @@ test("ComputeEndLobbyScrap awards full, quota, and partial scrap", function()
 	assert(quota1 > 0 and quota1 < full1)
 	assert(partial1 >= 5 and partial1 < quota1)
 	assert(zero == 0)
+end)
+
+test("barrage hits 12/s at base and 35% damage never drops below 1", function()
+	local base = ScrapLoopMath.GetClassBarrageSpec("Fighter", 10, 10, 1, 8, false)
+	assert(math.abs(1 / base.ServerCooldown - 12) < 0.01)
+	assert(ScrapLoopMath.BarrageHitDamage(10, 0.35) == 4)
+	assert(ScrapLoopMath.BarrageHitDamage(1, 0.35) == 1)
+end)
+
+test("barrage finisher hits 3x the normal punch", function()
+	assert(ScrapLoopMath.BarrageFinisherDamage(10, 3) == 30)
+	assert(ScrapLoopMath.BarrageFinisherDamage(0, 3) == 1)
+end)
+
+test("void throw distance is clamped to max range", function()
+	assert(ScrapLoopMath.VoidThrowDistance(10, 40) == 10)
+	assert(ScrapLoopMath.VoidThrowDistance(100, 40) == 40)
+	assert(ScrapLoopMath.VoidThrowDistance(nil, 40) == 40) -- aimed at sky: lands at max range
+end)
+
+test("void picks nearest valid pieces up to the cap", function()
+	local c = {
+		{ Dist = 5, IsCube = false, RecentlyHit = false },
+		{ Dist = 2, IsCube = true, RecentlyHit = false }, -- cube: never
+		{ Dist = 3, IsCube = false, RecentlyHit = true }, -- being punched: skip
+		{ Dist = 30, IsCube = false, RecentlyHit = false }, -- out of radius
+		{ Dist = 1, IsCube = false, RecentlyHit = false },
+	}
+	local picked = ScrapLoopMath.VoidPickTargets(c, 18, 0, 25)
+	assert(#picked == 2 and picked[1] == 5 and picked[2] == 1)
+	local capped = ScrapLoopMath.VoidPickTargets(c, 18, 24, 25)
+	assert(#capped == 1 and capped[1] == 5)
+end)
+
+test("barrage start/stop rules: unlock, cooldown, power, max duration", function()
+	assert(ScrapLoopMath.CanStartBarrage(true, false, 10, 10, 5))
+	assert(not ScrapLoopMath.CanStartBarrage(false, false, 10, 0, 5))
+	assert(not ScrapLoopMath.CanStartBarrage(true, true, 10, 0, 5))
+	assert(not ScrapLoopMath.CanStartBarrage(true, false, 9.9, 10, 5))
+	assert(not ScrapLoopMath.CanStartBarrage(true, false, 10, 0, 0))
+	assert(not ScrapLoopMath.BarrageShouldStop(12.9, 10, 3, 5))
+	assert(ScrapLoopMath.BarrageShouldStop(13, 10, 3, 5))
+	assert(ScrapLoopMath.BarrageShouldStop(11, 10, 3, 0))
 end)
 
 print(string.format("\nLune Suite: %d passed, %d failed", passed, failed))

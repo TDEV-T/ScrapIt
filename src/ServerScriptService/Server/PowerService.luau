@@ -59,7 +59,26 @@ local function initPlayerPower(player: Player)
 	end)
 end
 
+-- Spawn on top of the dock, wherever it sits in the place, so every join and respawn starts charging.
+local function moveSpawnToDock()
+	local dock = workspace:FindFirstChild("PowerDock")
+	local pad = dock and dock:FindFirstChild("Pad") :: BasePart?
+	local spawn = workspace:FindFirstChildWhichIsA("SpawnLocation")
+	if not dock or not pad or not spawn then
+		return
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { dock }
+	local hit = workspace:Raycast(Vector3.new(pad.Position.X, pad.Position.Y + 30, pad.Position.Z), Vector3.new(0, -60, 0), params)
+	local topY = if hit then hit.Position.Y else pad.Position.Y + pad.Size.X / 2
+	spawn.CFrame = CFrame.new(pad.Position.X, topY + spawn.Size.Y / 2 + 0.05, pad.Position.Z)
+	spawn.Neutral = true
+	spawn.Enabled = true
+end
+
 function PowerService.Init()
+	moveSpawnToDock()
 	Players.PlayerAdded:Connect(initPlayerPower)
 	for _, player in Players:GetPlayers() do
 		initPlayerPower(player)

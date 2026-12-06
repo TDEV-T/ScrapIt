@@ -34,6 +34,9 @@ local REMOTE_NAMES = {
 	"SpecialScrapPicked",
 	"QuestUpdated",
 	"OverdriveUpdated",
+	"AbilityRequest",
+	"PunchPlayer",
+	"Knockback",
 }
 
 local Remotes = {}
