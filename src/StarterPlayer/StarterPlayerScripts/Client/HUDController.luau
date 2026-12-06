@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PunchController = require(script.Parent:WaitForChild("PunchController"))
@@ -569,12 +570,36 @@ function HUDController.Init()
 	matchBarFill.ZIndex = 5
 	matchBarFill.Parent = matchBarTrack
 
+	-- Bottom-Center Class Awakening / ORA Barrage indicator
+	local barrageHudPill = Instance.new("Frame")
+	barrageHudPill.Name = "BarrageHudPill"
+	barrageHudPill.AnchorPoint = Vector2.new(0.5, 1)
+	barrageHudPill.Position = UDim2.new(0.5, 0, 1, -16)
+	barrageHudPill.Size = UDim2.fromOffset(396, 30)
+	barrageHudPill.Visible = false
+	barrageHudPill.ZIndex = 6
+	barrageHudPill.Parent = gui
+	attachScale(barrageHudPill, hudScaleObjects)
+	local barragePillStroke = RetroTheme.StylePanel(barrageHudPill, C.Amber, C.Bg, 0.14)
+	RetroTheme.AddCornerTicks(barrageHudPill, C.Bright, 3)
+
+	local barrageHudLbl = Instance.new("TextLabel")
+	barrageHudLbl.Name = "BarrageHudLabel"
+	barrageHudLbl.Size = UDim2.fromScale(1, 1)
+	barrageHudLbl.BackgroundTransparency = 1
+	barrageHudLbl.Font = RetroTheme.Fonts.Pixel
+	barrageHudLbl.TextSize = 13
+	barrageHudLbl.TextColor3 = C.Bright
+	barrageHudLbl.Text = "> FIGHTER // ORA BARRAGE READY [HOLD PUNCH]"
+	barrageHudLbl.ZIndex = 7
+	barrageHudLbl.Parent = barrageHudPill
+
 	-- End-of-Run Summary Card (shown when yard cleared or timer ends)
 	local summaryCard = Instance.new("Frame")
 	summaryCard.Name = "MatchSummaryCard"
 	summaryCard.AnchorPoint = Vector2.new(0.5, 0)
 	summaryCard.Position = summaryPos
-	summaryCard.Size = UDim2.fromOffset(410, 178)
+	summaryCard.Size = UDim2.fromOffset(440, 206)
 	summaryCard.Visible = false
 	summaryCard.ZIndex = 10
 	summaryCard.Parent = gui
@@ -583,13 +608,13 @@ function HUDController.Init()
 	RetroTheme.AddCornerTicks(summaryCard, C.Bright, 4)
 	RetroTheme.AddScanlines(summaryCard, 12, 0.86)
 
-	local summaryHeader = RetroTheme.AddHeaderSlab(summaryCard, "> SHIFT_COMPLETE // READY TO EXIT", 24)
+	local summaryHeader = RetroTheme.AddHeaderSlab(summaryCard, "> SHIFT_COMPLETE // REPORT", 24)
 	summaryHeader.TextSize = 14
 
 	local summaryStatsLbl = Instance.new("TextLabel")
 	summaryStatsLbl.Name = "SummaryStats"
-	summaryStatsLbl.Position = UDim2.fromOffset(14, 32)
-	summaryStatsLbl.Size = UDim2.new(1, -28, 0, 86)
+	summaryStatsLbl.Position = UDim2.fromOffset(14, 30)
+	summaryStatsLbl.Size = UDim2.new(1, -28, 0, 118)
 	summaryStatsLbl.BackgroundTransparency = 1
 	summaryStatsLbl.Font = RetroTheme.Fonts.Mono
 	summaryStatsLbl.TextSize = 14
@@ -601,16 +626,34 @@ function HUDController.Init()
 	summaryStatsLbl.ZIndex = 11
 	summaryStatsLbl.Parent = summaryCard
 
+	local nextShiftBtn = Instance.new("TextButton")
+	nextShiftBtn.Name = "NextShiftButton"
+	nextShiftBtn.Position = UDim2.fromOffset(14, 154)
+	nextShiftBtn.Size = UDim2.fromOffset(152, 38)
+	nextShiftBtn.BackgroundColor3 = C.Cash
+	nextShiftBtn.BorderSizePixel = 0
+	nextShiftBtn.Font = RetroTheme.Fonts.Pixel
+	nextShiftBtn.TextSize = 14
+	nextShiftBtn.TextColor3 = C.Ink
+	nextShiftBtn.Text = "> NEXT SHIFT"
+	nextShiftBtn.ZIndex = 12
+	nextShiftBtn.Parent = summaryCard
+	local nextShiftStroke = Instance.new("UIStroke")
+	nextShiftStroke.Color = C.Bright
+	nextShiftStroke.Thickness = 2
+	nextShiftStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	nextShiftStroke.Parent = nextShiftBtn
+
 	local replayBtn = Instance.new("TextButton")
 	replayBtn.Name = "ReplayRunButton"
-	replayBtn.Position = UDim2.fromOffset(14, 126)
-	replayBtn.Size = UDim2.fromOffset(220, 38)
+	replayBtn.Position = UDim2.fromOffset(174, 154)
+	replayBtn.Size = UDim2.fromOffset(132, 38)
 	replayBtn.BackgroundColor3 = C.Amber
 	replayBtn.BorderSizePixel = 0
 	replayBtn.Font = RetroTheme.Fonts.Pixel
-	replayBtn.TextSize = 15
+	replayBtn.TextSize = 13
 	replayBtn.TextColor3 = C.Ink
-	replayBtn.Text = "> NEW RUN (TEST)"
+	replayBtn.Text = "> RETRY"
 	replayBtn.ZIndex = 12
 	replayBtn.Parent = summaryCard
 	local replayStroke = Instance.new("UIStroke")
@@ -621,14 +664,14 @@ function HUDController.Init()
 
 	local hideSummaryBtn = Instance.new("TextButton")
 	hideSummaryBtn.Name = "HideSummaryButton"
-	hideSummaryBtn.Position = UDim2.fromOffset(244, 126)
-	hideSummaryBtn.Size = UDim2.fromOffset(152, 38)
+	hideSummaryBtn.Position = UDim2.fromOffset(314, 154)
+	hideSummaryBtn.Size = UDim2.fromOffset(112, 38)
 	hideSummaryBtn.BackgroundColor3 = C.Track
 	hideSummaryBtn.BorderSizePixel = 0
 	hideSummaryBtn.Font = RetroTheme.Fonts.Mono
-	hideSummaryBtn.TextSize = 14
+	hideSummaryBtn.TextSize = 13
 	hideSummaryBtn.TextColor3 = C.Bright
-	hideSummaryBtn.Text = "[X] ADMIRE TOWER"
+	hideSummaryBtn.Text = "[X] TOWER"
 	hideSummaryBtn.ZIndex = 12
 	hideSummaryBtn.Parent = summaryCard
 	local hideSummaryStroke = Instance.new("UIStroke")
@@ -637,6 +680,11 @@ function HUDController.Init()
 	hideSummaryStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	hideSummaryStroke.Parent = hideSummaryBtn
 
+	nextShiftBtn.Activated:Connect(function()
+		SfxPlayer.Play("UiClick")
+		summaryCard.Visible = false
+		Remotes.Get("RequestNextShift"):FireServer()
+	end)
 	replayBtn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
 		summaryCard.Visible = false
@@ -785,12 +833,12 @@ function HUDController.Init()
 
 	local statusTabBtn = Instance.new("TextButton")
 	statusTabBtn.Name = "TabStatus"
-	statusTabBtn.Size = UDim2.fromOffset(190, 28)
+	statusTabBtn.Size = UDim2.fromOffset(128, 28)
 	statusTabBtn.Position = UDim2.fromOffset(0, 0)
 	statusTabBtn.BorderSizePixel = 0
 	statusTabBtn.Font = RetroTheme.Fonts.Pixel
-	statusTabBtn.TextSize = 14
-	statusTabBtn.Text = string.format("[1] STATUS (%d)", #UpgradeConfig.ORDER)
+	statusTabBtn.TextSize = 12
+	statusTabBtn.Text = string.format("[1] STATS (%d)", #UpgradeConfig.ORDER)
 	statusTabBtn.ZIndex = 14
 	statusTabBtn.Parent = tabBar
 	local statusTabStroke = Instance.new("UIStroke")
@@ -800,18 +848,63 @@ function HUDController.Init()
 
 	local abilityTabBtn = Instance.new("TextButton")
 	abilityTabBtn.Name = "TabAbility"
-	abilityTabBtn.Size = UDim2.fromOffset(224, 28)
-	abilityTabBtn.Position = UDim2.fromOffset(198, 0)
+	abilityTabBtn.Size = UDim2.fromOffset(122, 28)
+	abilityTabBtn.Position = UDim2.fromOffset(136, 0)
 	abilityTabBtn.BorderSizePixel = 0
 	abilityTabBtn.Font = RetroTheme.Fonts.Pixel
-	abilityTabBtn.TextSize = 14
-	abilityTabBtn.Text = string.format("[2] ABILITY // BOT (%d)", #UpgradeConfig.ABILITY_ORDER)
+	abilityTabBtn.TextSize = 12
+	abilityTabBtn.Text = string.format("[2] BOTS (%d)", #UpgradeConfig.ABILITY_ORDER)
 	abilityTabBtn.ZIndex = 14
 	abilityTabBtn.Parent = tabBar
 	local abilityTabStroke = Instance.new("UIStroke")
 	abilityTabStroke.Thickness = 2
 	abilityTabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	abilityTabStroke.Parent = abilityTabBtn
+
+	local fistTabBtn = Instance.new("TextButton")
+	fistTabBtn.Name = "TabFists"
+	fistTabBtn.Size = UDim2.fromOffset(122, 28)
+	fistTabBtn.Position = UDim2.fromOffset(266, 0)
+	fistTabBtn.BorderSizePixel = 0
+	fistTabBtn.Font = RetroTheme.Fonts.Pixel
+	fistTabBtn.TextSize = 12
+	fistTabBtn.Text = string.format("[3] FISTS (%d)", #ScrapLoopMath.FIST_ORDER)
+	fistTabBtn.ZIndex = 14
+	fistTabBtn.Parent = tabBar
+	local fistTabStroke = Instance.new("UIStroke")
+	fistTabStroke.Thickness = 2
+	fistTabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	fistTabStroke.Parent = fistTabBtn
+
+	local dexTabBtn = Instance.new("TextButton")
+	dexTabBtn.Name = "TabScrapdex"
+	dexTabBtn.Size = UDim2.fromOffset(134, 28)
+	dexTabBtn.Position = UDim2.fromOffset(396, 0)
+	dexTabBtn.BorderSizePixel = 0
+	dexTabBtn.Font = RetroTheme.Fonts.Pixel
+	dexTabBtn.TextSize = 12
+	dexTabBtn.Text = "[4] SCRAPDEX"
+	dexTabBtn.ZIndex = 14
+	dexTabBtn.Parent = tabBar
+	local dexTabStroke = Instance.new("UIStroke")
+	dexTabStroke.Thickness = 2
+	dexTabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	dexTabStroke.Parent = dexTabBtn
+
+	local classTabBtn = Instance.new("TextButton")
+	classTabBtn.Name = "TabClasses"
+	classTabBtn.Size = UDim2.fromOffset(142, 28)
+	classTabBtn.Position = UDim2.fromOffset(538, 0)
+	classTabBtn.BorderSizePixel = 0
+	classTabBtn.Font = RetroTheme.Fonts.Pixel
+	classTabBtn.TextSize = 12
+	classTabBtn.Text = string.format("[5] CLASS (%d)", #ScrapLoopMath.CLASS_ORDER)
+	classTabBtn.ZIndex = 14
+	classTabBtn.Parent = tabBar
+	local classTabStroke = Instance.new("UIStroke")
+	classTabStroke.Thickness = 2
+	classTabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	classTabStroke.Parent = classTabBtn
 
 	local statusGridHolder = Instance.new("ScrollingFrame")
 	statusGridHolder.Name = "StatusGridHolder"
@@ -874,7 +967,7 @@ function HUDController.Init()
 	botBannerTitle.TextSize = 15
 	botBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
 	botBannerTitle.TextColor3 = C.Amber
-	botBannerTitle.Text = "> SCRAPBOT AUTOMATION // MAX 1 UNIT PER PLAYER"
+	botBannerTitle.Text = "> SCRAPBOT SQUAD // UP TO 3 BOTS PER PLAYER"
 	botBannerTitle.ZIndex = 15
 	botBannerTitle.Parent = botInfoBanner
 
@@ -888,24 +981,153 @@ function HUDController.Init()
 	botBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
 	botBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
 	botBannerDesc.TextColor3 = C.Bright
-	botBannerDesc.Text = "Auto-collects dropped scrap (or chips junk piles) and feeds the front of the Compactor. Upgrade Cargo/Power & Thrusters after unlocking!"
+	botBannerDesc.Text = "Auto-collects dropped scrap (or chips junk piles) and feeds the front of the Compactor. Upgrade Squad size up to 3 Bots!"
 	botBannerDesc.ZIndex = 15
 	botBannerDesc.Parent = botInfoBanner
 
-	local activeTab: "Status" | "Ability" = "Status"
-	local function setShopTab(tab: "Status" | "Ability")
+	-- Tab 3: Fist Gear Holder
+	local fistGridHolder = Instance.new("ScrollingFrame")
+	fistGridHolder.Name = "FistGridHolder"
+	fistGridHolder.Size = UDim2.new(1, -24, 1, -74)
+	fistGridHolder.Position = UDim2.fromOffset(12, 68)
+	fistGridHolder.BackgroundTransparency = 1
+	fistGridHolder.BorderSizePixel = 0
+	fistGridHolder.CanvasSize = UDim2.new()
+	fistGridHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	fistGridHolder.ScrollBarThickness = 5
+	fistGridHolder.ScrollBarImageColor3 = C.Amber
+	fistGridHolder.Visible = false
+	fistGridHolder.ZIndex = 13
+	fistGridHolder.Parent = shopModal
+
+	local fistLayout = Instance.new("UIGridLayout")
+	fistLayout.CellSize = UDim2.fromOffset(326, 174)
+	fistLayout.CellPadding = UDim2.fromOffset(12, 12)
+	fistLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	fistLayout.Parent = fistGridHolder
+
+	-- Tab 4: Scrapdex Holder
+	local dexPanel = Instance.new("Frame")
+	dexPanel.Name = "ScrapdexPanel"
+	dexPanel.Size = UDim2.new(1, -24, 1, -74)
+	dexPanel.Position = UDim2.fromOffset(12, 68)
+	dexPanel.BackgroundTransparency = 1
+	dexPanel.Visible = false
+	dexPanel.ZIndex = 13
+	dexPanel.Parent = shopModal
+
+	local dexBonusLabel = Instance.new("TextLabel")
+	dexBonusLabel.Size = UDim2.new(1, 0, 0, 26)
+	dexBonusLabel.BackgroundColor3 = C.Track
+	dexBonusLabel.BorderSizePixel = 0
+	dexBonusLabel.Font = RetroTheme.Fonts.Pixel
+	dexBonusLabel.TextSize = 14
+	dexBonusLabel.TextColor3 = C.Cash
+	dexBonusLabel.Text = "> SCRAPDEX BONUS: +5% CUBE CASH PER DISCOVERY"
+	dexBonusLabel.ZIndex = 14
+	dexBonusLabel.Parent = dexPanel
+
+	local dexGridHolder = Instance.new("ScrollingFrame")
+	dexGridHolder.Position = UDim2.fromOffset(0, 34)
+	dexGridHolder.Size = UDim2.new(1, 0, 1, -34)
+	dexGridHolder.BackgroundTransparency = 1
+	dexGridHolder.BorderSizePixel = 0
+	dexGridHolder.CanvasSize = UDim2.new()
+	dexGridHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	dexGridHolder.ScrollBarThickness = 5
+	dexGridHolder.ScrollBarImageColor3 = C.Amber
+	dexGridHolder.ZIndex = 13
+	dexGridHolder.Parent = dexPanel
+
+	local dexLayout = Instance.new("UIGridLayout")
+	dexLayout.CellSize = UDim2.fromOffset(320, 108)
+	dexLayout.CellPadding = UDim2.fromOffset(12, 10)
+	dexLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	dexLayout.Parent = dexGridHolder
+
+	-- Tab 5: Classes Holder
+	local classPanel = Instance.new("Frame")
+	classPanel.Name = "ClassPanel"
+	classPanel.Size = UDim2.new(1, -24, 1, -74)
+	classPanel.Position = UDim2.fromOffset(12, 68)
+	classPanel.BackgroundTransparency = 1
+	classPanel.Visible = false
+	classPanel.ZIndex = 13
+	classPanel.Parent = shopModal
+
+	local classGridHolder = Instance.new("ScrollingFrame")
+	classGridHolder.Name = "ClassGridHolder"
+	classGridHolder.Size = UDim2.new(1, 0, 1, -78)
+	classGridHolder.Position = UDim2.fromOffset(0, 0)
+	classGridHolder.BackgroundTransparency = 1
+	classGridHolder.BorderSizePixel = 0
+	classGridHolder.CanvasSize = UDim2.new()
+	classGridHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	classGridHolder.ScrollBarThickness = 5
+	classGridHolder.ScrollBarImageColor3 = C.Amber
+	classGridHolder.ZIndex = 13
+	classGridHolder.Parent = classPanel
+
+	local classLayout = Instance.new("UIGridLayout")
+	classLayout.CellSize = UDim2.fromOffset(332, 206)
+	classLayout.CellPadding = UDim2.fromOffset(12, 12)
+	classLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	classLayout.Parent = classGridHolder
+
+	local classBanner = Instance.new("Frame")
+	classBanner.Name = "ClassInfoBanner"
+	classBanner.AnchorPoint = Vector2.new(0, 1)
+	classBanner.Position = UDim2.fromScale(0, 1)
+	classBanner.Size = UDim2.new(1, 0, 0, 68)
+	classBanner.ZIndex = 14
+	classBanner.Parent = classPanel
+	RetroTheme.StylePanel(classBanner, C.Dim, C.Bezel, 0.14)
+
+	local classBannerTitle = Instance.new("TextLabel")
+	classBannerTitle.Position = UDim2.fromOffset(12, 8)
+	classBannerTitle.Size = UDim2.new(1, -24, 0, 20)
+	classBannerTitle.BackgroundTransparency = 1
+	classBannerTitle.Font = RetroTheme.Fonts.Pixel
+	classBannerTitle.TextSize = 14
+	classBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
+	classBannerTitle.TextColor3 = C.Amber
+	classBannerTitle.Text = "> CLASS SYSTEM // FIGHTER AWAKENING"
+	classBannerTitle.ZIndex = 15
+	classBannerTitle.Parent = classBanner
+
+	local classBannerDesc = Instance.new("TextLabel")
+	classBannerDesc.Position = UDim2.fromOffset(12, 30)
+	classBannerDesc.Size = UDim2.new(1, -24, 0, 32)
+	classBannerDesc.BackgroundTransparency = 1
+	classBannerDesc.Font = RetroTheme.Fonts.Mono
+	classBannerDesc.TextSize = 13
+	classBannerDesc.TextWrapped = true
+	classBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
+	classBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
+	classBannerDesc.TextColor3 = C.Bright
+	classBannerDesc.Text = "Max FIST POWER (LV 10) to awaken Fighter's ORA BARRAGE — hold Left-Click or [F] to unleash rapid JoJo punches! More classes coming soon."
+	classBannerDesc.ZIndex = 15
+	classBannerDesc.Parent = classBanner
+
+	local activeTab: "Status" | "Ability" | "Fists" | "Scrapdex" | "Class" = "Status"
+	local function setShopTab(tab: "Status" | "Ability" | "Fists" | "Scrapdex" | "Class")
 		activeTab = tab
 		statusGridHolder.Visible = (tab == "Status")
 		abilityPanel.Visible = (tab == "Ability")
+		fistGridHolder.Visible = (tab == "Fists")
+		dexPanel.Visible = (tab == "Scrapdex")
+		classPanel.Visible = (tab == "Class")
 
-		local stActive = (tab == "Status")
-		statusTabBtn.BackgroundColor3 = if stActive then C.Amber else C.Track
-		statusTabBtn.TextColor3 = if stActive then C.Ink else C.Dim
-		statusTabStroke.Color = if stActive then C.Bright else C.Dim
-
-		abilityTabBtn.BackgroundColor3 = if not stActive then C.Amber else C.Track
-		abilityTabBtn.TextColor3 = if not stActive then C.Ink else C.Dim
-		abilityTabStroke.Color = if not stActive then C.Bright else C.Dim
+		local function styleTab(btn: TextButton, st: UIStroke, active: boolean)
+			btn.BackgroundColor3 = if active then C.Amber else C.Track
+			btn.TextColor3 = if active then C.Ink else C.Dim
+			st.Color = if active then C.Bright else C.Dim
+		end
+		styleTab(statusTabBtn, statusTabStroke, tab == "Status")
+		styleTab(abilityTabBtn, abilityTabStroke, tab == "Ability")
+		styleTab(fistTabBtn, fistTabStroke, tab == "Fists")
+		styleTab(dexTabBtn, dexTabStroke, tab == "Scrapdex")
+		styleTab(classTabBtn, classTabStroke, tab == "Class")
 	end
 	statusTabBtn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
@@ -914,6 +1136,18 @@ function HUDController.Init()
 	abilityTabBtn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
 		setShopTab("Ability")
+	end)
+	fistTabBtn.Activated:Connect(function()
+		SfxPlayer.Play("UiClick")
+		setShopTab("Fists")
+	end)
+	dexTabBtn.Activated:Connect(function()
+		SfxPlayer.Play("UiClick")
+		setShopTab("Scrapdex")
+	end)
+	classTabBtn.Activated:Connect(function()
+		SfxPlayer.Play("UiClick")
+		setShopTab("Class")
 	end)
 	setShopTab("Status")
 
@@ -1037,6 +1271,361 @@ function HUDController.Init()
 	end
 	for idx, id in UpgradeConfig.ABILITY_ORDER do
 		createUpgradeCard(abilityGridHolder, idx, id)
+	end
+
+	type FistCardRefs = {
+		Def: ScrapLoopMath.FistDef,
+		StatusLbl: TextLabel,
+		ActionBtn: TextButton,
+		ActionStroke: UIStroke,
+	}
+	local fistCards: { [ScrapLoopMath.FistId]: FistCardRefs } = {}
+	for idx, fid in ScrapLoopMath.FIST_ORDER do
+		local def = ScrapLoopMath.FIST_DEFS[fid]
+		local card = Instance.new("Frame")
+		card.Name = "FistCard_" .. fid
+		card.LayoutOrder = idx
+		card.ZIndex = 14
+		card.Parent = fistGridHolder
+		RetroTheme.StylePanel(card, C.Dim, C.Bezel, 0.14)
+
+		local swatch = Instance.new("Frame")
+		swatch.Position = UDim2.fromOffset(10, 12)
+		swatch.Size = UDim2.fromOffset(32, 32)
+		swatch.BackgroundColor3 = Color3.fromRGB(def.GloveColorRGB[1], def.GloveColorRGB[2], def.GloveColorRGB[3])
+		swatch.BorderSizePixel = 0
+		swatch.ZIndex = 15
+		swatch.Parent = card
+
+		local title = Instance.new("TextLabel")
+		title.Position = UDim2.fromOffset(50, 8)
+		title.Size = UDim2.new(1, -120, 0, 22)
+		title.BackgroundTransparency = 1
+		title.Font = RetroTheme.Fonts.Pixel
+		title.TextSize = 15
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.TextColor3 = C.Bright
+		title.Text = def.Name
+		title.ZIndex = 15
+		title.Parent = card
+
+		local statusLbl = Instance.new("TextLabel")
+		statusLbl.AnchorPoint = Vector2.new(1, 0)
+		statusLbl.Position = UDim2.new(1, -10, 0, 8)
+		statusLbl.Size = UDim2.fromOffset(80, 22)
+		statusLbl.BackgroundTransparency = 1
+		statusLbl.Font = RetroTheme.Fonts.Mono
+		statusLbl.TextSize = 13
+		statusLbl.TextXAlignment = Enum.TextXAlignment.Right
+		statusLbl.TextColor3 = C.Amber
+		statusLbl.Text = def.Tag
+		statusLbl.ZIndex = 15
+		statusLbl.Parent = card
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Position = UDim2.fromOffset(50, 34)
+		descLbl.Size = UDim2.new(1, -60, 0, 48)
+		descLbl.BackgroundTransparency = 1
+		descLbl.Font = RetroTheme.Fonts.Mono
+		descLbl.TextSize = 13
+		descLbl.TextWrapped = true
+		descLbl.TextXAlignment = Enum.TextXAlignment.Left
+		descLbl.TextYAlignment = Enum.TextYAlignment.Top
+		descLbl.TextColor3 = C.Amber
+		descLbl.Text = def.Description
+		descLbl.ZIndex = 15
+		descLbl.Parent = card
+
+		local reqLbl = Instance.new("TextLabel")
+		reqLbl.Position = UDim2.fromOffset(10, 90)
+		reqLbl.Size = UDim2.new(1, -20, 0, 22)
+		reqLbl.BackgroundTransparency = 1
+		reqLbl.Font = RetroTheme.Fonts.Mono
+		reqLbl.TextSize = 13
+		reqLbl.TextXAlignment = Enum.TextXAlignment.Left
+		reqLbl.TextColor3 = C.Cash
+		reqLbl.Text = if def.Cost > 0 then string.format("REQ: %d CUBES | $%d", def.RequiredCubes, def.Cost) else "STARTER RIG"
+		reqLbl.ZIndex = 15
+		reqLbl.Parent = card
+
+		local actionBtn = Instance.new("TextButton")
+		actionBtn.Position = UDim2.fromOffset(10, 120)
+		actionBtn.Size = UDim2.new(1, -20, 0, 40)
+		actionBtn.BorderSizePixel = 0
+		actionBtn.BackgroundColor3 = C.Track
+		actionBtn.Font = RetroTheme.Fonts.Mono
+		actionBtn.TextSize = 14
+		actionBtn.TextColor3 = C.Amber
+		actionBtn.Text = "> EQUIP"
+		actionBtn.ZIndex = 15
+		actionBtn.Parent = card
+
+		local actionStroke = Instance.new("UIStroke")
+		actionStroke.Color = C.Dim
+		actionStroke.Thickness = 2
+		actionStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		actionStroke.Parent = actionBtn
+
+		actionBtn.Activated:Connect(function()
+			Remotes.Get("BuyFist"):FireServer(fid)
+		end)
+
+		fistCards[fid] = {
+			Def = def,
+			StatusLbl = statusLbl,
+			ActionBtn = actionBtn,
+			ActionStroke = actionStroke,
+		}
+	end
+
+	type ClassCardRefs = {
+		Def: ScrapLoopMath.ClassDef,
+		StatusLbl: TextLabel,
+		AwakenLbl: TextLabel,
+		Cells: { Frame },
+		ActionBtn: TextButton,
+		ActionStroke: UIStroke,
+	}
+	local classCards: { [ScrapLoopMath.ClassId]: ClassCardRefs } = {}
+	for idx, cid in ScrapLoopMath.CLASS_ORDER do
+		local def = ScrapLoopMath.CLASS_DEFS[cid]
+		local card = Instance.new("Frame")
+		card.Name = "ClassCard_" .. cid
+		card.LayoutOrder = idx
+		card.ZIndex = 14
+		card.Parent = classGridHolder
+		RetroTheme.StylePanel(card, C.Dim, C.Bezel, 0.14)
+
+		local swatch = Instance.new("Frame")
+		swatch.Position = UDim2.fromOffset(10, 12)
+		swatch.Size = UDim2.fromOffset(32, 32)
+		swatch.BackgroundColor3 = Color3.fromRGB(def.AccentColorRGB[1], def.AccentColorRGB[2], def.AccentColorRGB[3])
+		swatch.BorderSizePixel = 0
+		swatch.ZIndex = 15
+		swatch.Parent = card
+
+		local title = Instance.new("TextLabel")
+		title.Position = UDim2.fromOffset(50, 8)
+		title.Size = UDim2.new(1, -138, 0, 22)
+		title.BackgroundTransparency = 1
+		title.Font = RetroTheme.Fonts.Pixel
+		title.TextSize = 15
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.TextColor3 = C.Bright
+		title.Text = def.Name
+		title.ZIndex = 15
+		title.Parent = card
+
+		local statusLbl = Instance.new("TextLabel")
+		statusLbl.AnchorPoint = Vector2.new(1, 0)
+		statusLbl.Position = UDim2.new(1, -10, 0, 8)
+		statusLbl.Size = UDim2.fromOffset(92, 22)
+		statusLbl.BackgroundTransparency = 1
+		statusLbl.Font = RetroTheme.Fonts.Mono
+		statusLbl.TextSize = 13
+		statusLbl.TextXAlignment = Enum.TextXAlignment.Right
+		statusLbl.TextColor3 = C.Cash
+		statusLbl.Text = def.Tag
+		statusLbl.ZIndex = 15
+		statusLbl.Parent = card
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Position = UDim2.fromOffset(50, 32)
+		descLbl.Size = UDim2.new(1, -60, 0, 38)
+		descLbl.BackgroundTransparency = 1
+		descLbl.Font = RetroTheme.Fonts.Mono
+		descLbl.TextSize = 12
+		descLbl.TextWrapped = true
+		descLbl.TextXAlignment = Enum.TextXAlignment.Left
+		descLbl.TextYAlignment = Enum.TextYAlignment.Top
+		descLbl.TextColor3 = C.Amber
+		descLbl.Text = def.Description
+		descLbl.ZIndex = 15
+		descLbl.Parent = card
+
+		local awakenLbl = Instance.new("TextLabel")
+		awakenLbl.Position = UDim2.fromOffset(10, 76)
+		awakenLbl.Size = UDim2.new(1, -20, 0, 34)
+		awakenLbl.BackgroundTransparency = 1
+		awakenLbl.Font = RetroTheme.Fonts.Mono
+		awakenLbl.TextSize = 12
+		awakenLbl.TextWrapped = true
+		awakenLbl.TextXAlignment = Enum.TextXAlignment.Left
+		awakenLbl.TextYAlignment = Enum.TextYAlignment.Top
+		awakenLbl.TextColor3 = C.Bright
+		awakenLbl.Text = def.PerkSummary
+		awakenLbl.ZIndex = 15
+		awakenLbl.Parent = card
+
+		local barFrame, cells = RetroTheme.BuildSegmentedBar(
+			card,
+			UpgradeConfig.DEFS.Power.MaxLevel,
+			UDim2.fromOffset(10, 120),
+			UDim2.new(1, -20, 0, 12)
+		)
+		barFrame.ZIndex = 15
+		for _, cell in cells do
+			cell.ZIndex = 16
+		end
+
+		local actionBtn = Instance.new("TextButton")
+		actionBtn.Position = UDim2.fromOffset(10, 148)
+		actionBtn.Size = UDim2.new(1, -20, 0, 42)
+		actionBtn.BorderSizePixel = 0
+		actionBtn.BackgroundColor3 = C.Track
+		actionBtn.Font = RetroTheme.Fonts.Mono
+		actionBtn.TextSize = 14
+		actionBtn.TextColor3 = C.Amber
+		actionBtn.Text = "> EQUIPPED"
+		actionBtn.ZIndex = 15
+		actionBtn.Parent = card
+
+		local actionStroke = Instance.new("UIStroke")
+		actionStroke.Color = C.Dim
+		actionStroke.Thickness = 2
+		actionStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		actionStroke.Parent = actionBtn
+
+		actionBtn.Activated:Connect(function()
+			Remotes.Get("SelectClass"):FireServer(cid)
+		end)
+
+		classCards[cid] = {
+			Def = def,
+			StatusLbl = statusLbl,
+			AwakenLbl = awakenLbl,
+			Cells = cells,
+			ActionBtn = actionBtn,
+			ActionStroke = actionStroke,
+		}
+	end
+
+	type DexCardRefs = {
+		EntryKind: "Special" | "Mutation" | "Fusion",
+		Id: string,
+		TitleName: string,
+		FoundInfo: string,
+		HintInfo: string,
+		Card: Frame,
+		TitleLbl: TextLabel,
+		InfoLbl: TextLabel,
+		BadgeLbl: TextLabel,
+	}
+	local dexCards: { DexCardRefs } = {}
+	local function addDexCard(
+		order: number,
+		entryKind: "Special" | "Mutation" | "Fusion",
+		id: string,
+		titleName: string,
+		rgb: { number },
+		foundInfo: string,
+		hintInfo: string
+	)
+		local card = Instance.new("Frame")
+		card.Name = "DexCard_" .. id
+		card.LayoutOrder = order
+		card.ZIndex = 14
+		card.Parent = dexGridHolder
+		RetroTheme.StylePanel(card, C.Dim, C.Bezel, 0.14)
+
+		local swatch = Instance.new("Frame")
+		swatch.Position = UDim2.fromOffset(10, 12)
+		swatch.Size = UDim2.fromOffset(26, 26)
+		swatch.BackgroundColor3 = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+		swatch.BorderSizePixel = 0
+		swatch.ZIndex = 15
+		swatch.Parent = card
+
+		local titleLbl = Instance.new("TextLabel")
+		titleLbl.Position = UDim2.fromOffset(44, 10)
+		titleLbl.Size = UDim2.new(1, -130, 0, 22)
+		titleLbl.BackgroundTransparency = 1
+		titleLbl.Font = RetroTheme.Fonts.Pixel
+		titleLbl.TextSize = 14
+		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		titleLbl.TextColor3 = C.Bright
+		titleLbl.Text = titleName
+		titleLbl.ZIndex = 15
+		titleLbl.Parent = card
+
+		local badgeLbl = Instance.new("TextLabel")
+		badgeLbl.AnchorPoint = Vector2.new(1, 0)
+		badgeLbl.Position = UDim2.new(1, -10, 0, 10)
+		badgeLbl.Size = UDim2.fromOffset(82, 22)
+		badgeLbl.BackgroundTransparency = 1
+		badgeLbl.Font = RetroTheme.Fonts.Mono
+		badgeLbl.TextSize = 12
+		badgeLbl.TextXAlignment = Enum.TextXAlignment.Right
+		badgeLbl.TextColor3 = C.Cash
+		badgeLbl.Text = "FOUND"
+		badgeLbl.ZIndex = 15
+		badgeLbl.Parent = card
+
+		local infoLbl = Instance.new("TextLabel")
+		infoLbl.Position = UDim2.fromOffset(44, 38)
+		infoLbl.Size = UDim2.new(1, -54, 0, 56)
+		infoLbl.BackgroundTransparency = 1
+		infoLbl.Font = RetroTheme.Fonts.Mono
+		infoLbl.TextSize = 12
+		infoLbl.TextWrapped = true
+		infoLbl.TextXAlignment = Enum.TextXAlignment.Left
+		infoLbl.TextYAlignment = Enum.TextYAlignment.Top
+		infoLbl.TextColor3 = C.Amber
+		infoLbl.Text = ""
+		infoLbl.ZIndex = 15
+		infoLbl.Parent = card
+
+		table.insert(dexCards, {
+			EntryKind = entryKind,
+			Id = id,
+			TitleName = titleName,
+			FoundInfo = foundInfo,
+			HintInfo = hintInfo,
+			Card = card,
+			TitleLbl = titleLbl,
+			InfoLbl = infoLbl,
+			BadgeLbl = badgeLbl,
+		})
+	end
+
+	local dexOrder = 0
+	for _, kind in ScrapLoopMath.SPECIAL_ORDER do
+		dexOrder += 1
+		local def = ScrapLoopMath.SPECIAL_DEFS[kind]
+		addDexCard(
+			dexOrder,
+			"Special",
+			kind,
+			def.DisplayName,
+			def.MainColorRGB,
+			string.format("CUBE VAL: %dx | +$%d | +%d%% BATT", def.CubeValueUnits, def.InstantCash, def.BatteryRestore),
+			"Break deep/heavy piles or boost Rare Luck to discover!"
+		)
+	end
+	for _, mid in ScrapLoopMath.MUTATION_ORDER do
+		dexOrder += 1
+		local mDef = ScrapLoopMath.MUTATION_DEFS[mid]
+		addDexCard(
+			dexOrder,
+			"Mutation",
+			mid,
+			mDef.DisplayName .. " MUTATION",
+			mDef.ColorRGB,
+			string.format("CUBE MULTI: %.2fx | PURE >= 7/10 IN BATCH", mDef.Multiplier),
+			"Hunt glowing aura piles in the yard!"
+		)
+	end
+	for _, rec in ScrapLoopMath.FUSION_RECIPES do
+		dexOrder += 1
+		addDexCard(
+			dexOrder,
+			"Fusion",
+			rec.Id,
+			rec.DisplayName .. " FUSION",
+			rec.ColorRGB,
+			string.format("HYBRID CUBE: %.1fx | %s+%s (%d+%d)", rec.Multiplier, string.upper(rec.MutA), string.upper(rec.MutB), rec.MinEach, rec.MinEach),
+			string.format("Mix %d %s + %d %s scrap in Compactor!", rec.MinEach, string.upper(rec.MutA), rec.MinEach, string.upper(rec.MutB))
+		)
 	end
 
 	local cursorFree = false
@@ -1761,7 +2350,7 @@ function HUDController.Init()
 				local nextStr = def.ValuesText[lvl + 1]
 
 				refs.LvlLabel.Text = if id == "BotUnit"
-					then (if lvl >= 2 then "ACTIVE" else "0 / 1")
+					then string.format("%d / 3", math.max(0, lvl - 1))
 					else string.format("LV %d/%d", lvl, def.MaxLevel)
 				RetroTheme.UpdateSegmentedBar(refs.Cells, lvl, if not unlocked then C.Dim elseif cost then C.Amber else C.Cash)
 
@@ -1775,7 +2364,7 @@ function HUDController.Init()
 					refs.CompareLabel.Text = string.format("%s -> %s", nowStr, nextStr)
 					local affordable = cash >= cost
 					refs.BuyBtn.Text = if id == "BotUnit"
-						then string.format("> BUY BOT  $%d", cost)
+						then string.format("> ADD BOT  $%d", cost)
 						else string.format("> BUY  $%d", cost)
 					if affordable then
 						refs.BuyBtn.BackgroundColor3 = C.Amber
@@ -1787,8 +2376,8 @@ function HUDController.Init()
 						refs.BuyStroke.Color = C.Dim
 					end
 				else
-					refs.CompareLabel.Text = if id == "BotUnit" then nowStr .. "  (MAX 1)" else nowStr .. "  (MAX LEVEL)"
-					refs.BuyBtn.Text = if id == "BotUnit" then "> OWNED (1/1)" else "> MAXED OUT"
+					refs.CompareLabel.Text = if id == "BotUnit" then nowStr .. "  (FULL SQUAD)" else nowStr .. "  (MAX LEVEL)"
+					refs.BuyBtn.Text = if id == "BotUnit" then "> MAX SQUAD (3/3)" else "> MAXED OUT"
 					refs.BuyBtn.BackgroundColor3 = C.Track
 					refs.BuyBtn.TextColor3 = C.Cash
 					refs.BuyStroke.Color = C.Cash
@@ -1799,12 +2388,142 @@ function HUDController.Init()
 		local botStats = UpgradeConfig.GetBotStats(localPlayer)
 		local botCargo = (localPlayer:GetAttribute("Bot_Cargo") :: number?) or 0
 		if botStats.Owned then
-			botBannerTitle.Text = string.format("> SCRAPBOT ACTIVE  |  CARGO: %d / %d", botCargo, botStats.CargoCapacity)
+			botBannerTitle.Text = string.format("> SCRAPBOT SQUAD: %d/3 ACTIVE  |  CARGO: %d", botStats.BotCount, botCargo)
 			botBannerTitle.TextColor3 = C.Cash
 		else
-			botBannerTitle.Text = "> SCRAPBOT UNIT: NOT OWNED (MAX 1 PER PLAYER)"
+			botBannerTitle.Text = "> SCRAPBOT SQUAD: 0/3 (UP TO 3 BOTS PER PLAYER)"
 			botBannerTitle.TextColor3 = C.Amber
 		end
+
+		local equippedFist = UpgradeConfig.GetEquippedFist(localPlayer)
+		local cubesMade = (localPlayer:GetAttribute("CubesMade") :: number?) or 0
+		for _, fid in ScrapLoopMath.FIST_ORDER do
+			local fRefs = fistCards[fid]
+			if fRefs then
+				local def = fRefs.Def
+				local owned = UpgradeConfig.IsFistOwned(localPlayer, fid)
+				local isEq = (equippedFist == fid)
+				if isEq then
+					fRefs.StatusLbl.Text = "EQUIPPED"
+					fRefs.StatusLbl.TextColor3 = C.Cash
+					fRefs.ActionBtn.Text = "> EQUIPPED"
+					fRefs.ActionBtn.BackgroundColor3 = C.Track
+					fRefs.ActionBtn.TextColor3 = C.Cash
+					fRefs.ActionStroke.Color = C.Cash
+				elseif owned then
+					fRefs.StatusLbl.Text = "OWNED"
+					fRefs.StatusLbl.TextColor3 = C.Bright
+					fRefs.ActionBtn.Text = "> EQUIP"
+					fRefs.ActionBtn.BackgroundColor3 = C.Amber
+					fRefs.ActionBtn.TextColor3 = C.Ink
+					fRefs.ActionStroke.Color = C.Bright
+				else
+					local canCubes = cubesMade >= def.RequiredCubes
+					local canCash = cash >= def.Cost
+					fRefs.StatusLbl.Text = if canCubes then "UNLOCKED" else string.format("%d/%d CUBE", cubesMade, def.RequiredCubes)
+					fRefs.StatusLbl.TextColor3 = if canCubes then C.Bright else C.Alert
+					fRefs.ActionBtn.Text = if canCubes then string.format("> BUY  $%d", def.Cost) else string.format("> NEED %d CUBES", def.RequiredCubes)
+					local ready = canCubes and canCash
+					fRefs.ActionBtn.BackgroundColor3 = if ready then C.Amber else C.Track
+					fRefs.ActionBtn.TextColor3 = if ready then C.Ink else C.Dim
+					fRefs.ActionStroke.Color = if ready then C.Bright else C.Dim
+				end
+			end
+		end
+
+		local equippedClass = UpgradeConfig.GetEquippedClass(localPlayer)
+		local pwrLevel = UpgradeConfig.GetLevel(localPlayer, "Power")
+		local pwrMax = UpgradeConfig.DEFS.Power.MaxLevel
+		for _, cid in ScrapLoopMath.CLASS_ORDER do
+			local cRefs = classCards[cid]
+			if cRefs then
+				local def = cRefs.Def
+				local owned = UpgradeConfig.IsClassOwned(localPlayer, cid)
+				local isEq = (equippedClass == cid)
+				local awakened = (cid == "Fighter" and pwrLevel >= pwrMax)
+				RetroTheme.UpdateSegmentedBar(cRefs.Cells, pwrLevel, if awakened then C.Cash else C.Amber)
+				cRefs.AwakenLbl.Text = if awakened
+					then string.format("%s UNLOCKED! HOLD [LMB] / [F] TO RAPID PUNCH!", def.BarrageTitle)
+					else string.format("%s (%d/%d FIST POWER TO AWAKEN)", def.BarrageTitle, pwrLevel, pwrMax)
+				cRefs.AwakenLbl.TextColor3 = if awakened then C.Cash else C.Bright
+
+				if isEq then
+					cRefs.StatusLbl.Text = if awakened then "AWAKENED" else "ACTIVE"
+					cRefs.StatusLbl.TextColor3 = if awakened then C.Cash else C.Amber
+					cRefs.ActionBtn.Text = if awakened then "> EQUIPPED [BARRAGE READY]" else "> EQUIPPED [DEFAULT]"
+					cRefs.ActionBtn.BackgroundColor3 = C.Track
+					cRefs.ActionBtn.TextColor3 = C.Cash
+					cRefs.ActionStroke.Color = C.Cash
+				elseif owned then
+					cRefs.StatusLbl.Text = "OWNED"
+					cRefs.StatusLbl.TextColor3 = C.Bright
+					cRefs.ActionBtn.Text = "> EQUIP CLASS"
+					cRefs.ActionBtn.BackgroundColor3 = C.Amber
+					cRefs.ActionBtn.TextColor3 = C.Ink
+					cRefs.ActionStroke.Color = C.Bright
+				else
+					local canCubes = cubesMade >= def.RequiredCubes
+					local canCash = cash >= def.Cost
+					cRefs.StatusLbl.Text = if canCubes then "UNLOCKED" else string.format("%d/%d CUBE", cubesMade, def.RequiredCubes)
+					cRefs.StatusLbl.TextColor3 = if canCubes then C.Bright else C.Alert
+					cRefs.ActionBtn.Text = if canCubes then string.format("> BUY  $%d", def.Cost) else string.format("> NEED %d CUBES", def.RequiredCubes)
+					local ready = canCubes and canCash
+					cRefs.ActionBtn.BackgroundColor3 = if ready then C.Amber else C.Track
+					cRefs.ActionBtn.TextColor3 = if ready then C.Ink else C.Dim
+					cRefs.ActionStroke.Color = if ready then C.Bright else C.Dim
+				end
+			end
+		end
+
+		local playerStats = UpgradeConfig.GetPlayerStats(localPlayer)
+		local barrageActive = localPlayer:GetAttribute("BarrageActive") == true
+		barrageHudPill.Visible = playerStats.BarrageUnlocked
+		if playerStats.BarrageUnlocked then
+			if barrageActive then
+				barrageHudLbl.Text = "> ORA! ORA! ORA! // BARRAGE ACTIVE!"
+				barrageHudLbl.TextColor3 = C.Ink
+				barrageHudPill.BackgroundColor3 = C.Bright
+				barragePillStroke.Color = C.Cash
+			else
+				barrageHudLbl.Text = "> FIGHTER // ORA BARRAGE READY [HOLD PUNCH]"
+				barrageHudLbl.TextColor3 = C.Bright
+				barrageHudPill.BackgroundColor3 = C.Bg
+				barragePillStroke.Color = C.Amber
+			end
+		end
+
+		local discCount = UpgradeConfig.GetDiscoveredCount(localPlayer)
+		local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(discCount)
+		local mutFoundCount = 0
+		for _, dRefs in dexCards do
+			local found = if dRefs.EntryKind == "Special"
+				then (dRefs.Id == "Standard" or localPlayer:GetAttribute("Dex_" .. dRefs.Id) == true)
+				else (localPlayer:GetAttribute("DexMut_" .. dRefs.Id) == true)
+			if found and dRefs.EntryKind ~= "Special" then
+				mutFoundCount += 1
+			end
+			if found then
+				dRefs.TitleLbl.Text = dRefs.TitleName
+				dRefs.TitleLbl.TextColor3 = C.Bright
+				dRefs.BadgeLbl.Text = if dRefs.EntryKind == "Fusion" then "FORGED" else "FOUND"
+				dRefs.BadgeLbl.TextColor3 = C.Cash
+				dRefs.InfoLbl.Text = dRefs.FoundInfo
+			else
+				dRefs.TitleLbl.Text = if dRefs.EntryKind == "Fusion" then "??? RECIPE" else "??? UNKNOWN"
+				dRefs.TitleLbl.TextColor3 = C.Dim
+				dRefs.BadgeLbl.Text = "LOCKED"
+				dRefs.BadgeLbl.TextColor3 = C.Alert
+				dRefs.InfoLbl.Text = dRefs.HintInfo
+			end
+		end
+		dexBonusLabel.Text = string.format(
+			"> DROPS: %d/%d (+%d%%) | MUTATIONS & FUSIONS: %d/%d",
+			discCount,
+			#ScrapLoopMath.SPECIAL_ORDER,
+			math.round((dexMult - 1) * 100),
+			mutFoundCount,
+			#ScrapLoopMath.MUTATION_ORDER + #ScrapLoopMath.FUSION_RECIPES
+		)
 	end
 
 	local function refreshStats()
@@ -1851,6 +2570,19 @@ function HUDController.Init()
 	localPlayer:GetAttributeChangedSignal("Cash"):Connect(refreshStats)
 	for _, id in UpgradeConfig.ALL_ORDER do
 		localPlayer:GetAttributeChangedSignal(UpgradeConfig.AttrName(id)):Connect(refreshStats)
+	end
+	localPlayer:GetAttributeChangedSignal("EquippedFist"):Connect(refreshUpgradeUI)
+	localPlayer:GetAttributeChangedSignal("EquippedClass"):Connect(refreshUpgradeUI)
+	localPlayer:GetAttributeChangedSignal("BarrageActive"):Connect(refreshUpgradeUI)
+	localPlayer:GetAttributeChangedSignal("CubesMade"):Connect(refreshUpgradeUI)
+	for _, kind in ScrapLoopMath.SPECIAL_ORDER do
+		localPlayer:GetAttributeChangedSignal("Dex_" .. kind):Connect(refreshUpgradeUI)
+	end
+	for _, mid in ScrapLoopMath.MUTATION_ORDER do
+		localPlayer:GetAttributeChangedSignal("DexMut_" .. mid):Connect(refreshUpgradeUI)
+	end
+	for _, rec in ScrapLoopMath.FUSION_RECIPES do
+		localPlayer:GetAttributeChangedSignal("DexMut_" .. rec.Id):Connect(refreshUpgradeUI)
 	end
 	localPlayer:GetAttributeChangedSignal("Bot_Cargo"):Connect(refreshUpgradeUI)
 	refreshStats()
@@ -1920,7 +2652,37 @@ function HUDController.Init()
 		end
 		local def = if typeof(id) == "string" then UpgradeConfig.DEFS[id :: UpgradeConfig.UpgradeId] else nil
 		if def and typeof(newLevel) == "number" then
-			showToast(string.format("%s UPGRADED -> LV.%d!", def.Name, newLevel), C.Cash)
+			if id == "Power" and newLevel >= UpgradeConfig.DEFS.Power.MaxLevel and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter" then
+				showToast("FIGHTER AWAKENED: ORA BARRAGE! HOLD [LMB]/[F]", C.Bright)
+			else
+				showToast(string.format("%s UPGRADED -> LV.%d!", def.Name, newLevel), C.Cash)
+			end
+		end
+		refreshStats()
+	end)
+
+	Remotes.Get("ClassUpdated").OnClientEvent:Connect(function(classId: unknown, action: unknown)
+		SfxPlayer.Play("UpgradeBuy", 1.08, 0.95)
+		if shopModal.Visible then
+			RetroTheme.PlayGlitchPulse(shopModal, C.Cash)
+		end
+		local def = if typeof(classId) == "string" then ScrapLoopMath.CLASS_DEFS[classId :: ScrapLoopMath.ClassId] else nil
+		if def then
+			local verb = if action == "Purchased" then "UNLOCKED & EQUIPPED" else "EQUIPPED"
+			showToast(string.format("CLASS %s %s!", def.Name, verb), C.Cash)
+		end
+		refreshStats()
+	end)
+
+	Remotes.Get("FistUpdated").OnClientEvent:Connect(function(fistId: unknown, action: unknown)
+		SfxPlayer.Play("UpgradeBuy", 1.05, 0.95)
+		if shopModal.Visible then
+			RetroTheme.PlayGlitchPulse(shopModal, C.Cash)
+		end
+		local def = if typeof(fistId) == "string" then ScrapLoopMath.FIST_DEFS[fistId :: ScrapLoopMath.FistId] else nil
+		if def then
+			local verb = if action == "Purchased" then "UNLOCKED & EQUIPPED" else "EQUIPPED"
+			showToast(string.format("%s %s!", def.Name, verb), C.Cash)
 		end
 		refreshStats()
 	end)
@@ -2081,8 +2843,13 @@ function HUDController.Init()
 				SfxPlayer.Play("CubeEject", 0.98, 1.0)
 			end
 			if nextStored == 0 then
+				local comp = workspace:FindFirstChild("Compactor")
+				local forgedLabel = if comp then comp:GetAttribute("LastForgedCubeLabel") else nil
+				local forgedAt = if comp then comp:GetAttribute("LastForgedCubeAt") else nil
 				local made = (localPlayer:GetAttribute("CubesMade") :: number?) or 0
-				if made > 0 then
+				if typeof(forgedLabel) == "string" and typeof(forgedAt) == "number" and (os.clock() - forgedAt) < 2.5 then
+					showToast(string.format("FORGED %s! [E] TO COLLECT", forgedLabel), C.Cash)
+				elseif made > 0 then
 					showToast(
 						if isTouch then "CUBE READY! TAP TO COLLECT" else "CUBE READY! [E] TO COLLECT",
 						C.Bright
@@ -2119,6 +2886,10 @@ function HUDController.Init()
 		local timeLeft = (ReplicatedStorage:GetAttribute("MatchTimeLeft") :: number?) or 0
 		local rem = (ReplicatedStorage:GetAttribute("TrashRemaining") :: number?) or 0
 		local tot = (ReplicatedStorage:GetAttribute("TrashTotal") :: number?) or 0
+		local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+		local quotaCubes = (ReplicatedStorage:GetAttribute("RoundQuotaCubes") :: number?) or 3
+		local roundStacked = (ReplicatedStorage:GetAttribute("RoundCubesStacked") :: number?) or 0
+		local quotaMet = ReplicatedStorage:GetAttribute("QuotaMet") == true
 
 		matchTimerLbl.Text = formatClock(timeLeft)
 
@@ -2128,19 +2899,19 @@ function HUDController.Init()
 			local cleared = math.max(0, tot - rem)
 			local pct = if tot > 0 then math.floor((cleared / tot) * 100) else 0
 			local urgent = timeLeft <= 20
-			matchHeader.Text = "> SCRAP_RUN // CLEAR"
+			matchHeader.Text = string.format("> SHIFT #%d // %s", roundNum, if quotaMet then "QUOTA MET!" else "ACTIVE")
 			matchTimerLbl.TextColor3 = if urgent then C.Alert else C.Ink
-			matchStatusLbl.Text = string.format("LEFT: %d/%d (%d%%) | TOWER: L%d (%d)", rem, tot, pct, gridLayer, gridPlaced)
-			matchStatusLbl.TextColor3 = if rem <= Config.MATCH_AUTO_HIGHLIGHT_REMAINING then C.Cash else C.Bright
+			matchStatusLbl.Text = string.format("QUOTA: %d/%d CUBES | CLEAR: %d%% | TOWER: L%d", roundStacked, quotaCubes, pct, gridLayer)
+			matchStatusLbl.TextColor3 = if quotaMet then C.Cash elseif rem <= Config.MATCH_AUTO_HIGHLIGHT_REMAINING then C.Cash else C.Bright
 			local fillRatio = if tot > 0 then math.clamp(rem / tot, 0, 1) else 0
 			matchBarFill.Size = UDim2.fromScale(fillRatio, 1)
-			matchBarFill.BackgroundColor3 = if urgent then C.Alert else C.Amber
+			matchBarFill.BackgroundColor3 = if urgent then C.Alert elseif quotaMet then C.Cash else C.Amber
 			if borderStroke then
-				borderStroke.Color = if urgent then C.Alert else C.Amber
+				borderStroke.Color = if urgent then C.Alert elseif quotaMet then C.Cash else C.Amber
 			end
 		elseif phase == "Spawning" then
 			summaryCard.Visible = false
-			matchHeader.Text = "> SCRAP_RUN // DROP"
+			matchHeader.Text = string.format("> SHIFT #%d // DROP", roundNum)
 			matchTimerLbl.TextColor3 = C.Ink
 			matchStatusLbl.Text = "> DROPPING TALL TRASH MOUNTAINS..."
 			matchStatusLbl.TextColor3 = C.Bright
@@ -2150,9 +2921,9 @@ function HUDController.Init()
 				borderStroke.Color = C.Bright
 			end
 		elseif phase == "Cleared" then
-			matchHeader.Text = "> SHIFT // CLEARED!"
+			matchHeader.Text = string.format("> SHIFT #%d // CLEARED!", roundNum)
 			matchTimerLbl.TextColor3 = C.Ink
-			matchStatusLbl.Text = string.format("CLEARED 100%%! | TOWER: L%d (%d CUBES)", gridLayer, gridPlaced)
+			matchStatusLbl.Text = string.format("CLEARED 100%%! | QUOTA: %d/%d | TOWER: L%d", roundStacked, quotaCubes, gridLayer)
 			matchStatusLbl.TextColor3 = C.Cash
 			matchBarFill.Size = UDim2.fromScale(1, 1)
 			matchBarFill.BackgroundColor3 = C.Cash
@@ -2162,14 +2933,14 @@ function HUDController.Init()
 		elseif phase == "TimeUp" then
 			local cleared = math.max(0, tot - rem)
 			local pct = if tot > 0 then math.floor((cleared / tot) * 100) else 0
-			matchHeader.Text = "> SHIFT // TIME UP"
-			matchTimerLbl.TextColor3 = C.Alert
-			matchStatusLbl.Text = string.format("CLEARED %d%% | TOWER: L%d (%d CUBES)", pct, gridLayer, gridPlaced)
-			matchStatusLbl.TextColor3 = C.Alert
-			matchBarFill.Size = UDim2.fromScale(0, 1)
-			matchBarFill.BackgroundColor3 = C.Alert
+			matchHeader.Text = string.format("> SHIFT #%d // %s", roundNum, if quotaMet then "QUOTA MET" else "TIME UP")
+			matchTimerLbl.TextColor3 = if quotaMet then C.Cash else C.Alert
+			matchStatusLbl.Text = string.format("QUOTA: %d/%d | CLEAR: %d%% | TOWER: L%d", roundStacked, quotaCubes, pct, gridLayer)
+			matchStatusLbl.TextColor3 = if quotaMet then C.Cash else C.Alert
+			matchBarFill.Size = UDim2.fromScale(if quotaMet then 1 else 0, 1)
+			matchBarFill.BackgroundColor3 = if quotaMet then C.Cash else C.Alert
 			if borderStroke then
-				borderStroke.Color = C.Alert
+				borderStroke.Color = if quotaMet then C.Cash else C.Alert
 			end
 		else
 			summaryCard.Visible = false
@@ -2188,6 +2959,10 @@ function HUDController.Init()
 		"MatchTimeTotal",
 		"TrashRemaining",
 		"TrashTotal",
+		"CurrentRound",
+		"RoundQuotaCubes",
+		"RoundCubesStacked",
+		"QuotaMet",
 	} do
 		ReplicatedStorage:GetAttributeChangedSignal(attrName):Connect(refreshMatchHUD)
 	end
@@ -2210,8 +2985,16 @@ function HUDController.Init()
 			showToast("SMASH ALL PILES & STACK CUBES HIGH!", C.Amber)
 		elseif kind == "Cleared" or kind == "TimeUp" then
 			local isClear = (kind == "Cleared")
-			RetroTheme.PlayGlitchPulse(matchPanel, if isClear then C.Cash else C.Alert)
-			SfxPlayer.Play(if isClear then "UpgradeBuy" else "BagFull", if isClear then 1.05 else 0.85, 0.92)
+			local quotaMet = data.QuotaMet == true
+			local roundNum = tonumber(data.Round) or 1
+			local quotaCubes = tonumber(data.QuotaCubes) or 3
+			local roundCubes = tonumber(data.RoundCubes) or 0
+			local mvpName = tostring(data.MvpName or "NONE")
+			local mvpBreaks = tonumber(data.MvpBreaks) or 0
+			local canAdvance = isClear or quotaMet
+
+			RetroTheme.PlayGlitchPulse(matchPanel, if canAdvance then C.Cash else C.Alert)
+			SfxPlayer.Play(if canAdvance then "UpgradeBuy" else "BagFull", if canAdvance then 1.05 else 0.85, 0.92)
 
 			local bonuses = if typeof(data.Bonuses) == "table" then (data.Bonuses :: { [string]: number }) else {}
 			local myBonus = bonuses[tostring(localPlayer.UserId)] or 0
@@ -2219,22 +3002,37 @@ function HUDController.Init()
 			local cubes = tonumber(data.StackedCubes) or gridPlaced
 			local layers = tonumber(data.StackedLayers) or gridLayer
 
+			nextShiftBtn.Visible = canAdvance
+			if canAdvance then
+				replayBtn.Position = UDim2.fromOffset(174, 154)
+				replayBtn.Size = UDim2.fromOffset(132, 38)
+				replayBtn.Text = "> REPLAY"
+			else
+				replayBtn.Position = UDim2.fromOffset(14, 154)
+				replayBtn.Size = UDim2.fromOffset(292, 38)
+				replayBtn.Text = "> RETRY SHIFT #" .. tostring(roundNum)
+			end
+
 			summaryHeader.Text = if isClear
-				then "> YARD CLEARED! // READY TO EXIT"
-				else "> TIME UP! // SHIFT COMPLETE"
+				then string.format("> SHIFT #%d CLEARED! // PROMOTED", roundNum)
+				elseif quotaMet then string.format("> SHIFT #%d QUOTA MET! // READY", roundNum)
+				else string.format("> SHIFT #%d FAILED // RETRY", roundNum)
 			summaryStatsLbl.Text = string.format(
-				"> CLEARED: %d%% (%d/%d PIECES)\n> CUBE TOWER: %d CUBES (LAYER %d)\n> SHIFT BONUS: +$%d\n> EXIT TO LOBBY: COMING NEXT!",
+				"> QUOTA: %d/%d CUBES (%s) | YARD: %d%%\n> TOWER: %d CUBES (LAYER %d)\n> SHIFT BONUS: +$%d\n> SHIFT MVP: %s (%d BREAKS)",
+				roundCubes,
+				quotaCubes,
+				if quotaMet then "PASSED" else "MISSED",
 				pct,
-				math.max(0, (tonumber(data.Total) or 0) - (tonumber(data.Remaining) or 0)),
-				tonumber(data.Total) or 0,
 				cubes,
 				layers,
-				myBonus
+				myBonus,
+				mvpName,
+				mvpBreaks
 			)
-			RetroTheme.PlayGlitchIn(summaryCard, summaryPos, 0.06, if isClear then C.Cash else C.Alert)
+			RetroTheme.PlayGlitchIn(summaryCard, summaryPos, 0.06, if canAdvance then C.Cash else C.Alert)
 			showToast(
-				if isClear then string.format("YARD CLEARED! +$%d BONUS!", myBonus) else "TIME UP! SHIFT COMPLETE!",
-				if isClear then C.Cash else C.Alert
+				if canAdvance then string.format("SHIFT #%d COMPLETE! +$%d BONUS!", roundNum, myBonus) else "QUOTA MISSED! RETRY SHIFT!",
+				if canAdvance then C.Cash else C.Alert
 			)
 		end
 		refreshMatchHUD()
@@ -2283,32 +3081,44 @@ function HUDController.Init()
 		local ctx = GrabController.GetLookContext()
 
 		if ctx.Kind == "Scrap" then
+			local mut = if ctx.Target then (ctx.Target:GetAttribute("Mutation") :: string?) else nil
+			local mDef = if mut and mut ~= "None" then ScrapLoopMath.MUTATION_DEFS[mut :: ScrapLoopMath.MutationId] else nil
+			local promptCol = if mDef then Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3]) else C.Bright
 			crosshair.Size = UDim2.fromOffset(10, 10)
-			crosshair.BackgroundColor3 = C.Bright
+			crosshair.BackgroundColor3 = promptCol
 
 			hpTrack.Visible = false
-			targetFrame.Size = UDim2.fromOffset(276, 32)
-			targetLabel.TextColor3 = C.Bright
-			targetLabel.Text = if isTouch then "> [กดค้าง] ดูดเก็บ Scrap รอบตัว" else "> [E ค้าง] ดูดเก็บ Scrap รอบตัว"
-			showTargetPrompt("Scrap", ctx.Target, C.Amber)
+			targetFrame.Size = UDim2.fromOffset(if mDef then 320 else 276, 32)
+			targetLabel.TextColor3 = promptCol
+			targetLabel.Text = if mDef
+				then string.format("> [%s] %s", mDef.DisplayName, if isTouch then "[กดค้าง] เก็บ" else "[E ค้าง] ดูดเก็บ")
+				elseif isTouch then "> [กดค้าง] ดูดเก็บ Scrap รอบตัว"
+				else "> [E ค้าง] ดูดเก็บ Scrap รอบตัว"
+			showTargetPrompt("Scrap", ctx.Target, promptCol)
 
 			mobileActionBtn.Visible = showTouchAction
-			setMobileActionStyle("> ACT // [HOLD]", "COLLECT SCRAP", RetroTheme.Icons.Scrap, C.Bright)
+			setMobileActionStyle("> ACT // [HOLD]", "COLLECT SCRAP", RetroTheme.Icons.Scrap, promptCol)
 			return
 		end
 
 		if ctx.Kind == "TrashCube" then
+			local cMut = if ctx.Target then (ctx.Target:GetAttribute("CubeMutDisplay") :: string?) else nil
+			local cMult = if ctx.Target then (ctx.Target:GetAttribute("CubeMutMult") :: number?) else nil
+			local hasMut = typeof(cMut) == "string" and cMut ~= "NORMAL" and cMut ~= "None"
 			crosshair.Size = UDim2.fromOffset(10, 10)
-			crosshair.BackgroundColor3 = C.Cube
+			crosshair.BackgroundColor3 = if hasMut then C.Cash else C.Cube
 
 			hpTrack.Visible = false
-			targetFrame.Size = UDim2.fromOffset(290, 32)
-			targetLabel.TextColor3 = C.Cube
-			targetLabel.Text = if isTouch then "> [TAP] เก็บก้อนขยะเข้ากระเป๋า" else "> [E] เก็บก้อนขยะเข้ากระเป๋า"
-			showTargetPrompt("TrashCube", ctx.Target, C.Cube)
+			targetFrame.Size = UDim2.fromOffset(if hasMut then 346 else 290, 32)
+			targetLabel.TextColor3 = if hasMut then C.Cash else C.Cube
+			targetLabel.Text = if hasMut
+				then string.format("> %s [%s x%.1f]", if isTouch then "[TAP] เก็บ" else "[E] เก็บ", cMut, cMult or 1.0)
+				elseif isTouch then "> [TAP] เก็บก้อนขยะเข้ากระเป๋า"
+				else "> [E] เก็บก้อนขยะเข้ากระเป๋า"
+			showTargetPrompt("TrashCube", ctx.Target, if hasMut then C.Cash else C.Cube)
 
 			mobileActionBtn.Visible = showTouchAction
-			setMobileActionStyle("> ACT // [TAP]", "GRAB CUBE", RetroTheme.Icons.Cube, C.Cube)
+			setMobileActionStyle("> ACT // [TAP]", "GRAB CUBE", RetroTheme.Icons.Cube, if hasMut then C.Cash else C.Cube)
 			return
 		end
 
@@ -2403,16 +3213,23 @@ function HUDController.Init()
 			local hp = (hoveredTrash:GetAttribute("HP") :: number?) or 0
 			local maxHp = (hoveredTrash:GetAttribute("MaxHP") :: number?) or 1
 			local displayName = (hoveredTrash:GetAttribute("DisplayName") :: string?) or hoveredTrash.Name
+			local mut = hoveredTrash:GetAttribute("Mutation")
+			local mDef = if typeof(mut) == "string" and mut ~= "None"
+				then ScrapLoopMath.MUTATION_DEFS[mut :: ScrapLoopMath.MutationId]
+				else nil
+			local promptCol = if mDef then Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3]) else C.Amber
 
 			crosshair.Size = UDim2.fromOffset(10, 10)
-			crosshair.BackgroundColor3 = C.Bright
+			crosshair.BackgroundColor3 = if mDef then promptCol else C.Bright
 
 			hpTrack.Visible = true
-			targetFrame.Size = UDim2.fromOffset(276, 48)
-			targetLabel.TextColor3 = C.Bright
-			targetLabel.Text = string.format("%s [%d/%d]", string.upper(displayName), hp, maxHp)
+			targetFrame.Size = UDim2.fromOffset(if mDef then 320 else 276, 48)
+			targetLabel.TextColor3 = if mDef then promptCol else C.Bright
+			targetLabel.Text = if mDef
+				then string.format("[%s x%.2f] %s [%d/%d]", mDef.DisplayName, mDef.Multiplier, string.upper(displayName), hp, maxHp)
+				else string.format("%s [%d/%d]", string.upper(displayName), hp, maxHp)
 			hpFill.Size = UDim2.fromScale(math.clamp(hp / math.max(maxHp, 1), 0, 1), 1)
-			showTargetPrompt("Trash", hoveredTrash, C.Amber)
+			showTargetPrompt("Trash", hoveredTrash, promptCol)
 			return
 		end
 

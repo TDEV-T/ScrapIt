@@ -441,10 +441,10 @@ function AtmosphereController.Init()
 
 		if bedsReady then
 			if desertWind then
-				desertWind.Volume = 0.055 + gust * 0.055
+				desertWind.Volume = 0.075 + gust * 0.06
 			end
 			if windHowl then
-				windHowl.Volume = 0.02 + gust * 0.045
+				windHowl.Volume = 0.02 + gust * 0.04
 			end
 			if windRumble then
 				windRumble.Volume = 0.025 + gust * 0.018

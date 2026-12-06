@@ -15,6 +15,9 @@ RetroTheme.Colors = {
 	Cash = Color3.fromRGB(224, 248, 116),
 	Cube = Color3.fromRGB(255, 198, 72),
 	Flash = Color3.fromRGB(255, 246, 200),
+	Tech = Color3.fromRGB(98, 240, 255),
+	Battery = Color3.fromRGB(132, 255, 146),
+	Overdrive = Color3.fromRGB(255, 146, 66),
 }
 
 RetroTheme.Fonts = {

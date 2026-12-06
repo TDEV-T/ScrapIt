@@ -10,9 +10,11 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local TrashTypes = require(Shared:WaitForChild("TrashTypes"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
+local QuestService = require(script.Parent:WaitForChild("QuestService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 
 local TrashService = {}
@@ -129,6 +131,13 @@ local totalYardPieces = 0
 local brokenYardPieces = 0
 local collapseScheduled = false
 local genToken = 0
+
+type PlayerBreakState = {
+	Combo: number,
+	LastBreakAt: number,
+	HitCounter: number,
+}
+local playerBreakState: { [Player]: PlayerBreakState } = {}
 
 local prototypesByName: { [string]: BasePart }? = nil
 local onProgressCallback: ((remaining: number, total: number, breaker: Player?) -> ())? = nil
@@ -665,6 +674,66 @@ local function applyDamageBatch(
 			local minDrop = (piece:GetAttribute("ScrapDropMin") :: number?) or 1
 			local maxDrop = (piece:GetAttribute("ScrapDropMax") :: number?) or minDrop
 			local dropCount = math.random(minDrop, math.max(minDrop, maxDrop))
+
+			local isOverdrive = false
+			local rareBonus = 0
+			local lowPowerRisk = false
+			local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+			local biome = (piece:GetAttribute("Biome") :: string?) or "MetalStrata"
+			local tierWeight = if piece:GetAttribute("IsHeavy") == true then 2 else 1
+			local deepYard = (Vector3.new(fxPos.X, 0, fxPos.Z)).Magnitude >= Config.DEEP_YARD_DISTANCE
+
+			if breaker and breaker.Parent then
+				local bState = playerBreakState[breaker]
+				if not bState then
+					bState = { Combo = 0, LastBreakAt = 0, HitCounter = 0 }
+					playerBreakState[breaker] = bState
+				end
+				local now = workspace:GetServerTimeNow()
+				bState.Combo = ScrapLoopMath.ComputeComboState(bState.Combo, now - bState.LastBreakAt)
+				bState.LastBreakAt = now
+
+				local odUntil = (breaker:GetAttribute("OverdriveUntil") :: number?) or 0
+				isOverdrive = odUntil > now
+				if ScrapLoopMath.ShouldTriggerOverdrive(bState.Combo) then
+					local newUntil = now + ScrapLoopMath.OVERDRIVE_DURATION_SEC
+					breaker:SetAttribute("OverdriveUntil", newUntil)
+					isOverdrive = true
+				end
+				breaker:SetAttribute("BreakCombo", bState.Combo)
+				Remotes.Get("OverdriveUpdated"):FireClient(breaker, bState.Combo, (breaker:GetAttribute("OverdriveUntil") :: number?) or 0)
+
+				local totalBreaks = (breaker:GetAttribute("TotalBreaks") :: number?) or 0
+				breaker:SetAttribute("TotalBreaks", totalBreaks + 1)
+				QuestService.RecordProgress(breaker, "BreakPieces", 1)
+				QuestService.RecordProgress(breaker, "MaxCombo", bState.Combo, true)
+				if piece:GetAttribute("IsHeavy") == true then
+					QuestService.RecordProgress(breaker, "BreakHeavy", 1)
+				end
+
+				local pStats = UpgradeConfig.GetPlayerStats(breaker)
+				rareBonus = pStats.RareChanceBonus + (if isOverdrive then 0.06 else 0)
+				lowPowerRisk = breaker:GetAttribute("LowPowerRisk") == true
+			end
+
+			if isOverdrive then
+				dropCount = math.max(dropCount + 1, math.round(dropCount * 1.5))
+			end
+
+			local specialKind = ScrapLoopMath.RollSpecialScrapKind(
+				math.random(),
+				tierWeight,
+				biome,
+				roundNum,
+				lowPowerRisk,
+				deepYard,
+				rareBonus
+			)
+			local pieceMut = (piece:GetAttribute("Mutation") :: string?) or "None"
+			if pieceMut == "None" and isOverdrive and math.random() < 0.14 then
+				pieceMut = ScrapLoopMath.RollPieceMutation(math.random() * 0.35, biome, roundNum, tierWeight > 1, deepYard, lowPowerRisk, 0.1)
+			end
+
 			local outDir = -punchDir
 			local dropOrigin = fxPos + outDir * 1.4 + Vector3.new(0, 0.75, 0)
 			markPieceBroken(rec)
@@ -674,7 +743,7 @@ local function applyDamageBatch(
 				table.insert(dropPoints, dropOrigin)
 				totalBatchScrap += dropCount
 			else
-				ScrapService.SpawnBurst(dropOrigin, math.min(dropCount, 10))
+				ScrapService.SpawnBurst(dropOrigin, math.min(dropCount, 10), specialKind, pieceMut :: ScrapLoopMath.MutationId)
 			end
 		elseif useBatchRemote and #damagedParts < 24 then
 			table.insert(damagedParts, piece)
@@ -712,7 +781,10 @@ local function applyDamageBatch(
 		)
 
 		if totalBatchScrap > 0 and #dropPoints > 0 then
-			ScrapService.SpawnBatchBurst(dropPoints, totalBatchScrap)
+			local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+			local batchSpecial = ScrapLoopMath.RollSpecialScrapKind(math.random(), 2, "Industrial", roundNum, false, false, 0.05)
+			local batchMut = ScrapLoopMath.RollPieceMutation(math.random(), "Industrial", roundNum, true, false, false, 0.06)
+			ScrapService.SpawnBatchBurst(dropPoints, totalBatchScrap, batchSpecial, batchMut)
 		end
 	end
 
@@ -762,7 +834,9 @@ end
 local function initPieceInstance(
 	piece: BasePart,
 	layer: number,
-	groundY: number
+	groundY: number,
+	biome: string?,
+	hpScale: number?
 ): PieceRecord
 	local pSpec = TrashTypes.GetPieceSpec(piece.Name)
 	local halfXZ = math.max(piece.Size.X, piece.Size.Z) * 0.45
@@ -776,12 +850,34 @@ local function initPieceInstance(
 	piece.CastShadow = maxDim >= 15.0 and layer <= 3
 
 	local isMegaBoulder = maxDim >= 13.5 and piece.Name:sub(1, 12) == "LP_ScrapCube"
-	local hpVal = if isMegaBoulder then math.min(18, math.round(pSpec.MaxHP * 1.75)) else pSpec.MaxHP
+	local isHeavy = pSpec.MaxHP >= 6 or isMegaBoulder
+	local baseHp = if isMegaBoulder then math.min(18, math.round(pSpec.MaxHP * 1.75)) else pSpec.MaxHP
+	local hpVal = math.max(1, math.round(baseHp * (hpScale or 1)))
 	local dropMin = if isMegaBoulder then pSpec.ScrapDropMin + 1 else pSpec.ScrapDropMin
 	local dropMax = if isMegaBoulder then pSpec.ScrapDropMax + 2 else pSpec.ScrapDropMax
 
+	local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+	local posXZ = Vector3.new(piece.Position.X, 0, piece.Position.Z)
+	local mutation = ScrapLoopMath.RollPieceMutation(
+		math.random(),
+		biome or "MetalStrata",
+		roundNum,
+		isHeavy,
+		posXZ.Magnitude >= Config.DEEP_YARD_DISTANCE,
+		false,
+		0
+	)
+	if mutation ~= "None" then
+		local mDef = ScrapLoopMath.MUTATION_DEFS[mutation]
+		local mCol = Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3])
+		piece.Color = piece.Color:Lerp(mCol, 0.34)
+	end
+
 	piece:SetAttribute("TrashType", pSpec.TrashTypeId)
 	piece:SetAttribute("DisplayName", pSpec.DisplayName)
+	piece:SetAttribute("Biome", biome or "MetalStrata")
+	piece:SetAttribute("Mutation", mutation)
+	piece:SetAttribute("IsHeavy", isHeavy)
 	piece:SetAttribute("HP", hpVal)
 	piece:SetAttribute("MaxHP", hpVal)
 	piece:SetAttribute("ScrapDropMin", dropMin)
@@ -813,13 +909,13 @@ local function initPieceInstance(
 	return rec
 end
 
-local function registerStudioModel(model: Model): number
+local function registerStudioModel(model: Model, hpScale: number?): number
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") and desc.Transparency < 0.99 then
 			local gy = sampleGroundY(desc.Position.X, desc.Position.Z)
 			local layerAttr = desc:GetAttribute("Layer")
 			local layer = if typeof(layerAttr) == "number" then layerAttr else 1
-			initPieceInstance(desc, layer, gy)
+			initPieceInstance(desc, layer, gy, "MetalStrata", hpScale)
 		end
 	end
 
@@ -843,8 +939,9 @@ local function ensureTrashFolder(): Folder
 	return trashFolder
 end
 
-function TrashService.SpawnFullYardMountains(): number
+function TrashService.SpawnFullYardMountains(roundNum: number?): number
 	TrashService.ClearYard()
+	local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum or 1)
 	local folder = ensureTrashFolder()
 
 	-- Prefer the Studio-built JunkYardMountains template when present
@@ -852,7 +949,7 @@ function TrashService.SpawnFullYardMountains(): number
 		local clone = studioTemplateModel:Clone()
 		clone.Parent = folder
 		yardModel = clone
-		return registerStudioModel(clone)
+		return registerStudioModel(clone, roundSpec.HpScale)
 	end
 
 	local protos = loadPrototypes()
@@ -1027,22 +1124,24 @@ function TrashService.SpawnFullYardMountains(): number
 				)
 				piece.Parent = model
 
-				initPieceInstance(piece, layerIdx, floorY)
+				initPieceInstance(piece, layerIdx, floorY, biome, roundSpec.HpScale)
 				maybeYield()
 			end
 		end
 	end
 
-	-- Layers 1-6: Broad jagged landfill mountains climbing up to 65-75 studs on the 5 peaks
-	tryPlaceLayer(16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
-	tryPlaceLayer(16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
-	tryPlaceLayer(16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
-	tryPlaceLayer(17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
-	tryPlaceLayer(17, 3, 36.0, 5, 0.75, 0.58, 0.54, true)
-	tryPlaceLayer(18, 10, 46.0, 6, 0.78, 0.65, 0.50, true)
+	-- Layers 1-6: Broad jagged landfill mountains (Round 1 trims top layers for achievable first win)
+	tryPlaceLayer(if roundSpec.Round == 1 then 20 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
+	tryPlaceLayer(if roundSpec.Round == 1 then 20 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
+	tryPlaceLayer(if roundSpec.Round == 1 then 21 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
+	tryPlaceLayer(if roundSpec.Round == 1 then 22 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
+	if roundSpec.Round >= 2 then
+		tryPlaceLayer(17, 3, 36.0, 5, 0.75, 0.58, 0.54, true)
+		tryPlaceLayer(18, 10, 46.0, 6, 0.78, 0.65, 0.50, true)
+	end
 
 	-- Layer 7: Slope-aligned crumpled sheet/strata skin + recognizable small/medium junk scatter
-	local SURFACE_SCATTER = 560
+	local SURFACE_SCATTER = if roundSpec.Round == 1 then 240 else 560
 	for _ = 1, SURFACE_SCATTER do
 		if genToken ~= token then
 			return 0
@@ -1091,7 +1190,7 @@ function TrashService.SpawnFullYardMountains(): number
 		)
 		piece.Parent = model
 
-		initPieceInstance(piece, 7, floorY)
+		initPieceInstance(piece, 7, floorY, biome, roundSpec.HpScale)
 		maybeYield()
 	end
 
@@ -1308,14 +1407,16 @@ function TrashService.Init()
 	local punchRemote = Remotes.Get("PunchHit")
 	local damagedRemote = Remotes.Get("TrashDamaged")
 
-	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown)
+	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown, rawIsBarrage: unknown)
 		if typeof(targetInstance) ~= "Instance" then
 			return
 		end
 
 		local stats = UpgradeConfig.GetPlayerStats(player)
+		local isBarrage = (rawIsBarrage == true) and stats.BarrageUnlocked
+		local effectiveCooldown = if isBarrage then stats.BarrageCooldown else stats.PunchCooldown
 		local now = os.clock()
-		if lastPunchTime[player] and now - lastPunchTime[player] < stats.PunchCooldown * 0.72 then
+		if lastPunchTime[player] and now - lastPunchTime[player] < effectiveCooldown * 0.72 then
 			return
 		end
 		lastPunchTime[player] = now
@@ -1369,7 +1470,17 @@ function TrashService.Init()
 			local damage = stats.PunchDamage
 			damagePiece(targetInstance, damage, root.Position, player)
 
-			if stats.PunchCleaveCount > 0 then
+			local bState = playerBreakState[player]
+			if not bState then
+				bState = { Combo = 0, LastBreakAt = 0, HitCounter = 0 }
+				playerBreakState[player] = bState
+			end
+			bState.HitCounter += 1
+
+			local cleaveCount = stats.PunchCleaveCount + (if isBarrage then stats.BarrageCleaveBonus else 0)
+			if stats.ChainEveryNHits > 0 and bState.HitCounter % stats.ChainEveryNHits == 0 then
+				TrashService.DamageArea(fxPos, 13.0, math.max(2, math.round(damage * 0.9)), root.Position, player, 6)
+			elseif cleaveCount > 0 then
 				-- Spatial-grid splash lookup instead of scanning the entire yard
 				local rCell = math.ceil((stats.PunchCleaveRadius + 16) / GRID_CELL_SIZE)
 				local cx0, cz0 = cellCoords(fxPos.X, fxPos.Z)
@@ -1399,7 +1510,7 @@ function TrashService.Init()
 					end)
 
 					local splashDmg = math.max(1, math.floor(damage * 0.75))
-					local cleaveLimit = math.min(stats.PunchCleaveCount, #neighbors)
+					local cleaveLimit = math.min(cleaveCount, #neighbors)
 					local splashTargets: { PieceRecord } = table.create(cleaveLimit)
 					for idx = 1, cleaveLimit do
 						splashTargets[idx] = neighbors[idx].rec
@@ -1412,6 +1523,7 @@ function TrashService.Init()
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastPunchTime[player] = nil
+		playerBreakState[player] = nil
 	end)
 end
 

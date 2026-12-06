@@ -141,9 +141,9 @@ function SfxPlayer.Init()
 		musicEq.Name = "WarmMusicEQ"
 		musicEq.Parent = musicGroup
 	end
-	musicEq.HighGain = -4.0
-	musicEq.MidGain = 0.5
-	musicEq.LowGain = 2.0
+	musicEq.HighGain = -2.5
+	musicEq.MidGain = 0
+	musicEq.LowGain = 1.5
 
 	musicGroupRef = musicGroup
 

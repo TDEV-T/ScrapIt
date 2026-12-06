@@ -38,13 +38,26 @@ export type PlayerUpgradeStats = {
 	WalkSpeed: number,
 	CompactDuration: number,
 	CubeReward: number,
+	BulkFeedCount: number,
 	MaxPower: number,
 	PowerChargePerSec: number,
 	PowerDrainPerSec: number,
+	RareChanceBonus: number,
+	PullOnBreakRadius: number,
+	ChainEveryNHits: number,
+	EquippedFist: string,
+	EquippedClass: ScrapLoopMath.ClassId,
+	BarrageUnlocked: boolean,
+	BarrageVisualInterval: number,
+	BarrageCooldown: number,
+	BarrageAnimSpeedMult: number,
+	BarrageCleaveBonus: number,
+	BarrageRampHits: number,
 }
 
 export type BotUpgradeStats = {
 	Owned: boolean,
+	BotCount: number,
 	CargoCapacity: number,
 	HarvestDamage: number,
 	MoveSpeed: number,
@@ -52,6 +65,7 @@ export type BotUpgradeStats = {
 }
 
 local Config = require(script.Parent:WaitForChild("Config"))
+local ScrapLoopMath = require(script.Parent:WaitForChild("ScrapLoopMath"))
 
 local UpgradeConfig = {}
 
@@ -81,6 +95,7 @@ local WALK_SPEED = { 16, 18.5, 21, 23.5, 26, 28.5, 31, 34 }
 local PUNCH_COOLDOWN = { 0.25, 0.22, 0.195, 0.175, 0.155, 0.14, 0.125, 0.11 }
 local COMPACT_DURATION = { 2.2, 1.85, 1.55, 1.25, 1.0, 0.8, 0.62, 0.48 }
 local CUBE_REWARD = { 25, 34, 46, 62, 85, 115, 155, 210 }
+local BULK_FEED_COUNT = { 1, 2, 3, 4, 5, 6, 8, 10 }
 local MAX_POWER = { 100, 130, 165, 205, 250, 300, 360, 430 }
 local POWER_CHARGE = { 25, 32, 40, 50, 62, 76, 92, 110 }
 local POWER_DRAIN_MULT = { 1.0, 0.88, 0.76, 0.65, 0.55, 0.46, 0.38, 0.30 }
@@ -100,7 +115,7 @@ UpgradeConfig.DEFS = {
 		Costs = { 25, 65, 140, 280, 540, 980, 1700, 2900, 4800 },
 		ValuesText = {
 			"1 DMG", "2 DMG (1-HIT LT)", "3 DMG +1 AOE", "4 DMG +1 AOE", "6 DMG +2 AOE",
-			"8 DMG +2 AOE", "11 DMG +3 AOE", "15 DMG +3 AOE", "20 DMG +4 AOE", "26 DMG +5 AOE",
+			"8 DMG +2 AOE", "11 DMG +3 AOE", "15 DMG +3 AOE", "20 DMG +4 AOE", "26 DMG +5 AOE [BARRAGE]",
 		},
 	},
 	ScrapBag = {
@@ -155,12 +170,12 @@ UpgradeConfig.DEFS = {
 		Id = "Crusher",
 		Category = "Status",
 		Tag = "CRS",
-		Name = "CRUSHER + $",
+		Name = "CRUSHER + BULK",
 		MaxLevel = #CUBE_REWARD,
 		Costs = { 45, 115, 260, 540, 1050, 1950, 3500 },
 		ValuesText = {
-			"$25 / 2.2s", "$34 / 1.85s", "$46 / 1.55s", "$62 / 1.25s",
-			"$85 / 1.00s", "$115 / 0.80s", "$155 / 0.62s", "$210 / 0.48s",
+			"$25 / 1x FEED", "$34 / 2x FEED", "$46 / 3x FEED", "$62 / 4x FEED",
+			"$85 / 5x FEED", "$115 / 6x FEED", "$155 / 8x FEED", "$210 / 10x FEED",
 		},
 	},
 	Battery = {
@@ -191,10 +206,10 @@ UpgradeConfig.DEFS = {
 		Id = "BotUnit",
 		Category = "Ability",
 		Tag = "BOT",
-		Name = "SCRAPBOT UNIT",
-		MaxLevel = 2,
-		Costs = { 120 },
-		ValuesText = { "LOCKED (MAX 1)", "ACTIVE (AUTO)" },
+		Name = "SCRAPBOT SQUAD",
+		MaxLevel = 4,
+		Costs = { 100, 420, 1250 },
+		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	BotPower = {
 		Id = "BotPower",
@@ -272,6 +287,46 @@ function UpgradeConfig.GetCheapestAffordableCost(player: Player): (number?, bool
 	return cheapest, canBuyAny
 end
 
+function UpgradeConfig.GetEquippedFist(player: Player): ScrapLoopMath.FistId
+	local raw = player:GetAttribute("EquippedFist")
+	if typeof(raw) == "string" and ScrapLoopMath.FIST_DEFS[raw :: ScrapLoopMath.FistId] then
+		return raw :: ScrapLoopMath.FistId
+	end
+	return "Boxing"
+end
+
+function UpgradeConfig.IsFistOwned(player: Player, fistId: ScrapLoopMath.FistId): boolean
+	if fistId == "Boxing" then
+		return true
+	end
+	return player:GetAttribute("Fist_" .. fistId) == true
+end
+
+function UpgradeConfig.GetEquippedClass(player: Player): ScrapLoopMath.ClassId
+	local raw = player:GetAttribute("EquippedClass")
+	if typeof(raw) == "string" and ScrapLoopMath.CLASS_DEFS[raw :: ScrapLoopMath.ClassId] then
+		return raw :: ScrapLoopMath.ClassId
+	end
+	return "Fighter"
+end
+
+function UpgradeConfig.IsClassOwned(player: Player, classId: ScrapLoopMath.ClassId): boolean
+	if classId == "Fighter" then
+		return true
+	end
+	return player:GetAttribute("Class_" .. classId) == true
+end
+
+function UpgradeConfig.GetDiscoveredCount(player: Player): number
+	local count = 0
+	for _, kind in ScrapLoopMath.SPECIAL_ORDER do
+		if kind == "Standard" or player:GetAttribute("Dex_" .. kind) == true then
+			count += 1
+		end
+	end
+	return count
+end
+
 function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 	local pwr = UpgradeConfig.GetLevel(player, "Power")
 	local bag = UpgradeConfig.GetLevel(player, "ScrapBag")
@@ -282,21 +337,52 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 	local bat = UpgradeConfig.GetLevel(player, "Battery")
 	local eco = UpgradeConfig.GetLevel(player, "PowerSaver")
 
+	local fistId = UpgradeConfig.GetEquippedFist(player)
+	local fist = ScrapLoopMath.FIST_DEFS[fistId] or ScrapLoopMath.FIST_DEFS.Boxing
+	local classId = UpgradeConfig.GetEquippedClass(player)
+
+	local odUntil = (player:GetAttribute("OverdriveUntil") :: number?) or 0
+	local isOverdrive = odUntil > workspace:GetServerTimeNow()
+	local odDmg = if isOverdrive then 1 else 0
+	local odSpeed = if isOverdrive then Config.OVERDRIVE_WALK_SPEED_BONUS else 0
+	local odCdMult = if isOverdrive then Config.OVERDRIVE_COOLDOWN_MULT else 1.0
+
+	local barrageSpec = ScrapLoopMath.GetClassBarrageSpec(
+		classId,
+		pwr,
+		UpgradeConfig.DEFS.Power.MaxLevel,
+		trb,
+		UpgradeConfig.DEFS.Turbo.MaxLevel,
+		isOverdrive
+	)
+
 	return {
-		PunchDamage = PUNCH_DAMAGE[pwr],
-		PunchCleaveCount = PUNCH_CLEAVE[pwr],
-		PunchCleaveRadius = 7.5,
-		PunchCooldown = PUNCH_COOLDOWN[trb],
+		PunchDamage = PUNCH_DAMAGE[pwr] + fist.DamageBonus + odDmg,
+		PunchCleaveCount = PUNCH_CLEAVE[pwr] + fist.CleaveBonus,
+		PunchCleaveRadius = 7.5 + fist.CleaveRadiusBonus,
+		PunchCooldown = PUNCH_COOLDOWN[trb] * odCdMult,
 		MaxScrap = MAX_SCRAP[bag],
 		MaxCubes = MAX_CUBES[rck],
 		MagnetRadius = MAGNET_RADIUS[mag],
 		InteractRange = INTERACT_RANGE[mag],
-		WalkSpeed = WALK_SPEED[trb],
+		WalkSpeed = WALK_SPEED[trb] + odSpeed,
 		CompactDuration = COMPACT_DURATION[crs],
 		CubeReward = CUBE_REWARD[crs],
+		BulkFeedCount = BULK_FEED_COUNT[crs],
 		MaxPower = MAX_POWER[bat],
 		PowerChargePerSec = POWER_CHARGE[bat],
 		PowerDrainPerSec = Config.POWER_DRAIN_PER_SEC * POWER_DRAIN_MULT[eco],
+		RareChanceBonus = fist.RareChanceBonus,
+		PullOnBreakRadius = fist.PullOnBreakRadius,
+		ChainEveryNHits = fist.ChainEveryNHits,
+		EquippedFist = fistId,
+		EquippedClass = classId,
+		BarrageUnlocked = barrageSpec.Unlocked,
+		BarrageVisualInterval = barrageSpec.VisualInterval,
+		BarrageCooldown = barrageSpec.ServerCooldown,
+		BarrageAnimSpeedMult = barrageSpec.AnimSpeedMult,
+		BarrageCleaveBonus = barrageSpec.CleaveBonus,
+		BarrageRampHits = barrageSpec.RampHitsNeeded,
 	}
 end
 
@@ -304,9 +390,14 @@ function UpgradeConfig.GetBotStats(player: Player): BotUpgradeStats
 	local unitLvl = UpgradeConfig.GetLevel(player, "BotUnit")
 	local pwr = UpgradeConfig.GetLevel(player, "BotPower")
 	local spd = UpgradeConfig.GetLevel(player, "BotSpeed")
+	local botCount = math.max(0, unitLvl - 1)
+	if botCount == 0 and player:GetAttribute("Bot_Owned") == true then
+		botCount = 1
+	end
 
 	return {
-		Owned = unitLvl >= 2 or player:GetAttribute("Bot_Owned") == true,
+		Owned = botCount > 0,
+		BotCount = math.min(Config.BOT_MAX_COUNT, botCount),
 		CargoCapacity = BOT_CAPACITY[pwr],
 		HarvestDamage = BOT_HARVEST_DMG[pwr],
 		MoveSpeed = BOT_MOVE_SPEED[spd],

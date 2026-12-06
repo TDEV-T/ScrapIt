@@ -1,5 +1,6 @@
 --!strict
 -- Server-owned battery: charge while standing on the PowerDock, drain elsewhere during an active run.
+-- Exposes LowPowerRisk bonus luck when battery <= 45% off-dock, and drops 35% loose scrap on 0-battery shutdown.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PowerService = {}
@@ -21,17 +23,30 @@ local function isOnDock(position: Vector3): boolean
 	return flat.Magnitude <= pad.Size.Z / 2 -- Pad is a lying cylinder: X is height, Z is diameter
 end
 
+function PowerService.RestorePower(player: Player, amount: number): number
+	if not player.Parent or amount <= 0 then
+		return 0
+	end
+	local stats = UpgradeConfig.GetPlayerStats(player)
+	local cur = (player:GetAttribute("Power") :: number?) or stats.MaxPower
+	local nextPwr = math.min(stats.MaxPower, cur + amount)
+	player:SetAttribute("Power", nextPwr)
+	return nextPwr - cur
+end
+
 local function initPlayerPower(player: Player)
 	local stats = UpgradeConfig.GetPlayerStats(player)
 	player:SetAttribute("MaxPower", stats.MaxPower)
 	player:SetAttribute("Power", stats.MaxPower)
 	player:SetAttribute("PowerCharging", false)
+	player:SetAttribute("LowPowerRisk", false)
 
 	player.CharacterAdded:Connect(function()
 		local curStats = UpgradeConfig.GetPlayerStats(player)
 		player:SetAttribute("MaxPower", curStats.MaxPower)
 		player:SetAttribute("Power", curStats.MaxPower)
 		player:SetAttribute("PowerCharging", false)
+		player:SetAttribute("LowPowerRisk", false)
 	end)
 
 	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("Battery")):Connect(function()
@@ -80,7 +95,20 @@ function PowerService.Init()
 
 			power = math.clamp(power, 0, maxPower)
 			player:SetAttribute("Power", power)
+
+			local risk = (not onDock) and active and (power / math.max(1, maxPower) <= Config.LOW_POWER_RISK_RATIO)
+			if player:GetAttribute("LowPowerRisk") ~= risk then
+				player:SetAttribute("LowPowerRisk", risk)
+			end
+
 			if power <= 0 then
+				local curScrap = (player:GetAttribute("Scrap") :: number?) or 0
+				local loss = ScrapLoopMath.ComputeBatteryDeathScrapLoss(curScrap)
+				if loss > 0 then
+					player:SetAttribute("Scrap", math.max(0, curScrap - loss))
+					player:SetAttribute("BagFullWarn", string.format("BATTERY DEAD! LOST %d LOOSE SCRAP!", loss))
+					player:SetAttribute("BagFullWarnAt", os.clock())
+				end
 				humanoid.Health = 0
 			end
 		end

@@ -10,16 +10,21 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
+local QuestService = require(script.Parent:WaitForChild("QuestService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 
 local CompactorService = {}
 
 local storedScrap = 0
+local storedValueUnits = 0
+local storedMutations: { [string]: number } = {}
 local state: "Idle" | "Compacting" = "Idle"
 local lastFeeder: Player? = nil
 local compactorEpoch = 0
+local roundCubesStacked = 0
 
 local compactorModel: Model?
 local hopperZone: BasePart?
@@ -157,24 +162,46 @@ local function computeGridSlotCFrame(indexOneBased: number): CFrame?
 	return gridBasePart.CFrame * CFrame.new(localX, localY, localZ) * CFrame.Angles(0, slightYaw, 0)
 end
 
-local function spawnTrashCube()
+local function spawnTrashCube(batchValueUnits: number, mutRes: ScrapLoopMath.CubeMutationResult)
 	if not ejectPoint then
 		return
 	end
 
-	local cube = newCube(3.2)
+	local hasMut = mutRes.CubeKind ~= "None"
+	local isGolden = hasMut or (batchValueUnits / math.max(1, Config.COMPACTOR_CAPACITY)) >= 1.45
+	local cube = newCube(if mutRes.IsHybrid then 3.75 elseif isGolden then 3.55 else 3.2)
 	cube.CFrame = ejectPoint.CFrame * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
+	if hasMut then
+		cube.Color = Color3.fromRGB(mutRes.ColorRGB[1], mutRes.ColorRGB[2], mutRes.ColorRGB[3])
+	elseif isGolden then
+		cube.Color = Color3.fromRGB(255, 214, 72)
+	end
+
+	cube:SetAttribute("CubeValueUnits", math.max(Config.COMPACTOR_CAPACITY, batchValueUnits))
+	cube:SetAttribute("IsGoldenCube", isGolden)
+	cube:SetAttribute("CubeMutation", mutRes.CubeKind)
+	cube:SetAttribute("Mutation", mutRes.CubeKind)
+	cube:SetAttribute("CubeMutDisplay", mutRes.DisplayName)
+	cube:SetAttribute("CubeMutMult", mutRes.Multiplier)
+	cube:SetAttribute("CubeIsHybrid", mutRes.IsHybrid)
 
 	CollectionService:AddTag(cube, "TrashCube")
-	local cubeHL = Instance.new("Highlight")
-	cubeHL.Name = "CubeGlow"
-	cubeHL.FillColor = Color3.fromRGB(164, 245, 206)
-	cubeHL.FillTransparency = 0.86
-	cubeHL.OutlineColor = Color3.fromRGB(168, 255, 214)
-	cubeHL.OutlineTransparency = 0.25
-	cubeHL.Parent = cube
+	if not hasMut then
+		local cubeHL = Instance.new("Highlight")
+		cubeHL.Name = "CubeGlow"
+		cubeHL.FillColor = if isGolden then Color3.fromRGB(255, 224, 96) else Color3.fromRGB(164, 245, 206)
+		cubeHL.FillTransparency = if isGolden then 0.52 else 0.86
+		cubeHL.OutlineColor = if isGolden then Color3.fromRGB(255, 245, 175) else Color3.fromRGB(168, 255, 214)
+		cubeHL.OutlineTransparency = if isGolden then 0.05 else 0.25
+		cubeHL.Parent = cube
+	end
 	cube.Parent = workspace
+
+	if compactorModel and hasMut then
+		compactorModel:SetAttribute("LastForgedCubeLabel", string.format("%s CUBE (x%.1f)", mutRes.DisplayName, mutRes.Multiplier))
+		compactorModel:SetAttribute("LastForgedCubeAt", os.clock())
+	end
 
 	local forward = ejectPoint.CFrame.LookVector
 	cube.AssemblyLinearVelocity = forward * Config.CUBE_EJECT_SPEED + Vector3.new(0, 10, 0)
@@ -196,7 +223,25 @@ local function runCompactCycle()
 
 	local myEpoch = compactorEpoch
 	state = "Compacting"
+	local batchShare = if storedScrap > 0
+		then math.max(Config.COMPACTOR_CAPACITY, math.round(storedValueUnits * (Config.COMPACTOR_CAPACITY / storedScrap)))
+		else Config.COMPACTOR_CAPACITY
+
+	local batchMuts: { [string]: number } = {}
+	local budget = Config.COMPACTOR_CAPACITY
+	for _, mid in ScrapLoopMath.MUTATION_ORDER do
+		local cnt = storedMutations[mid] or 0
+		if cnt > 0 and budget > 0 then
+			local take = math.min(cnt, budget)
+			batchMuts[mid] = take
+			storedMutations[mid] = cnt - take
+			budget -= take
+		end
+	end
+	local mutRes = ScrapLoopMath.ResolveCompactorCubeMutation(batchMuts, Config.COMPACTOR_CAPACITY)
+
 	storedScrap -= Config.COMPACTOR_CAPACITY
+	storedValueUnits = math.max(storedScrap, storedValueUnits - batchShare)
 	updateDisplay()
 
 	local compactDuration = Config.COMPACT_DURATION
@@ -321,7 +366,7 @@ local function runCompactCycle()
 		return
 	end
 
-	spawnTrashCube()
+	spawnTrashCube(batchShare, mutRes)
 	state = "Idle"
 	updateDisplay()
 
@@ -330,15 +375,42 @@ local function runCompactCycle()
 	end
 end
 
-local function feedOneScrap(player: Player?): boolean
+local function feedBatch(
+	player: Player?,
+	maxCount: number,
+	valueUnits: number?,
+	mutBatch: { [string]: number }?
+): number
 	-- Enforce strict quota (10 scrap per cube) and lock during active crush cycle
 	if state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY then
-		return false
+		return 0
+	end
+	local space = Config.COMPACTOR_CAPACITY - storedScrap
+	local accepted = math.clamp(math.floor(maxCount), 0, space)
+	if accepted <= 0 then
+		return 0
 	end
 	if player then
 		lastFeeder = player
 	end
-	storedScrap += 1
+	storedScrap += accepted
+	local addUnits = math.max(accepted, math.floor(valueUnits or accepted))
+	storedValueUnits += addUnits
+
+	if mutBatch then
+		local mutLeft = accepted
+		for _, mid in ScrapLoopMath.MUTATION_ORDER do
+			if mutLeft <= 0 then
+				break
+			end
+			local c = mutBatch[mid] or 0
+			if c > 0 then
+				local take = math.min(c, mutLeft)
+				storedMutations[mid] = (storedMutations[mid] or 0) + take
+				mutLeft -= take
+			end
+		end
+	end
 	updateDisplay()
 
 	if storedScrap < Config.COMPACTOR_CAPACITY and hopperBinPart and hopperRestCFrame then
@@ -363,19 +435,36 @@ local function feedOneScrap(player: Player?): boolean
 	if storedScrap >= Config.COMPACTOR_CAPACITY then
 		task.spawn(runCompactCycle)
 	end
-	return true
+	return accepted
+end
+
+local function feedOneScrap(player: Player?): boolean
+	return feedBatch(player, 1, 1) > 0
 end
 
 function CompactorService.IsBusy(): boolean
 	return state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY
 end
 
-function CompactorService.FeedFromBot(player: Player?): boolean
-	return feedOneScrap(player)
+function CompactorService.FeedFromBot(player: Player?, valueUnits: number?, mutId: string?): boolean
+	local batch: { [string]: number }? = nil
+	if mutId and mutId ~= "None" then
+		batch = { [mutId] = 1 }
+	end
+	return feedBatch(player, 1, valueUnits or 1, batch) > 0
 end
 
 function CompactorService.GetStackedCount(): number
 	return totalStackedCubes
+end
+
+function CompactorService.GetRoundCubesStacked(): number
+	return roundCubesStacked
+end
+
+function CompactorService.ResetRoundCubes()
+	roundCubesStacked = 0
+	ReplicatedStorage:SetAttribute("RoundCubesStacked", 0)
 end
 
 function CompactorService.GetStackedLayers(): number
@@ -433,6 +522,8 @@ function CompactorService.ResetForNewMatch(clearGrid: boolean)
 
 	-- Reset compactor parts & state
 	storedScrap = 0
+	storedValueUnits = 0
+	table.clear(storedMutations)
 	state = "Idle"
 	if crusherPlate and crusherRestCFrame then
 		crusherPlate.CFrame = crusherRestCFrame
@@ -507,10 +598,37 @@ local function setupGridStation()
 			return
 		end
 
-		player:SetAttribute("Cubes", cubesInBag - 1)
-		totalStackedCubes += 1
+		local defaultPool = cubesInBag * Config.COMPACTOR_CAPACITY
+		local cubesPool = math.max(defaultPool, (player:GetAttribute("CubesValuePool") :: number?) or defaultPool)
+		local avgUnits = math.max(Config.COMPACTOR_CAPACITY, math.round(cubesPool / cubesInBag))
+		local multPool = math.max(cubesInBag, (player:GetAttribute("CubesMultPool") :: number?) or cubesInBag)
+		local avgMutMult = math.max(1.0, multPool / cubesInBag)
+		local lastMutKind = (player:GetAttribute("LastCubeMutKind") :: string?) or "None"
 
-		local reward = UpgradeConfig.GetPlayerStats(player).CubeReward
+		local nextCubes = cubesInBag - 1
+		player:SetAttribute("Cubes", nextCubes)
+		player:SetAttribute("CubesValuePool", math.max(nextCubes * Config.COMPACTOR_CAPACITY, cubesPool - avgUnits))
+		player:SetAttribute("CubesMultPool", math.max(nextCubes, multPool - avgMutMult))
+		if nextCubes <= 0 then
+			player:SetAttribute("LastCubeMutKind", "None")
+		end
+
+		totalStackedCubes += 1
+		roundCubesStacked += 1
+		ReplicatedStorage:SetAttribute("RoundCubesStacked", roundCubesStacked)
+
+		local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+		local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum)
+		local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(UpgradeConfig.GetDiscoveredCount(player))
+		local baseReward = UpgradeConfig.GetPlayerStats(player).CubeReward
+		local reward, isGolden = ScrapLoopMath.ComputeCubeCashReward(
+			baseReward,
+			roundSpec.ValueMultiplier,
+			dexMult,
+			avgUnits,
+			Config.COMPACTOR_CAPACITY,
+			avgMutMult
+		)
 
 		local endCF = computeGridSlotCFrame(totalStackedCubes)
 		if endCF then
@@ -519,6 +637,23 @@ local function setupGridStation()
 			placedCube.Name = "StackedCube_" .. tostring(totalStackedCubes)
 			placedCube.Anchored = true
 			placedCube.CanCollide = true
+			if lastMutKind ~= "None" and avgMutMult >= 1.15 then
+				placedCube:SetAttribute("Mutation", lastMutKind)
+				CollectionService:AddTag(placedCube, "MutatedTowerCube")
+				local mDef = ScrapLoopMath.MUTATION_DEFS[lastMutKind :: ScrapLoopMath.MutationId]
+				if mDef then
+					placedCube.Color = Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3])
+				else
+					for _, rec in ScrapLoopMath.FUSION_RECIPES do
+						if rec.Id == lastMutKind then
+							placedCube.Color = Color3.fromRGB(rec.ColorRGB[1], rec.ColorRGB[2], rec.ColorRGB[3])
+							break
+						end
+					end
+				end
+			elseif isGolden then
+				placedCube.Color = Color3.fromRGB(255, 214, 72)
+			end
 			local startCF = endCF * CFrame.new(0, 4.5, 0)
 			placedCube.CFrame = startCF
 			placedCube.Parent = gridStation
@@ -529,11 +664,16 @@ local function setupGridStation()
 				{ CFrame = endCF }
 			):Play()
 
-			Remotes.Get("CubeSold"):FireAllClients(endCF.Position, reward, "Sold & Stacked!")
+			local label = if lastMutKind ~= "None" and avgMutMult >= 1.15
+				then string.format("%s CUBE!", string.upper(lastMutKind))
+				elseif isGolden then "GOLDEN CUBE!"
+				else "Sold & Stacked!"
+			Remotes.Get("CubeSold"):FireAllClients(endCF.Position, reward, label)
 		end
 
 		local cash = (player:GetAttribute("Cash") :: number?) or 0
 		player:SetAttribute("Cash", cash + reward)
+		QuestService.RecordProgress(player, "StackCubes", 1)
 
 		updateGridDisplay()
 	end)
@@ -542,8 +682,8 @@ local function setupGridStation()
 end
 
 function CompactorService.Init()
-	ScrapService.SetCompactorFeedHandler(function(player: Player)
-		return feedOneScrap(player)
+	ScrapService.SetCompactorFeedHandler(function(player: Player, maxCount: number, valueUnits: number, mutBatch: { [string]: number }?)
+		return feedBatch(player, maxCount, valueUnits, mutBatch)
 	end)
 
 	compactorModel = workspace:FindFirstChild("Compactor") :: Model?

@@ -4,8 +4,10 @@ local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 local BoxingAnimData = require(script.Parent:WaitForChild("BoxingAnimData"))
 local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
@@ -56,6 +58,10 @@ local nextSide: "Left" | "Right" = "Right"
 local MODEL_SCALE = 3.2
 local activeTrack: "Idle" | "PunchR" | "PunchL" | "Combo" = "Idle"
 local trackElapsed = 0
+local animSpeedMult = 1.0
+local barrageActive = false
+local activeGhostFists = 0
+local MAX_GHOST_FISTS = 10
 
 local lastPlayPunchTime = 0
 local comboStep = 0
@@ -223,6 +229,16 @@ local function collectSideFingers(rp: Instance, side: string): { { Bone } }
 end
 
 local function getPowerTrailColors(): (Color3, Color3)
+	local odUntil = (localPlayer:GetAttribute("OverdriveUntil") :: number?) or 0
+	if odUntil > workspace:GetServerTimeNow() then
+		return Color3.fromRGB(255, 236, 128), Color3.fromRGB(255, 118, 48)
+	end
+	local fistId = UpgradeConfig.GetEquippedFist(localPlayer)
+	local fistDef = ScrapLoopMath.FIST_DEFS[fistId]
+	if fistDef and fistId ~= "Boxing" then
+		return Color3.fromRGB(fistDef.TrailColor0RGB[1], fistDef.TrailColor0RGB[2], fistDef.TrailColor0RGB[3]),
+			Color3.fromRGB(fistDef.TrailColor1RGB[1], fistDef.TrailColor1RGB[2], fistDef.TrailColor1RGB[3])
+	end
 	local pwr = UpgradeConfig.GetLevel(localPlayer, "Power")
 	if pwr >= 7 then
 		return Color3.fromRGB(255, 195, 236), Color3.fromRGB(165, 235, 255)
@@ -234,6 +250,29 @@ local function getPowerTrailColors(): (Color3, Color3)
 	return Color3.fromRGB(255, 240, 225), Color3.fromRGB(255, 195, 160)
 end
 
+local function applyGloveFistTheme()
+	local fistId = UpgradeConfig.GetEquippedFist(localPlayer)
+	local fistDef = ScrapLoopMath.FIST_DEFS[fistId] or ScrapLoopMath.FIST_DEFS.Boxing
+	local targetCol = Color3.fromRGB(fistDef.GloveColorRGB[1], fistDef.GloveColorRGB[2], fistDef.GloveColorRGB[3])
+
+	for _, glove in { fallbackGloveL, fallbackGloveR } do
+		if glove then
+			for _, entry in glove.Parts do
+				if entry.Part.Name == "GloveMain" or entry.Part.Name == "KnucklePad" or entry.Part.Name == "ThumbPad" then
+					entry.Part.Color = targetCol
+				end
+			end
+		end
+	end
+	if viewModel then
+		for _, desc in viewModel:GetDescendants() do
+			if desc:IsA("BasePart") and (desc.Name == "BoxingGlove_L" or desc.Name == "BoxingGlove_R") then
+				desc.Color = targetCol
+			end
+		end
+	end
+end
+
 local function applyPowerTrailTheme()
 	local c0, c1 = getPowerTrailColors()
 	local seq = ColorSequence.new(c0, c1)
@@ -243,6 +282,7 @@ local function applyPowerTrailTheme()
 	if swingTrailR then
 		swingTrailR.Color = seq
 	end
+	applyGloveFistTheme()
 end
 
 local function attachGloveTrail(parentModel: Model, name: string): Trail
@@ -366,6 +406,8 @@ local function ensureViewModel(camera: Camera)
 			swingTrailR = attachGloveTrail(model, "SwingTrail_R")
 			applyPowerTrailTheme()
 			localPlayer:GetAttributeChangedSignal(UpgradeConfig.AttrName("Power")):Connect(applyPowerTrailTheme)
+			localPlayer:GetAttributeChangedSignal("EquippedFist"):Connect(applyPowerTrailTheme)
+			localPlayer:GetAttributeChangedSignal("OverdriveUntil"):Connect(applyPowerTrailTheme)
 
 			local handR = model:FindFirstChild("BoxingGlove_R") or model:FindFirstChild("MechHand_R")
 			local attParent: Instance = handR or rp
@@ -465,8 +507,83 @@ local function sampleTrackBone(frames: { { [string]: CFrame } }, elapsed: number
 	return scaleOffset(cf0:Lerp(cf1, frac), MODEL_SCALE)
 end
 
-function FirstPersonView.PlayPunch(): ("Left" | "Right", boolean)
+function FirstPersonView.PlayPunch(isBarrage: boolean?, speedMult: number?): ("Left" | "Right", boolean)
 	local now = os.clock()
+	if isBarrage then
+		animSpeedMult = math.clamp(speedMult or 3.0, 1.5, 5.0)
+		hitstopTimer = 0
+		comboStep = (comboStep % 3) + 1
+		lastPlayPunchTime = now
+		local side: "Left" | "Right" = nextSide
+		nextSide = if side == "Right" then "Left" else "Right"
+		if side == "Right" then
+			activeTrack = "PunchR"
+			trackElapsed = 0.02
+			punchRightTimer = PUNCH_ANIM_DURATION / animSpeedMult
+		else
+			activeTrack = "PunchL"
+			trackElapsed = 0.02
+			punchLeftTimer = PUNCH_ANIM_DURATION / animSpeedMult
+		end
+		camLungeVel += 1.6
+		impactTremor = math.max(impactTremor, 0.55)
+
+		-- Spawn translucent JoJo-style afterimage fist shooting forward
+		local camera = workspace.CurrentCamera
+		if camera and activeGhostFists < MAX_GHOST_FISTS then
+			local vfxFolder = workspace:FindFirstChild("ClientVFXPool")
+			if not vfxFolder then
+				vfxFolder = Instance.new("Folder")
+				vfxFolder.Name = "ClientVFXPool"
+				vfxFolder.Parent = workspace
+			end
+			activeGhostFists += 1
+			local col0, col1 = getPowerTrailColors()
+			local sx = if side == "Right" then 1 else -1
+			local spreadX = sx * (0.55 + math.random() * 0.85)
+			local spreadY = -0.35 + (math.random() - 0.5) * 0.75
+			local startCF = camera.CFrame
+				* CFrame.new(spreadX, spreadY, -1.6)
+				* CFrame.Angles(math.rad((math.random() - 0.5) * 10), math.rad((math.random() - 0.5) * 10), 0)
+			local endCF = startCF * CFrame.new(spreadX * 0.25, spreadY * 0.15, -4.1)
+
+			local ghost = Instance.new("Part")
+			ghost.Name = "BarrageGhostFist"
+			ghost.Shape = Enum.PartType.Ball
+			ghost.Size = Vector3.new(0.74, 0.72, 1.05)
+			ghost.Material = Enum.Material.Neon
+			ghost.Color = if math.random() > 0.45 then col0 else col1
+			ghost.Transparency = 0.34
+			ghost.Anchored = true
+			ghost.CanCollide = false
+			ghost.CanQuery = false
+			ghost.CanTouch = false
+			ghost.CastShadow = false
+			ghost.CFrame = startCF
+			ghost.Parent = vfxFolder
+
+			local tw = TweenService:Create(
+				ghost,
+				TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					CFrame = endCF,
+					Size = Vector3.new(0.36, 0.36, 1.65),
+					Transparency = 1,
+				}
+			)
+			tw:Play()
+			tw.Completed:Connect(function()
+				if ghost.Parent then
+					ghost:Destroy()
+				end
+				activeGhostFists = math.max(0, activeGhostFists - 1)
+			end)
+		end
+
+		return side, false
+	end
+
+	animSpeedMult = 1.0
 	if now - lastPlayPunchTime <= 0.72 then
 		comboStep = (comboStep % 3) + 1
 	else
@@ -503,7 +620,19 @@ function FirstPersonView.PlayPunch(): ("Left" | "Right", boolean)
 	return side, isHeavy
 end
 
+function FirstPersonView.SetBarrageActive(active: boolean)
+	barrageActive = active
+	if not active then
+		animSpeedMult = 1.0
+	end
+end
+
 function FirstPersonView.AddImpactThud(_side: "Left" | "Right", isHeavy: boolean?)
+	if barrageActive then
+		impactTremor = math.max(impactTremor, 0.72)
+		camLungeVel -= 1.2
+		return
+	end
 	impactTremor = 1.0
 	hitstopTimer = if isHeavy then 0.048 else 0.030
 	camLungeVel -= if isHeavy then 3.2 else 2.4
@@ -662,12 +791,15 @@ function FirstPersonView.Init()
 			if hitstopTimer > 0 then
 				hitstopTimer = math.max(0, hitstopTimer - safeDt)
 			elseif activeFrames then
-				trackElapsed += safeDt
+				trackElapsed += safeDt * animSpeedMult
 				local maxDuration = math.max(0, (#activeFrames - 1) / BoxingAnimData.FPS)
 				if trackElapsed >= maxDuration then
 					activeTrack = "Idle"
 					trackElapsed = 0
 					activeFrames = nil
+					if not barrageActive then
+						animSpeedMult = 1.0
+					end
 				end
 			end
 
@@ -714,19 +846,22 @@ function FirstPersonView.Init()
 
 			if swingTrailL and rigBones.WristL and swingTrailL.Parent and swingTrailL.Parent:IsA("BasePart") then
 				swingTrailL.Parent.CFrame = rigBones.WristL.TransformedWorldCFrame
-				swingTrailL.Enabled = (activeTrack == "PunchL" and trackElapsed >= 0.03 and trackElapsed <= 0.18)
+				swingTrailL.Enabled = barrageActive
+					or (activeTrack == "PunchL" and trackElapsed >= 0.03 and trackElapsed <= 0.18)
 					or (activeTrack == "Combo" and trackElapsed >= 0.22 and trackElapsed <= 0.38)
 			end
 			if swingTrailR and rigBones.WristR and swingTrailR.Parent and swingTrailR.Parent:IsA("BasePart") then
 				swingTrailR.Parent.CFrame = rigBones.WristR.TransformedWorldCFrame
-				swingTrailR.Enabled = ((activeTrack == "PunchR" or activeTrack == "Combo") and trackElapsed >= 0.03 and trackElapsed <= 0.18)
+				swingTrailR.Enabled = barrageActive
+					or ((activeTrack == "PunchR" or activeTrack == "Combo") and trackElapsed >= 0.03 and trackElapsed <= 0.18)
 			end
 			return
 		end
 
 		-- Fallback procedural positioning
-		local thrustL = if punchLeftTimer > 0 then math.sin((1 - punchLeftTimer / PUNCH_ANIM_DURATION) * math.pi) else 0
-		local thrustR = if punchRightTimer > 0 then math.sin((1 - punchRightTimer / PUNCH_ANIM_DURATION) * math.pi) else 0
+		local fallbackDiv = if animSpeedMult > 1 then PUNCH_ANIM_DURATION / animSpeedMult else PUNCH_ANIM_DURATION
+		local thrustL = if punchLeftTimer > 0 then math.sin((1 - punchLeftTimer / fallbackDiv) * math.pi) else 0
+		local thrustR = if punchRightTimer > 0 then math.sin((1 - punchRightTimer / fallbackDiv) * math.pi) else 0
 		local leftOffset = CFrame.new(-0.92 + bobX, -0.78 + bobY, -0.35)
 			* CFrame.Angles(math.rad(14) + jumpPitch, math.rad(-10), math.rad(8 + jumpBouncePos * 12))
 		local rightOffset = CFrame.new(

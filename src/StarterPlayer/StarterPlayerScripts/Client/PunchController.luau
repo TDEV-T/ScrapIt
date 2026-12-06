@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local TrashTypes = require(Shared:WaitForChild("TrashTypes"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -28,6 +29,7 @@ local MAX_ACTIVE_POPUPS = 10
 
 local CUTE_HIT_WORDS = { "BONK!", "BOOP!", "TAP!", "POW!" }
 local CUTE_BREAK_WORDS = { "POP!", "CRUNCH!", "YAY!", "NICE!" }
+local ORA_BARRAGE_WORDS = { "ORA!", "ORA!", "ORAA!", "POW!" }
 local CANDY_COLORS = {
 	Color3.fromRGB(255, 214, 92),  -- Sunny gold
 	Color3.fromRGB(255, 146, 178), -- Candy pink
@@ -56,10 +58,13 @@ local localPlayer = Players.LocalPlayer
 local PunchController = {}
 
 local lastPunchTime = 0
+local lastServerPunchTime = 0
 local lastSwingTime = 0
 local lastSwingHeavy = false
 local breakCombo = 0
 local lastBreakAt = 0
+local barrageHoldCount = 0
+local isBarrageActive = false
 
 local vfxPool: { HitFXSlot } = {}
 local vfxPoolIdx = 1
@@ -398,9 +403,10 @@ local function spawnCuteShockRing(position: Vector3, color: Color3, maxRadius: n
 	end)
 end
 
-local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount: number)
+local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount: number, isBarrage: boolean?)
 	local now = os.clock()
-	if activePopupCount >= MAX_ACTIVE_POPUPS or (not isBreak and now - lastPopupAt < 0.12) or (isBreak and now - lastPopupAt < 0.08) then
+	local minGap = if isBarrage then 0.065 elseif isBreak then 0.08 else 0.12
+	if activePopupCount >= MAX_ACTIVE_POPUPS or (now - lastPopupAt < minGap) then
 		return
 	end
 	lastPopupAt = now
@@ -436,7 +442,10 @@ local function spawnCuteHitPopup(position: Vector3, isBreak: boolean, comboCount
 	lbl.TextTransparency = 0
 	lbl.TextStrokeTransparency = 0.15
 	lbl.TextStrokeColor3 = Color3.fromRGB(28, 16, 10)
-	if isBreak and comboCount >= 3 then
+	if isBarrage then
+		lbl.Text = ORA_BARRAGE_WORDS[math.random(1, #ORA_BARRAGE_WORDS)]
+		lbl.TextColor3 = if math.random() > 0.4 then Color3.fromRGB(255, 168, 72) else Color3.fromRGB(255, 236, 118)
+	elseif isBreak and comboCount >= 3 then
 		lbl.Text = "COMBO x" .. tostring(comboCount) .. "!"
 		lbl.TextColor3 = Color3.fromRGB(255, 168, 214)
 	elseif isBreak then
@@ -722,27 +731,61 @@ local function flashTrashModel(target: Instance)
 	end)
 end
 
-function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3?)
+function PunchController.ResetPunchHold()
+	barrageHoldCount = 0
+	if isBarrageActive then
+		isBarrageActive = false
+		FirstPersonView.SetBarrageActive(false)
+		localPlayer:SetAttribute("BarrageActive", false)
+	end
+end
+
+function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3?, isHolding: boolean?)
 	if localPlayer:GetAttribute("ShopOpen") then
+		PunchController.ResetPunchHold()
 		return
 	end
+	if not isHolding then
+		PunchController.ResetPunchHold()
+	end
+
 	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+	local nextHoldCount = if isHolding then barrageHoldCount + 1 else 0
+	local willBarrage = ScrapLoopMath.IsBarrageActiveFromHold(
+		stats.BarrageUnlocked,
+		isHolding == true,
+		nextHoldCount,
+		stats.BarrageRampHits
+	)
+	local cadence = if willBarrage then stats.BarrageVisualInterval else stats.PunchCooldown
 	local now = os.clock()
-	if now - lastPunchTime < stats.PunchCooldown then
+	if now - lastPunchTime < cadence then
 		return
 	end
 	lastPunchTime = now
+	barrageHoldCount = nextHoldCount
 
 	local character = localPlayer.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 then
+		PunchController.ResetPunchHold()
 		return
 	end
 
-	local punchSide, isHeavy = FirstPersonView.PlayPunch()
+	if isBarrageActive ~= willBarrage then
+		isBarrageActive = willBarrage
+		FirstPersonView.SetBarrageActive(willBarrage)
+		localPlayer:SetAttribute("BarrageActive", willBarrage)
+	end
+
+	local punchSide, isHeavy = FirstPersonView.PlayPunch(willBarrage, stats.BarrageAnimSpeedMult)
 	lastSwingTime = now
 	lastSwingHeavy = isHeavy
-	SfxPlayer.Play(if isHeavy then "PunchWhooshHeavy" else "PunchWhoosh")
+	if willBarrage then
+		SfxPlayer.Play("PunchWhoosh", 1.16 + math.random() * 0.24, 0.72)
+	else
+		SfxPlayer.Play(if isHeavy then "PunchWhooshHeavy" else "PunchWhoosh")
+	end
 
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -762,16 +805,32 @@ function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3
 	if result then
 		local target, kind = resolvePunchTarget(result.Instance)
 		if target and kind then
-			task.delay(HIT_BEAT_DELAY, function()
-				FirstPersonView.AddImpactThud(punchSide, isHeavy)
-			end)
-			Remotes.Get("PunchHit"):FireServer(target, result.Position)
+			if willBarrage then
+				FirstPersonView.AddImpactThud(punchSide, false)
+				spawnCuteHitPopup(result.Position, false, 0, true)
+			else
+				task.delay(HIT_BEAT_DELAY, function()
+					FirstPersonView.AddImpactThud(punchSide, isHeavy)
+				end)
+			end
+			if not willBarrage or (now - lastServerPunchTime >= stats.BarrageCooldown) then
+				lastServerPunchTime = now
+				Remotes.Get("PunchHit"):FireServer(target, result.Position, willBarrage)
+			end
 		end
 	end
 end
 
 function PunchController.Init()
 	local holdingKeyPunch = false
+	localPlayer:SetAttribute("BarrageActive", false)
+
+	localPlayer:GetAttributeChangedSignal("ShopOpen"):Connect(function()
+		if localPlayer:GetAttribute("ShopOpen") then
+			holdingKeyPunch = false
+			PunchController.ResetPunchHold()
+		end
+	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if gameProcessed then
@@ -779,23 +838,25 @@ function PunchController.Init()
 		end
 		if input.KeyCode == Enum.KeyCode.F then
 			holdingKeyPunch = true
-			PunchController.PerformPunch()
+			PunchController.PerformPunch(nil, nil, true)
 		end
 	end)
 
 	UserInputService.InputEnded:Connect(function(input: InputObject)
 		if input.KeyCode == Enum.KeyCode.F then
 			holdingKeyPunch = false
+			PunchController.ResetPunchHold()
 		end
 	end)
 
 	UserInputService.WindowFocusReleased:Connect(function()
 		holdingKeyPunch = false
+		PunchController.ResetPunchHold()
 	end)
 
 	RunService.Heartbeat:Connect(function()
 		if holdingKeyPunch and not localPlayer:GetAttribute("ShopOpen") then
-			PunchController.PerformPunch()
+			PunchController.PerformPunch(nil, nil, true)
 		end
 	end)
 
@@ -851,14 +912,19 @@ function PunchController.Init()
 
 			if typeof(hitPos) == "Vector3" then
 				spawnHitParticles(hitPos, resolvedType, isBreak, dirVec, isHeavy)
-				spawnCuteHitPopup(hitPos, isBreak, breakCombo)
+				spawnCuteHitPopup(hitPos, isBreak, breakCombo, isBarrageActive)
 				if isBreak then
 					local hitInst: Instance? = if typeof(target) == "Instance" then target else nil
 					spawnBreakDebris(hitPos, resolvedType, dirVec, hitInst)
 					local stats = UpgradeConfig.GetPlayerStats(localPlayer)
 					local hasAoe = (stats.PunchCleaveCount or 0) > 0
-					local ringCol = if hasAoe then Color3.fromRGB(132, 244, 212) else Color3.fromRGB(255, 216, 112)
-					spawnCuteShockRing(hitPos, ringCol, if hasAoe then math.min(stats.PunchCleaveRadius, 7.5) else 2.8)
+					local odUntil = (localPlayer:GetAttribute("OverdriveUntil") :: number?) or 0
+					local inOverdrive = odUntil > workspace:GetServerTimeNow()
+					local ringCol = if inOverdrive
+						then Color3.fromRGB(255, 146, 66)
+						elseif hasAoe then Color3.fromRGB(132, 244, 212)
+						else Color3.fromRGB(255, 216, 112)
+					spawnCuteShockRing(hitPos, ringCol, if hasAoe then math.min(stats.PunchCleaveRadius, 9.5) else 2.8)
 				end
 			end
 			if typeof(target) == "Instance" and target.Parent then

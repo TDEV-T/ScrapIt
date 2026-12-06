@@ -11,7 +11,11 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
+
+local PowerService = require(script.Parent:WaitForChild("PowerService"))
+local QuestService = require(script.Parent:WaitForChild("QuestService"))
 
 local ScrapService = {}
 
@@ -22,9 +26,11 @@ local scrapFolder: Folder
 local activeScraps: { [string]: BasePart } = {}
 local lastThrowTime: { [Player]: number } = {}
 
-local onFeedCompactor: ((player: Player) -> boolean)? = nil
+local onFeedCompactor: ((player: Player, maxCount: number, valueUnits: number, mutBatch: { [string]: number }?) -> number)? = nil
 
-function ScrapService.SetCompactorFeedHandler(handler: (player: Player) -> boolean)
+function ScrapService.SetCompactorFeedHandler(
+	handler: (player: Player, maxCount: number, valueUnits: number, mutBatch: { [string]: number }?) -> number
+)
 	onFeedCompactor = handler
 end
 
@@ -81,9 +87,30 @@ local function getScrapPrototypes(): { MeshPart }
 	return list
 end
 
-local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldown: number?): BasePart
+local function createScrapPart(
+	position: Vector3,
+	velocity: Vector3,
+	throwCooldown: number?,
+	specialKind: ScrapLoopMath.SpecialScrapKind?,
+	mutationId: ScrapLoopMath.MutationId?
+): BasePart
+	local kind: ScrapLoopMath.SpecialScrapKind = specialKind or "Standard"
+	local mutation: ScrapLoopMath.MutationId = if mutationId and ScrapLoopMath.MUTATION_DEFS[mutationId]
+		then mutationId
+		else "None"
+	local mutDef = ScrapLoopMath.MUTATION_DEFS[mutation]
+	local spec = ScrapLoopMath.SPECIAL_DEFS[kind] or ScrapLoopMath.SPECIAL_DEFS.Standard
 	local id = HttpService:GenerateGUID(false)
 	local swatch = CANDY_SCRAP_PALETTE[math.random(1, #CANDY_SCRAP_PALETTE)]
+	local mainCol = if mutation ~= "None"
+		then Color3.fromRGB(mutDef.ColorRGB[1], mutDef.ColorRGB[2], mutDef.ColorRGB[3])
+		elseif kind == "Standard" then swatch.Main
+		else Color3.fromRGB(spec.MainColorRGB[1], spec.MainColorRGB[2], spec.MainColorRGB[3])
+	local accentCol = if mutation ~= "None"
+		then mainCol
+		elseif kind == "Standard" then swatch.Accent
+		else Color3.fromRGB(spec.AccentColorRGB[1], spec.AccentColorRGB[2], spec.AccentColorRGB[3])
+
 	local protos = getScrapPrototypes()
 
 	local part: BasePart
@@ -91,12 +118,16 @@ local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldo
 		local proto = protos[math.random(1, #protos)]
 		local mesh = proto:Clone()
 		mesh:SetAttribute("ScrapKind", proto.Name)
+		if kind ~= "Standard" or mutation ~= "None" then
+			mesh.Color = mainCol
+			mesh.Size = mesh.Size * 1.18
+		end
 		part = mesh
 	else
 		local fallback = Instance.new("Part")
-		fallback.Size = Vector3.new(1.15, 0.75, 1.2)
-		fallback.Material = Enum.Material.SmoothPlastic
-		fallback.Color = swatch.Main
+		fallback.Size = if kind == "Standard" and mutation == "None" then Vector3.new(1.15, 0.75, 1.2) else Vector3.new(1.35, 0.9, 1.35)
+		fallback.Material = if kind == "Standard" and mutation == "None" then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		fallback.Color = mainCol
 		fallback.TopSurface = Enum.SurfaceType.Smooth
 		fallback.BottomSurface = Enum.SurfaceType.Smooth
 
@@ -104,7 +135,7 @@ local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldo
 		plate.Name = "CandyCap"
 		plate.Size = Vector3.new(0.88, 0.24, 0.88)
 		plate.Material = Enum.Material.SmoothPlastic
-		plate.Color = swatch.Accent
+		plate.Color = accentCol
 		plate.CanCollide = false
 		plate.CanQuery = false
 		plate.Massless = true
@@ -128,15 +159,32 @@ local function createScrapPart(position: Vector3, velocity: Vector3, throwCooldo
 		math.random(-5, 5)
 	)
 
-	local highlight = Instance.new("Highlight")
-	highlight.Name = "IdleHighlight"
-	highlight.FillColor = swatch.Accent
-	highlight.FillTransparency = 0.82
-	highlight.OutlineColor = Color3.fromRGB(255, 238, 172)
-	highlight.OutlineTransparency = 0.28
-	highlight.Parent = part
+	-- Only use Highlight on non-mutated items; mutated items get client-pooled aura VFX (avoids Highlight pass bloat)
+	if mutation == "None" then
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "IdleHighlight"
+		highlight.FillColor = accentCol
+		highlight.FillTransparency = if kind == "Standard" then 0.82 else 0.35
+		highlight.OutlineColor = if kind == "Standard" then Color3.fromRGB(255, 238, 172) else mainCol
+		highlight.OutlineTransparency = if kind == "Standard" then 0.28 else 0.0
+		highlight.Parent = part
+	end
+
+	if kind ~= "Standard" then
+		local glow = Instance.new("PointLight")
+		glow.Name = "SpecialGlow"
+		glow.Color = mainCol
+		glow.Range = 8
+		glow.Brightness = 1.4
+		glow.Shadows = false
+		glow.Parent = part
+	end
 
 	part:SetAttribute("ScrapId", id)
+	part:SetAttribute("SpecialKind", kind)
+	part:SetAttribute("Mutation", mutation)
+	part:SetAttribute("ScrapValue", spec.ScrapUnits)
+	part:SetAttribute("CubeValueUnits", spec.CubeValueUnits)
 	part:SetAttribute("Claimed", false)
 	if throwCooldown and throwCooldown > 0 then
 		part:SetAttribute("PickupBlockedUntil", workspace:GetServerTimeNow() + throwCooldown)
@@ -181,10 +229,15 @@ function ScrapService.CreateScrapVisual(visualName: string): BasePart
 	return visual
 end
 
-function ScrapService.SpawnBurst(origin: Vector3, count: number)
+function ScrapService.SpawnBurst(
+	origin: Vector3,
+	count: number,
+	specialKind: ScrapLoopMath.SpecialScrapKind?,
+	mutationId: ScrapLoopMath.MutationId?
+)
 	if count <= 1 then
 		local velocity = Vector3.new(math.random(-4, 4), 16, math.random(-4, 4))
-		createScrapPart(origin + Vector3.new(0, 1.1, 0), velocity, 0.25)
+		createScrapPart(origin + Vector3.new(0, 1.1, 0), velocity, 0.25, specialKind, mutationId)
 		return
 	end
 
@@ -194,11 +247,17 @@ function ScrapService.SpawnBurst(origin: Vector3, count: number)
 		local upSpeed = math.random(14, 22)
 		local velocity = Vector3.new(math.cos(angle) * speed, upSpeed, math.sin(angle) * speed)
 		local spawnPos = origin + Vector3.new(math.cos(angle) * 0.7, 1.0, math.sin(angle) * 0.7)
-		createScrapPart(spawnPos, velocity, 0.25)
+		local chunkKind: ScrapLoopMath.SpecialScrapKind = if i == 1 and specialKind then specialKind else "Standard"
+		createScrapPart(spawnPos, velocity, 0.25, chunkKind, mutationId)
 	end
 end
 
-function ScrapService.SpawnBatchBurst(dropPoints: { Vector3 }, totalScrap: number)
+function ScrapService.SpawnBatchBurst(
+	dropPoints: { Vector3 },
+	totalScrap: number,
+	specialKind: ScrapLoopMath.SpecialScrapKind?,
+	mutationId: ScrapLoopMath.MutationId?
+)
 	local total = math.floor(totalScrap)
 	if total <= 0 or #dropPoints == 0 then
 		return
@@ -216,11 +275,16 @@ function ScrapService.SpawnBatchBurst(dropPoints: { Vector3 }, totalScrap: numbe
 		local upSpeed = math.random(14, 24)
 		local velocity = Vector3.new(math.cos(angle) * speed, upSpeed, math.sin(angle) * speed)
 		local spawnPos = origin + Vector3.new(math.cos(angle) * 0.8, 1.0, math.sin(angle) * 0.8)
-		local part = createScrapPart(spawnPos, velocity, 0.25)
+		local chunkKind: ScrapLoopMath.SpecialScrapKind = if i == 1 and specialKind then specialKind else "Standard"
+		local chunkMut: ScrapLoopMath.MutationId = if i <= 4 and mutationId then mutationId else "None"
+		local part = createScrapPart(spawnPos, velocity, 0.25, chunkKind, chunkMut)
 		local val = baseVal + (if i <= extraCount then 1 else 0)
-		if val > 1 then
-			part:SetAttribute("ScrapValue", val)
-			part.Size = part.Size * math.min(1.45, 1.0 + math.log10(val) * 0.28)
+		local spec = ScrapLoopMath.SPECIAL_DEFS[chunkKind] or ScrapLoopMath.SPECIAL_DEFS.Standard
+		local finalVal = math.max(val, spec.ScrapUnits)
+		if finalVal > 1 then
+			part:SetAttribute("ScrapValue", finalVal)
+			part:SetAttribute("CubeValueUnits", math.max(finalVal, spec.CubeValueUnits))
+			part.Size = part.Size * math.min(1.45, 1.0 + math.log10(finalVal) * 0.28)
 		end
 	end
 end
@@ -295,8 +359,19 @@ function ScrapService.Init()
 		if player:GetAttribute("Scrap") == nil then
 			player:SetAttribute("Scrap", 0)
 		end
+		if player:GetAttribute("ScrapValuePool") == nil then
+			player:SetAttribute("ScrapValuePool", 0)
+		end
+		for _, mid in ScrapLoopMath.MUTATION_ORDER do
+			if player:GetAttribute("BagMut_" .. mid) == nil then
+				player:SetAttribute("BagMut_" .. mid, 0)
+			end
+		end
 		if player:GetAttribute("Cubes") == nil then
 			player:SetAttribute("Cubes", 0)
+		end
+		if player:GetAttribute("CubesMultPool") == nil then
+			player:SetAttribute("CubesMultPool", 0)
 		end
 		if player:GetAttribute("CubesMade") == nil then
 			player:SetAttribute("CubesMade", 0)
@@ -356,14 +431,61 @@ function ScrapService.Init()
 			return
 		end
 
-		local chunkVal = math.max(1, math.floor((part:GetAttribute("ScrapValue") :: number?) or 1))
+		local rawKind = part:GetAttribute("SpecialKind")
+		local kind: ScrapLoopMath.SpecialScrapKind = if typeof(rawKind) == "string"
+				and ScrapLoopMath.SPECIAL_DEFS[rawKind :: ScrapLoopMath.SpecialScrapKind]
+			then rawKind :: ScrapLoopMath.SpecialScrapKind
+			else "Standard"
+		local spec = ScrapLoopMath.SPECIAL_DEFS[kind]
+
+		local chunkVal = math.max(1, math.floor((part:GetAttribute("ScrapValue") :: number?) or spec.ScrapUnits))
+		local cubeUnits = math.max(chunkVal, math.floor((part:GetAttribute("CubeValueUnits") :: number?) or spec.CubeValueUnits))
+		local partPos = part.Position
+		local gainedUnits = 0
+
 		if chunkVal <= spaceLeft then
 			if ScrapService.ConsumeScrapPart(part) then
+				gainedUnits = chunkVal
 				player:SetAttribute("Scrap", currentScrap + chunkVal)
+				local pool = (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap
+				player:SetAttribute("ScrapValuePool", pool + cubeUnits)
 			end
 		else
 			part:SetAttribute("ScrapValue", chunkVal - spaceLeft)
+			gainedUnits = spaceLeft
 			player:SetAttribute("Scrap", currentScrap + spaceLeft)
+			local pool = (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap
+			player:SetAttribute("ScrapValuePool", pool + spaceLeft)
+		end
+
+		local rawMut = part:GetAttribute("Mutation")
+		local mut: ScrapLoopMath.MutationId = if typeof(rawMut) == "string"
+				and ScrapLoopMath.MUTATION_DEFS[rawMut :: ScrapLoopMath.MutationId]
+			then rawMut :: ScrapLoopMath.MutationId
+			else "None"
+
+		if gainedUnits > 0 and mut ~= "None" then
+			local attr = "BagMut_" .. mut
+			local prevMut = (player:GetAttribute(attr) :: number?) or 0
+			player:SetAttribute(attr, prevMut + gainedUnits)
+			player:SetAttribute("DexMut_" .. mut, true)
+		end
+
+		if gainedUnits > 0 and kind ~= "Standard" then
+			player:SetAttribute("Dex_" .. kind, true)
+			local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+			local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum)
+			local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(UpgradeConfig.GetDiscoveredCount(player))
+			local cashGain = math.round(spec.InstantCash * roundSpec.ValueMultiplier * dexMult)
+			if cashGain > 0 then
+				local cash = (player:GetAttribute("Cash") :: number?) or 0
+				player:SetAttribute("Cash", cash + cashGain)
+			end
+			local batGain = if spec.BatteryRestore > 0 then PowerService.RestorePower(player, spec.BatteryRestore) else 0
+			QuestService.RecordProgress(player, "CollectRare", 1)
+			Remotes.Get("SpecialScrapPicked"):FireClient(player, kind, partPos, cashGain, batGain)
+		elseif gainedUnits > 0 and (mut == "Molten" or mut == "Void") then
+			QuestService.RecordProgress(player, "CollectRare", 1)
 		end
 	end)
 
@@ -397,9 +519,20 @@ function ScrapService.Init()
 			return
 		end
 
+		local cubeUnits = math.max(Config.COMPACTOR_CAPACITY, math.floor((cubeInst:GetAttribute("CubeValueUnits") :: number?) or Config.COMPACTOR_CAPACITY))
+		local prevPool = (player:GetAttribute("CubesValuePool") :: number?) or (currentCubes * Config.COMPACTOR_CAPACITY)
+		local cubeMutMult = math.max(1.0, (cubeInst:GetAttribute("CubeMutMult") :: number?) or 1.0)
+		local prevMultPool = (player:GetAttribute("CubesMultPool") :: number?) or currentCubes
+		local cubeMutKind = cubeInst:GetAttribute("CubeMutation")
+		if typeof(cubeMutKind) == "string" and cubeMutKind ~= "None" then
+			player:SetAttribute("DexMut_" .. cubeMutKind, true)
+			player:SetAttribute("LastCubeMutKind", cubeMutKind)
+		end
 		cubeInst:SetAttribute("Claimed", true)
 		cubeInst:Destroy()
 		player:SetAttribute("Cubes", currentCubes + 1)
+		player:SetAttribute("CubesValuePool", prevPool + cubeUnits)
+		player:SetAttribute("CubesMultPool", prevMultPool + cubeMutMult)
 	end)
 
 	-- Feed Scrap into Compactor
@@ -432,30 +565,77 @@ function ScrapService.Init()
 		local hopper = compactor and compactor:FindFirstChild("HopperZone") :: BasePart?
 		if assistHopper == true and hopper and Config.IsAtCompactorFront(root.Position, hopper) then
 			if onFeedCompactor then
-				if not onFeedCompactor(player) then
+				local stats = UpgradeConfig.GetPlayerStats(player)
+				local wantFeed = math.min(currentScrap, math.max(1, stats.BulkFeedCount))
+				local pool = math.max(currentScrap, (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap)
+				local valuePerScrap = pool / math.max(1, currentScrap)
+
+				-- Gather mutated scrap from bag (highest tier first) up to wantFeed
+				local mutBatch: { [string]: number } = {}
+				local mutRemaining = wantFeed
+				for idx = #ScrapLoopMath.MUTATION_ORDER, 1, -1 do
+					if mutRemaining <= 0 then
+						break
+					end
+					local mid = ScrapLoopMath.MUTATION_ORDER[idx]
+					local bagCnt = (player:GetAttribute("BagMut_" .. mid) :: number?) or 0
+					if bagCnt > 0 then
+						local take = math.min(bagCnt, mutRemaining)
+						mutBatch[mid] = take
+						mutRemaining -= take
+					end
+				end
+
+				local fed = onFeedCompactor(player, wantFeed, math.round(wantFeed * valuePerScrap), mutBatch)
+				if fed <= 0 then
 					-- Compactor full or currently crushing; keep scrap safely in bag
 					return
 				end
-				player:SetAttribute("Scrap", currentScrap - 1)
-				local startPos = head.Position + head.CFrame.LookVector * 1.5
-				local visual = ScrapService.CreateScrapVisual("ThrownVisual")
-				visual.CFrame = CFrame.new(startPos) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, 0)
-				visual.Parent = workspace
 
-				local tween = TweenService:Create(
-					visual,
-					TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-					{ Position = hopper.Position, Orientation = Vector3.new(180, 220, 90) }
-				)
-				tween:Play()
-				tween.Completed:Connect(function()
-					visual:Destroy()
-				end)
+				-- Deduct only up to `fed` mutations actually accepted by the hopper
+				local mutDeductLeft = fed
+				for idx = #ScrapLoopMath.MUTATION_ORDER, 1, -1 do
+					if mutDeductLeft <= 0 then
+						break
+					end
+					local mid = ScrapLoopMath.MUTATION_ORDER[idx]
+					local avail = (player:GetAttribute("BagMut_" .. mid) :: number?) or 0
+					if avail > 0 then
+						local d = math.min(avail, mutDeductLeft)
+						player:SetAttribute("BagMut_" .. mid, avail - d)
+						mutDeductLeft -= d
+					end
+				end
+
+				local nextScrap = math.max(0, currentScrap - fed)
+				local consumedUnits = math.min(pool, math.max(fed, math.round(fed * valuePerScrap)))
+				player:SetAttribute("Scrap", nextScrap)
+				player:SetAttribute("ScrapValuePool", math.max(nextScrap, pool - consumedUnits))
+
+				local visualCount = math.min(3, fed)
+				for idx = 1, visualCount do
+					local startPos = head.Position + head.CFrame.LookVector * 1.5 + Vector3.new((idx - 1) * 0.35, 0, 0)
+					local visual = ScrapService.CreateScrapVisual("ThrownVisual")
+					visual.CFrame = CFrame.new(startPos) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, 0)
+					visual.Parent = workspace
+
+					local tween = TweenService:Create(
+						visual,
+						TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+						{ Position = hopper.Position, Orientation = Vector3.new(180, 220, 90) }
+					)
+					tween:Play()
+					tween.Completed:Connect(function()
+						visual:Destroy()
+					end)
+				end
 				return
 			end
 		end
 
+		local pool = math.max(currentScrap, (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap)
 		player:SetAttribute("Scrap", currentScrap - 1)
+		player:SetAttribute("ScrapValuePool", math.max(currentScrap - 1, pool - 1))
 		local dir = targetPoint - head.Position
 		if dir.Magnitude < 0.01 then
 			dir = head.CFrame.LookVector

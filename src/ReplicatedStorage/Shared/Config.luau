@@ -72,8 +72,8 @@ local Config = {
 	GRID_INTERACT_DISTANCE = 20,
 	CUBE_REWARD = 25,
 
-	-- Companion ScrapBot Ability (max 1 per player; upgrades in Ability tab)
-	BOT_MAX_COUNT = 1,
+	-- Companion ScrapBot Ability (up to 3 bots per player; upgrades in Ability tab)
+	BOT_MAX_COUNT = 3,
 	BOT_PREVIEW_SPAWN_FREE = false,
 	BOT_BASE_SPEED = 12,
 	BOT_BASE_POWER = 1,
@@ -82,6 +82,12 @@ local Config = {
 	BOT_YARD_CENTER = Vector3.new(-6, 0, -22),
 	BOT_WANDER_RADIUS = 36,
 	BOT_DEFAULT_FACE_IMAGE = "rbxassetid://120056176364702",
+
+	-- Overdrive & Risk-Reward tuning
+	OVERDRIVE_WALK_SPEED_BONUS = 4.5,
+	OVERDRIVE_COOLDOWN_MULT = 0.80,
+	DEEP_YARD_DISTANCE = 95,
+	LOW_POWER_RISK_RATIO = 0.45,
 
 	-- Audio Mix & Category Multipliers (default balance; live-adjustable via Audio Config UI)
 	AUDIO = {

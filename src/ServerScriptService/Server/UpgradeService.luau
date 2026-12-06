@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local UpgradeService = {}
@@ -27,6 +28,14 @@ local function initPlayerUpgrades(player: Player)
 			player:SetAttribute(attr, 1)
 		end
 	end
+	if player:GetAttribute("EquippedFist") == nil then
+		player:SetAttribute("EquippedFist", "Boxing")
+	end
+	player:SetAttribute("Fist_Boxing", true)
+	if player:GetAttribute("EquippedClass") == nil then
+		player:SetAttribute("EquippedClass", "Fighter")
+	end
+	player:SetAttribute("Class_Fighter", true)
 
 	player.CharacterAdded:Connect(function(char)
 		char:WaitForChild("Humanoid", 5)
@@ -35,6 +44,14 @@ local function initPlayerUpgrades(player: Player)
 	if player.Character then
 		applyPlayerSpeed(player)
 	end
+
+	player:GetAttributeChangedSignal("OverdriveUntil"):Connect(function()
+		applyPlayerSpeed(player)
+	end)
+end
+
+function UpgradeService.RefreshSpeed(player: Player)
+	applyPlayerSpeed(player)
 end
 
 function UpgradeService.Init()
@@ -97,6 +114,76 @@ function UpgradeService.Init()
 		applyPlayerSpeed(player)
 
 		boughtRemote:FireClient(player, def.Id, nextLevel)
+	end)
+
+	local buyFistRemote = Remotes.Get("BuyFist")
+	local fistUpdatedRemote = Remotes.Get("FistUpdated")
+
+	buyFistRemote.OnServerEvent:Connect(function(player: Player, rawFistId: unknown)
+		if typeof(rawFistId) ~= "string" then
+			return
+		end
+		local fistId = rawFistId :: ScrapLoopMath.FistId
+		local def = ScrapLoopMath.FIST_DEFS[fistId]
+		if not def then
+			return
+		end
+
+		if UpgradeConfig.IsFistOwned(player, fistId) then
+			player:SetAttribute("EquippedFist", fistId)
+			fistUpdatedRemote:FireClient(player, fistId, "Equipped")
+			return
+		end
+
+		local cubesMade = (player:GetAttribute("CubesMade") :: number?) or 0
+		if cubesMade < def.RequiredCubes then
+			return
+		end
+		local cash = (player:GetAttribute("Cash") :: number?) or 0
+		if cash < def.Cost then
+			return
+		end
+
+		player:SetAttribute("Cash", cash - def.Cost)
+		player:SetAttribute("Fist_" .. fistId, true)
+		player:SetAttribute("EquippedFist", fistId)
+		fistUpdatedRemote:FireClient(player, fistId, "Purchased")
+	end)
+
+	local selectClassRemote = Remotes.Get("SelectClass")
+	local classUpdatedRemote = Remotes.Get("ClassUpdated")
+
+	selectClassRemote.OnServerEvent:Connect(function(player: Player, rawClassId: unknown)
+		if typeof(rawClassId) ~= "string" then
+			return
+		end
+		local classId = rawClassId :: ScrapLoopMath.ClassId
+		local def = ScrapLoopMath.CLASS_DEFS[classId]
+		if not def then
+			return
+		end
+
+		if UpgradeConfig.IsClassOwned(player, classId) then
+			player:SetAttribute("EquippedClass", classId)
+			applyPlayerSpeed(player)
+			classUpdatedRemote:FireClient(player, classId, "Equipped")
+			return
+		end
+
+		local cubesMade = (player:GetAttribute("CubesMade") :: number?) or 0
+		if cubesMade < def.RequiredCubes then
+			return
+		end
+		local cash = (player:GetAttribute("Cash") :: number?) or 0
+		if cash < def.Cost then
+			return
+		end
+
+		player:SetAttribute("Cash", cash - def.Cost)
+		player:SetAttribute("Class_" .. classId, true)
+		player:SetAttribute("EquippedClass", classId)
+		applyPlayerSpeed(player)
+		classUpdatedRemote:FireClient(player, classId, "Purchased")
 	end)
 end
 

@@ -21,6 +21,7 @@ type BotTaskMode = "Idle" | "SeekScrap" | "GrabScrap" | "SeekCompactor" | "FeedC
 
 type ActiveBot = {
 	Owner: Player?,
+	Index: number,
 	Model: Model,
 	AnimState: BotAnimState,
 	TaskMode: BotTaskMode,
@@ -30,10 +31,12 @@ type ActiveBot = {
 	Pos: Vector3,
 	Yaw: number,
 	Cargo: number,
+	CargoValueUnits: number,
+	CargoMutation: string,
 }
 
 local botsFolder: Folder
-local activeBots: { [Player]: ActiveBot } = {}
+local activeBots: { [Player]: { ActiveBot } } = {}
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.IgnoreWater = true
@@ -76,11 +79,21 @@ local function setAnimState(bot: ActiveBot, anim: BotAnimState)
 	end
 end
 
-local function setCargo(bot: ActiveBot, amount: number)
+local function setCargo(bot: ActiveBot, amount: number, valueUnits: number?)
 	bot.Cargo = math.max(0, amount)
+	bot.CargoValueUnits = math.max(bot.Cargo, valueUnits or bot.Cargo)
 	bot.Model:SetAttribute("BotCargo", bot.Cargo)
 	if bot.Owner and bot.Owner.Parent then
-		bot.Owner:SetAttribute("Bot_Cargo", bot.Cargo)
+		local squad = activeBots[bot.Owner]
+		local total = 0
+		if squad then
+			for _, member in squad do
+				total += member.Cargo
+			end
+		else
+			total = bot.Cargo
+		end
+		bot.Owner:SetAttribute("Bot_Cargo", total)
 	end
 end
 
@@ -162,32 +175,33 @@ local function facePoint(bot: ActiveBot, lookPos: Vector3, dt: number)
 end
 
 function ScrapBotService.CanBuyBot(player: Player): boolean
-	return player:GetAttribute("Bot_Owned") ~= true
+	return UpgradeConfig.GetBotStats(player).BotCount < Config.BOT_MAX_COUNT
 end
 
 function ScrapBotService.GetBotStats(player: Player): UpgradeConfig.BotUpgradeStats
 	return UpgradeConfig.GetBotStats(player)
 end
 
-function ScrapBotService.GrantBot(player: Player): boolean
-	if activeBots[player] then
-		return false
-	end
-
+local function spawnSingleBot(player: Player, index: number): boolean
 	local template = ReplicatedStorage:FindFirstChild("ScrapBot")
 	if not template or not template:IsA("Model") then
 		warn("[ScrapBotService] ReplicatedStorage.ScrapBot template missing")
 		return false
 	end
 
-	player:SetAttribute("Bot_Owned", true)
-	if UpgradeConfig.GetLevel(player, "BotUnit") < 2 then
-		player:SetAttribute(UpgradeConfig.AttrName("BotUnit"), 2)
+	local squad = activeBots[player]
+	if not squad then
+		squad = {}
+		activeBots[player] = squad
+	end
+	if #squad >= Config.BOT_MAX_COUNT then
+		return false
 	end
 
 	local clone = template:Clone()
-	clone.Name = "ScrapBot_" .. player.Name
+	clone.Name = string.format("ScrapBot_%s_%d", player.Name, index)
 	clone:SetAttribute("OwnerUserId", player.UserId)
+	clone:SetAttribute("BotIndex", index)
 	clone:SetAttribute("BotState", "Idle")
 	clone:SetAttribute("BotCargo", 0)
 
@@ -201,11 +215,12 @@ function ScrapBotService.GrantBot(player: Player): boolean
 	end
 
 	refreshRayFilter()
-	local spawnX, spawnZ = 5, -54
+	local angle = (index - 1) * ((math.pi * 2) / 3)
+	local spawnX, spawnZ = 5 + math.cos(angle) * 4, -54 + math.sin(angle) * 4
 	if player.Character and player.Character.PrimaryPart then
 		local p = player.Character.PrimaryPart.Position
-		spawnX = p.X + 4
-		spawnZ = p.Z + 5
+		spawnX = p.X + math.cos(angle) * 5
+		spawnZ = p.Z + math.sin(angle) * 5
 	end
 	local gy = sampleGroundY(spawnX, spawnZ, 5) or 1.6
 	local startPos = Vector3.new(spawnX, gy + Config.BOT_HOVER_HEIGHT, spawnZ)
@@ -216,18 +231,41 @@ function ScrapBotService.GrantBot(player: Player): boolean
 
 	local bot: ActiveBot = {
 		Owner = player,
+		Index = index,
 		Model = clone,
 		AnimState = "Idle",
 		TaskMode = "Idle",
-		TaskTimer = 0.6,
+		TaskTimer = 0.3 + index * 0.25,
 		TargetPart = nil,
 		TargetPos = startPos,
 		Pos = startPos,
 		Yaw = startYaw,
 		Cargo = 0,
+		CargoValueUnits = 0,
+		CargoMutation = "None",
 	}
-	activeBots[player] = bot
-	setCargo(bot, 0)
+	table.insert(squad, bot)
+	setCargo(bot, 0, 0)
+	return true
+end
+
+local function syncBotSquad(player: Player)
+	local wantCount = UpgradeConfig.GetBotStats(player).BotCount
+	local squad = activeBots[player]
+	local currentCount = if squad then #squad else 0
+	if wantCount > 0 then
+		player:SetAttribute("Bot_Owned", true)
+	end
+	for idx = currentCount + 1, wantCount do
+		spawnSingleBot(player, idx)
+	end
+end
+
+function ScrapBotService.GrantBot(player: Player): boolean
+	if UpgradeConfig.GetLevel(player, "BotUnit") < 2 then
+		player:SetAttribute(UpgradeConfig.AttrName("BotUnit"), 2)
+	end
+	syncBotSquad(player)
 	return true
 end
 
@@ -308,8 +346,13 @@ local function stepBot(bot: ActiveBot, dt: number)
 		if bot.TaskTimer <= 0 then
 			if target and target.Parent and not target:GetAttribute("Claimed") then
 				local val = math.max(1, math.floor((target:GetAttribute("ScrapValue") :: number?) or 1))
+				local units = math.max(val, math.floor((target:GetAttribute("CubeValueUnits") :: number?) or val))
+				local mutAttr = target:GetAttribute("Mutation")
+				if typeof(mutAttr) == "string" and mutAttr ~= "None" then
+					bot.CargoMutation = mutAttr
+				end
 				if ScrapService.ConsumeScrapPart(target) then
-					setCargo(bot, bot.Cargo + val)
+					setCargo(bot, bot.Cargo + val, bot.CargoValueUnits + units)
 				end
 			end
 			bot.TargetPart = nil
@@ -376,8 +419,12 @@ local function stepBot(bot: ActiveBot, dt: number)
 				else
 					setAnimState(bot, "Pickup")
 					if bot.TaskTimer <= 0 then
-						if CompactorService.FeedFromBot(bot.Owner) then
-							setCargo(bot, bot.Cargo - 1)
+						local unitShare = math.max(1, math.round(bot.CargoValueUnits / math.max(1, bot.Cargo)))
+						if CompactorService.FeedFromBot(bot.Owner, unitShare, bot.CargoMutation) then
+							setCargo(bot, bot.Cargo - 1, bot.CargoValueUnits - unitShare)
+							if bot.Cargo <= 0 then
+								bot.CargoMutation = "None"
+							end
 							spawnBotFeedVisual(bot.Pos + Vector3.new(0, 1.8, 0), hopper.Position)
 						end
 						bot.TaskTimer = stats.ActionCadence * 0.65
@@ -412,25 +459,25 @@ local function onPlayerAdded(player: Player)
 	end)
 
 	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("BotUnit")):Connect(function()
-		if UpgradeConfig.GetLevel(player, "BotUnit") >= 2 then
-			ScrapBotService.GrantBot(player)
-		end
+		syncBotSquad(player)
 	end)
 
-	if Config.BOT_PREVIEW_SPAWN_FREE or UpgradeConfig.GetLevel(player, "BotUnit") >= 2 then
+	if Config.BOT_PREVIEW_SPAWN_FREE or UpgradeConfig.GetBotStats(player).BotCount > 0 then
 		task.defer(function()
 			if player.Parent then
-				ScrapBotService.GrantBot(player)
+				syncBotSquad(player)
 			end
 		end)
 	end
 end
 
 local function onPlayerRemoving(player: Player)
-	local bot = activeBots[player]
-	if bot then
-		if bot.Model then
-			bot.Model:Destroy()
+	local squad = activeBots[player]
+	if squad then
+		for _, bot in squad do
+			if bot.Model then
+				bot.Model:Destroy()
+			end
 		end
 		activeBots[player] = nil
 	end
@@ -454,8 +501,10 @@ function ScrapBotService.Init()
 
 	RunService.Heartbeat:Connect(function(dt: number)
 		refreshRayFilter()
-		for _, bot in activeBots do
-			stepBot(bot, dt)
+		for _, squad in activeBots do
+			for _, bot in squad do
+				stepBot(bot, dt)
+			end
 		end
 	end)
 end

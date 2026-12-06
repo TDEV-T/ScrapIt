@@ -20,6 +20,14 @@ local REMOTE_NAMES = {
 	"UpgradePurchased",
 	"MatchUpdated",
 	"RequestRestartMatch",
+	"RequestNextShift",
+	"BuyFist",
+	"FistUpdated",
+	"SelectClass",
+	"ClassUpdated",
+	"SpecialScrapPicked",
+	"QuestUpdated",
+	"OverdriveUpdated",
 }
 
 local Remotes = {}

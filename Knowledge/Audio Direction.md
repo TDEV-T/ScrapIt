@@ -10,12 +10,12 @@ Audio architecture for Scrap It, combining Studio-verified Creator Store IDs (`r
 - **Single source of IDs**: Every asset ID, measured `Length`, `Volume`, pitch band, and `Category` lives in `src/ReplicatedStorage/Shared/SoundBank.luau`. No gameplay/UI/atmosphere module hardcodes `rbxassetid://`.
 - **Three `SoundGroup` buses under `SoundService`**:
   1. `ScrapItSFXGroup` (`SimLimiter` Compressor `Threshold -6 / Ratio 2.0` + `WarmMixEQ` `High +1.5 / Mid +0.5 / Low +1.0`) scaled by `Master * SFX`.
-  2. `ScrapItMusicGroup` (`WarmMusicEQ` `High -4.0 / Mid +0.5 / Low +2.0`) scaled by `Master * BGM` (with `[M]` instant pause/resume mute toggle).
+  2. `ScrapItMusicGroup` (`WarmMusicEQ` `High -2.5 / Mid 0 / Low +1.5`) scaled by `Master * BGM` (with `[M]` instant pause/resume mute toggle).
   3. `ScrapItAmbienceGroup` (`DustyWindEQ` `High -3.0 / Mid +0.5 / Low +1.5`) scaled by `Master * Ambience`.
 - **Live Audio Config**: Default category gains sit in `Config.AUDIO` (`src/ReplicatedStorage/Shared/Config.luau`) and can be adjusted live in-game via the Retro CRT `[O] VOL` (`AudioConfigModal`) panel in `HUDController.luau`.
 
 ## Dusty Wind BGM & Layered Soundscape
-- **BGM (`SimBGM`)**: `rbxassetid://1846452510` (*Desert Wind*, APMOfficial, `166.087 s`) — starts at a random `TimePosition` and fades in over `2.0 s` on join so re-entries never hit the same seam.
+- **BGM (`SimBGM`)**: `rbxassetid://114905986210622` (*When the Dust Settles Underscore Ambient Only*, APMOfficial, `136.788 s`, `1.0x` pitch) — pure dusty ambient underscore (no distracting lead melody); starts at a random `TimePosition` and fades in over `2.0 s` on join so re-entries never hit the same seam. (Verified alternates: `116565742544806` *The Wind (Ambience Version)*, `1839957959` *Barren World*.)
 - **Layered Ambience Beds (`AtmosphereController.luau`)**:
   - `AmbienceDesertWind` (`rbxassetid://9114057128`, `92.014 s`) — light whistley desert gusts modulated by `gust`.
   - `AmbienceWindHowl` (`rbxassetid://9113286969`, `37.020 s`) — blustery low wind howl swelling softly on stronger gusts.

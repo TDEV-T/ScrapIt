@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PunchController = require(script.Parent:WaitForChild("PunchController"))
@@ -36,6 +37,7 @@ local touchStartTime = 0
 -- Rapid hold state
 local holdingFeed = false
 local holdingCollect = false
+local holdingGridPlace = false
 local holdingPunch = false
 local mobilePunchHeld = false
 
@@ -56,7 +58,7 @@ local function warnBagFull(msg: string)
 	localPlayer:SetAttribute("BagFullWarnAt", now)
 end
 
-local function spawnCashPopup(pos: Vector3, amount: number)
+local function spawnCashPopup(pos: Vector3, amount: number, customLabel: string?, customColor: Color3?)
 	local anchor = Instance.new("Part")
 	anchor.Name = "CashPopAnchor"
 	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
@@ -69,7 +71,7 @@ local function spawnCashPopup(pos: Vector3, amount: number)
 	anchor.Parent = workspace
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(140, 48)
+	bb.Size = UDim2.fromOffset(190, 52)
 	bb.AlwaysOnTop = true
 	bb.MaxDistance = 90
 	bb.Adornee = anchor
@@ -79,9 +81,9 @@ local function spawnCashPopup(pos: Vector3, amount: number)
 	lbl.Size = UDim2.fromScale(1, 1)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = RetroTheme.Fonts.Pixel
-	lbl.Text = string.format("+$%d", math.floor(amount))
+	lbl.Text = customLabel or string.format("+$%d", math.floor(amount))
 	lbl.TextScaled = true
-	lbl.TextColor3 = RetroTheme.Colors.Cash
+	lbl.TextColor3 = customColor or RetroTheme.Colors.Cash
 	lbl.TextStrokeColor3 = RetroTheme.Colors.Ink
 	lbl.TextStrokeTransparency = 0.05
 	lbl.Parent = bb
@@ -644,14 +646,16 @@ end
 function GrabController.SetMobilePunchHolding(holding: boolean)
 	if not holding then
 		mobilePunchHeld = false
+		PunchController.ResetPunchHold()
 		return
 	end
 	if localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
 		mobilePunchHeld = false
+		PunchController.ResetPunchHold()
 		return
 	end
 	mobilePunchHeld = true
-	PunchController.PerformPunch()
+	PunchController.PerformPunch(nil, nil, true)
 end
 
 function GrabController.SetMobileActionHolding(holding: boolean)
@@ -670,9 +674,15 @@ function GrabController.SetMobileActionHolding(holding: boolean)
 	if ctx.Kind == "Compactor" then
 		holdingFeed = true
 		holdingCollect = false
-	elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
+		holdingGridPlace = false
+	elseif ctx.Kind == "GridStation" then
+		holdingGridPlace = true
+		holdingFeed = false
+		holdingCollect = false
+	elseif ctx.Kind ~= "PowerDock" then
 		holdingCollect = true
 		holdingFeed = false
+		holdingGridPlace = false
 	end
 
 	GrabController.PerformContextInteract()
@@ -688,7 +698,9 @@ function GrabController.Init()
 			holdingPunch = false
 			holdingFeed = false
 			holdingCollect = false
+			holdingGridPlace = false
 			mobilePunchHeld = false
+			PunchController.ResetPunchHold()
 		end
 	end)
 	localPlayer:GetAttributeChangedSignal("ShopOpen"):Connect(function()
@@ -696,7 +708,9 @@ function GrabController.Init()
 			holdingPunch = false
 			holdingFeed = false
 			holdingCollect = false
+			holdingGridPlace = false
 			mobilePunchHeld = false
+			PunchController.ResetPunchHold()
 		end
 	end)
 
@@ -710,12 +724,14 @@ function GrabController.Init()
 				return
 			end
 			holdingPunch = true
-			PunchController.PerformPunch()
+			PunchController.PerformPunch(nil, nil, true)
 		elseif input.KeyCode == Enum.KeyCode.E then
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "Compactor" then
 				holdingFeed = true
-			elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
+			elseif ctx.Kind == "GridStation" then
+				holdingGridPlace = true
+			elseif ctx.Kind ~= "PowerDock" then
 				holdingCollect = true
 			end
 			GrabController.PerformContextInteract()
@@ -741,9 +757,11 @@ function GrabController.Init()
 	UserInputService.InputEnded:Connect(function(input: InputObject)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 then
 			holdingPunch = false
+			PunchController.ResetPunchHold()
 		elseif input.KeyCode == Enum.KeyCode.E then
 			holdingFeed = false
 			holdingCollect = false
+			holdingGridPlace = false
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			holdingFeed = false
 		elseif input.UserInputType == Enum.UserInputType.Touch and input == touchActiveInput then
@@ -785,17 +803,20 @@ function GrabController.Init()
 		holdingPunch = false
 		holdingFeed = false
 		holdingCollect = false
+		holdingGridPlace = false
 		mobilePunchHeld = false
+		PunchController.ResetPunchHold()
 	end)
 
 	local lastVacuumAt = 0
 	local lastHoldCollectAt = 0
+	local lastGridPlaceAt = 0
 	RunService.Heartbeat:Connect(function()
 		if localPlayer:GetAttribute("ShopOpen") then
 			return
 		end
 		if (holdingPunch or mobilePunchHeld) and not localPlayer:GetAttribute("CursorFree") then
-			PunchController.PerformPunch()
+			PunchController.PerformPunch(nil, nil, true)
 		end
 		if holdingFeed then
 			local ctx = GrabController.GetLookContext()
@@ -805,21 +826,55 @@ function GrabController.Init()
 		end
 
 		local now = os.clock()
+		if holdingGridPlace and now - lastGridPlaceAt >= 0.13 then
+			local ctx = GrabController.GetLookContext()
+			if ctx.Kind == "GridStation" then
+				lastGridPlaceAt = now
+				placeCubeOnGrid()
+			end
+		end
+
 		if holdingCollect and now - lastHoldCollectAt >= 0.075 then
 			lastHoldCollectAt = now
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind ~= "Compactor" and ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
 				local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-				collectNearbyScrap(math.max(stats.InteractRange, 14), 2, now, true)
+				collectNearbyScrap(math.max(stats.InteractRange, 14), 3, now, true)
 			end
 		end
 
 		if now - lastVacuumAt >= 0.10 then
 			lastVacuumAt = now
 			local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-			if stats.MagnetRadius > 0 then
-				collectNearbyScrap(stats.MagnetRadius, stats.MaxScrap, now, true)
+			local autoRad = math.max(stats.MagnetRadius, stats.PullOnBreakRadius)
+			if autoRad > 0 then
+				collectNearbyScrap(autoRad, stats.MaxScrap, now, true)
 			end
+		end
+	end)
+
+	Remotes.Get("SpecialScrapPicked").OnClientEvent:Connect(function(kindRaw: unknown, pos: unknown, cashGain: unknown, batGain: unknown)
+		if typeof(kindRaw) ~= "string" then
+			return
+		end
+		local def = ScrapLoopMath.SPECIAL_DEFS[kindRaw :: ScrapLoopMath.SpecialScrapKind]
+		if not def then
+			return
+		end
+		SfxPlayer.Play("PickupSparkle", 1.24, 1.0)
+		if kindRaw == "GoldenRelic" then
+			SfxPlayer.Play("CashEarned", 1.08, 0.9)
+		end
+		if typeof(pos) == "Vector3" then
+			local parts = { def.DisplayName }
+			if typeof(cashGain) == "number" and cashGain > 0 then
+				table.insert(parts, string.format("+$%d", cashGain))
+			end
+			if typeof(batGain) == "number" and batGain > 0 then
+				table.insert(parts, string.format("+%d%% PWR", batGain))
+			end
+			local col = Color3.fromRGB(def.MainColorRGB[1], def.MainColorRGB[2], def.MainColorRGB[3])
+			spawnCashPopup(pos, 0, table.concat(parts, " "), col)
 		end
 	end)
 

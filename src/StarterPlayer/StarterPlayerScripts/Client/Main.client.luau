@@ -9,6 +9,8 @@ local AtmosphereController = require(script.Parent:WaitForChild("AtmosphereContr
 local ScrapBotController = require(script.Parent:WaitForChild("ScrapBotController"))
 local PowerHud = require(script.Parent:WaitForChild("PowerHud"))
 local LowPowerGlitchController = require(script.Parent:WaitForChild("LowPowerGlitchController"))
+local ShiftHudController = require(script.Parent:WaitForChild("ShiftHudController"))
+local MutationVfxController = require(script.Parent:WaitForChild("MutationVfxController"))
 
 SfxPlayer.Init()
 FirstPersonView.Init()
@@ -19,5 +21,7 @@ AtmosphereController.Init()
 ScrapBotController.Init()
 PowerHud.Init()
 LowPowerGlitchController.Init()
+ShiftHudController.Init()
+MutationVfxController.Init()
 
 print("[Scrap It] Client initialized")

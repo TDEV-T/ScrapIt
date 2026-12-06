@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PlayerDataService = {}
@@ -26,15 +27,94 @@ local function getStore(): DataStore?
 	return nil
 end
 
+local function syncLeaderstats(player: Player)
+	local ls = player:FindFirstChild("leaderstats")
+	if not ls then
+		ls = Instance.new("Folder")
+		ls.Name = "leaderstats"
+		ls.Parent = player
+	end
+
+	local function ensureInt(name: string, attrName: string, defaultVal: number): IntValue
+		local val = ls:FindFirstChild(name) :: IntValue?
+		if not val then
+			val = Instance.new("IntValue")
+			val.Name = name
+			val.Parent = ls
+		end
+		val.Value = math.floor((player:GetAttribute(attrName) :: number?) or defaultVal)
+		return val
+	end
+
+	local cashVal = ensureInt("Cash", "Cash", 0)
+	local roundVal = ensureInt("BestShift", "BestRound", 1)
+	local cubesVal = ensureInt("Cubes", "CubesMade", 0)
+
+	if not ls:GetAttribute("_Bound") then
+		ls:SetAttribute("_Bound", true)
+		player:GetAttributeChangedSignal("Cash"):Connect(function()
+			cashVal.Value = math.floor((player:GetAttribute("Cash") :: number?) or 0)
+		end)
+		player:GetAttributeChangedSignal("BestRound"):Connect(function()
+			roundVal.Value = math.floor((player:GetAttribute("BestRound") :: number?) or 1)
+		end)
+		player:GetAttributeChangedSignal("CubesMade"):Connect(function()
+			cubesVal.Value = math.floor((player:GetAttribute("CubesMade") :: number?) or 0)
+		end)
+	end
+end
+
 local function serializePlayer(player: Player): { [string]: any }
 	local upgs: { [string]: number } = {}
 	for _, id in UpgradeConfig.ALL_ORDER do
 		upgs[id] = UpgradeConfig.GetLevel(player, id)
 	end
+
+	local ownedFists: { [string]: boolean } = {}
+	for _, fid in ScrapLoopMath.FIST_ORDER do
+		if UpgradeConfig.IsFistOwned(player, fid) then
+			ownedFists[fid] = true
+		end
+	end
+
+	local ownedClasses: { [string]: boolean } = {}
+	for _, cid in ScrapLoopMath.CLASS_ORDER do
+		if UpgradeConfig.IsClassOwned(player, cid) then
+			ownedClasses[cid] = true
+		end
+	end
+
+	local dex: { [string]: boolean } = {}
+	for _, kind in ScrapLoopMath.SPECIAL_ORDER do
+		if kind == "Standard" or player:GetAttribute("Dex_" .. kind) == true then
+			dex[kind] = true
+		end
+	end
+
+	local mutDex: { [string]: boolean } = {}
+	for _, mid in ScrapLoopMath.MUTATION_ORDER do
+		if player:GetAttribute("DexMut_" .. mid) == true then
+			mutDex[mid] = true
+		end
+	end
+	for _, rec in ScrapLoopMath.FUSION_RECIPES do
+		if player:GetAttribute("DexMut_" .. rec.Id) == true then
+			mutDex[rec.Id] = true
+		end
+	end
+
 	return {
 		Cash = (player:GetAttribute("Cash") :: number?) or 0,
 		BestRound = (player:GetAttribute("BestRound") :: number?) or 1,
 		CubesMade = (player:GetAttribute("CubesMade") :: number?) or 0,
+		TotalBreaks = (player:GetAttribute("TotalBreaks") :: number?) or 0,
+		QuestsCompleted = (player:GetAttribute("QuestsCompleted") :: number?) or 0,
+		EquippedFist = UpgradeConfig.GetEquippedFist(player),
+		OwnedFists = ownedFists,
+		EquippedClass = UpgradeConfig.GetEquippedClass(player),
+		OwnedClasses = ownedClasses,
+		DiscoveredDrops = dex,
+		DiscoveredMutations = mutDex,
 		Upgrades = upgs,
 	}
 end
@@ -53,6 +133,12 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 		if typeof(data.CubesMade) == "number" then
 			player:SetAttribute("CubesMade", math.max(0, math.floor(data.CubesMade)))
 		end
+		if typeof(data.TotalBreaks) == "number" then
+			player:SetAttribute("TotalBreaks", math.max(0, math.floor(data.TotalBreaks)))
+		end
+		if typeof(data.QuestsCompleted) == "number" then
+			player:SetAttribute("QuestsCompleted", math.max(0, math.floor(data.QuestsCompleted)))
+		end
 		if typeof(data.Upgrades) == "table" then
 			for _, id in UpgradeConfig.ALL_ORDER do
 				local raw = (data.Upgrades :: { [string]: unknown })[id]
@@ -63,12 +149,56 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 				end
 			end
 		end
+		if typeof(data.OwnedFists) == "table" then
+			for _, fid in ScrapLoopMath.FIST_ORDER do
+				if (data.OwnedFists :: { [string]: unknown })[fid] == true then
+					player:SetAttribute("Fist_" .. fid, true)
+				end
+			end
+		end
+		if typeof(data.EquippedFist) == "string" and ScrapLoopMath.FIST_DEFS[data.EquippedFist :: ScrapLoopMath.FistId] then
+			local eq = data.EquippedFist :: ScrapLoopMath.FistId
+			if UpgradeConfig.IsFistOwned(player, eq) then
+				player:SetAttribute("EquippedFist", eq)
+			end
+		end
+		if typeof(data.OwnedClasses) == "table" then
+			for _, cid in ScrapLoopMath.CLASS_ORDER do
+				if (data.OwnedClasses :: { [string]: unknown })[cid] == true then
+					player:SetAttribute("Class_" .. cid, true)
+				end
+			end
+		end
+		if typeof(data.EquippedClass) == "string" and ScrapLoopMath.CLASS_DEFS[data.EquippedClass :: ScrapLoopMath.ClassId] then
+			local eqClass = data.EquippedClass :: ScrapLoopMath.ClassId
+			if UpgradeConfig.IsClassOwned(player, eqClass) then
+				player:SetAttribute("EquippedClass", eqClass)
+			end
+		end
+		if typeof(data.DiscoveredDrops) == "table" then
+			for _, kind in ScrapLoopMath.SPECIAL_ORDER do
+				if (data.DiscoveredDrops :: { [string]: unknown })[kind] == true then
+					player:SetAttribute("Dex_" .. kind, true)
+				end
+			end
+		end
+		if typeof(data.DiscoveredMutations) == "table" then
+			for _, mid in ScrapLoopMath.MUTATION_ORDER do
+				if (data.DiscoveredMutations :: { [string]: unknown })[mid] == true then
+					player:SetAttribute("DexMut_" .. mid, true)
+				end
+			end
+			for _, rec in ScrapLoopMath.FUSION_RECIPES do
+				if (data.DiscoveredMutations :: { [string]: unknown })[rec.Id] == true then
+					player:SetAttribute("DexMut_" .. rec.Id, true)
+				end
+			end
+		end
 	end
 
 	-- Sync bot attributes and WalkSpeed after restoring upgrades
-	if UpgradeConfig.GetLevel(player, "BotUnit") >= 2 then
-		player:SetAttribute("Bot_Owned", true)
-	end
+	local botCount = UpgradeConfig.GetBotStats(player).BotCount
+	player:SetAttribute("Bot_Owned", botCount > 0)
 	player:SetAttribute("Bot_PowerLevel", UpgradeConfig.GetLevel(player, "BotPower"))
 	player:SetAttribute("Bot_SpeedLevel", UpgradeConfig.GetLevel(player, "BotSpeed"))
 
@@ -78,6 +208,7 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 		hum.WalkSpeed = UpgradeConfig.GetPlayerStats(player).WalkSpeed
 	end
 
+	syncLeaderstats(player)
 	player:SetAttribute("DataLoaded", true)
 end
 
@@ -85,6 +216,19 @@ function PlayerDataService.LoadPlayer(player: Player)
 	if player:GetAttribute("BestRound") == nil then
 		player:SetAttribute("BestRound", 1)
 	end
+	if player:GetAttribute("TotalBreaks") == nil then
+		player:SetAttribute("TotalBreaks", 0)
+	end
+	if player:GetAttribute("EquippedFist") == nil then
+		player:SetAttribute("EquippedFist", "Boxing")
+	end
+	player:SetAttribute("Fist_Boxing", true)
+	if player:GetAttribute("EquippedClass") == nil then
+		player:SetAttribute("EquippedClass", "Fighter")
+	end
+	player:SetAttribute("Class_Fighter", true)
+	player:SetAttribute("Dex_Standard", true)
+	syncLeaderstats(player)
 
 	local ds = getStore()
 	if not ds then

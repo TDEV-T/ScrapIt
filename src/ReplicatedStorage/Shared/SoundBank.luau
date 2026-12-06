@@ -304,13 +304,13 @@ local SoundBank: { [string]: SoundDef } = {
 		MinGap = 0.05,
 		Category = "UI",
 	},
-	-- Windy dusty desert wasteland BGM bed (APMOfficial)
+	-- Dusty post-apocalyptic ambient underscore BGM (APMOfficial; alternates: 116565742544806 The Wind Ambience, 1839957959 Barren World)
 	SimBGM = {
-		Id = "rbxassetid://1846452510",
-		Length = 166.087,
-		Volume = 0.15,
-		PitchMin = 0.96,
-		PitchMax = 0.96,
+		Id = "rbxassetid://114905986210622",
+		Length = 136.788,
+		Volume = 0.14,
+		PitchMin = 1.0,
+		PitchMax = 1.0,
 		StartOffset = 0,
 		MinGap = 1.0,
 		Looped = true,
