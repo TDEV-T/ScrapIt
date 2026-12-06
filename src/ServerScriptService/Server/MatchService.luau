@@ -9,6 +9,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 
 local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
+local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local QuestService = require(script.Parent:WaitForChild("QuestService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 local TrashService = require(script.Parent:WaitForChild("TrashService"))
@@ -72,7 +73,7 @@ local function awardEndBonuses(
 	quotaMet: boolean,
 	clearedRatio: number,
 	roundSpec: ScrapLoopMath.RoundSpec
-): { [string]: number }
+): ({ [string]: number }, number)
 	local bonuses: { [string]: number } = {}
 	local totalBreaks = 0
 	for plr, cnt in matchBreaks do
@@ -85,6 +86,7 @@ local function awardEndBonuses(
 		then roundSpec.ClearBonusCash
 		elseif quotaMet then math.round(roundSpec.ClearBonusCash * 0.65)
 		else math.floor(roundSpec.ClearBonusCash * 0.25 * clearedRatio)
+	local lobbyScrapGain = ScrapLoopMath.ComputeEndLobbyScrap(currentRound, cleared, quotaMet, clearedRatio)
 
 	for _, plr in Players:GetPlayers() do
 		local contrib = matchBreaks[plr] or 0
@@ -94,6 +96,10 @@ local function awardEndBonuses(
 			local cash = (plr:GetAttribute("Cash") :: number?) or 0
 			plr:SetAttribute("Cash", cash + bonus)
 		end
+		if lobbyScrapGain > 0 then
+			local scrap = (plr:GetAttribute("LobbyScrap") :: number?) or 0
+			plr:SetAttribute("LobbyScrap", scrap + lobbyScrapGain)
+		end
 		if cleared or quotaMet then
 			local best = (plr:GetAttribute("BestRound") :: number?) or 1
 			if currentRound + 1 > best then
@@ -101,9 +107,10 @@ local function awardEndBonuses(
 			end
 		end
 		bonuses[tostring(plr.UserId)] = bonus
+		task.spawn(PlayerDataService.SavePlayer, plr)
 	end
 
-	return bonuses
+	return bonuses, lobbyScrapGain
 end
 
 local function runLoop()
@@ -194,7 +201,7 @@ local function runLoop()
 
 		local roundStacked = CompactorService.GetRoundCubesStacked()
 		local quotaMet = roundStacked >= roundSpec.QuotaCubes
-		local bonuses = awardEndBonuses(cleared, quotaMet, clearedRatio, roundSpec)
+		local bonuses, lobbyScrapGain = awardEndBonuses(cleared, quotaMet, clearedRatio, roundSpec)
 		local mvpName, mvpBreaks = getMvp()
 		local finalPhase: MatchPhase = if cleared then "Cleared" else "TimeUp"
 		setMatchAttrs(finalPhase, 0, roundSpec.DurationSeconds, endRem, endTot, roundSpec)
@@ -212,6 +219,7 @@ local function runLoop()
 			StackedCubes = CompactorService.GetStackedCount(),
 			StackedLayers = CompactorService.GetStackedLayers(),
 			Bonuses = bonuses,
+			LobbyScrapGain = lobbyScrapGain,
 			MvpName = mvpName,
 			MvpBreaks = mvpBreaks,
 		})

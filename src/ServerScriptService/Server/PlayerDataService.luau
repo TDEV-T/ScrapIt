@@ -106,6 +106,8 @@ local function serializePlayer(player: Player): { [string]: any }
 	end
 
 	return {
+		LobbyScrap = math.max(0, math.floor((player:GetAttribute("LobbyScrap") :: number?) or 0)),
+		ClassPity = math.max(0, math.floor((player:GetAttribute("ClassPity") :: number?) or 0)),
 		Cash = (player:GetAttribute("Cash") :: number?) or 0,
 		BestRound = (player:GetAttribute("BestRound") :: number?) or 1,
 		CubesMade = (player:GetAttribute("CubesMade") :: number?) or 0,
@@ -127,6 +129,12 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 		return
 	end
 	if data then
+		if typeof(data.LobbyScrap) == "number" then
+			player:SetAttribute("LobbyScrap", math.max(0, math.floor(data.LobbyScrap)))
+		end
+		if typeof(data.ClassPity) == "number" then
+			player:SetAttribute("ClassPity", math.max(0, math.floor(data.ClassPity)))
+		end
 		if typeof(data.Cash) == "number" then
 			player:SetAttribute("Cash", math.max(0, math.floor(data.Cash)))
 		end
@@ -178,9 +186,10 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 				player:SetAttribute("EquippedClass", eqClass)
 			end
 		end
-		if typeof(data.ClassSkills) == "table" then
+		local rawSkills = data.ClassSkills or data.ClassSkillLevels
+		if typeof(rawSkills) == "table" then
 			for _, cid in ScrapLoopMath.CLASS_ORDER do
-				local raw = (data.ClassSkills :: { [string]: unknown })[cid]
+				local raw = (rawSkills :: { [string]: unknown })[cid]
 				if typeof(raw) == "number" then
 					local clamped = math.clamp(math.floor(raw), 1, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
 					player:SetAttribute("ClassSkill_" .. cid, clamped)
@@ -225,6 +234,12 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 end
 
 function PlayerDataService.LoadPlayer(player: Player)
+	if player:GetAttribute("LobbyScrap") == nil then
+		player:SetAttribute("LobbyScrap", 50)
+	end
+	if player:GetAttribute("ClassPity") == nil then
+		player:SetAttribute("ClassPity", 0)
+	end
 	if player:GetAttribute("BestRound") == nil then
 		player:SetAttribute("BestRound", 1)
 	end
@@ -257,7 +272,9 @@ function PlayerDataService.LoadPlayer(player: Player)
 	task.spawn(function()
 		local key = "Player_" .. tostring(player.UserId)
 		local ok, result = pcall(function()
-			return ds:GetAsync(key)
+			local opts = Instance.new("DataStoreGetOptions")
+			opts.UseCache = false
+			return ds:GetAsync(key, opts)
 		end)
 		if not player.Parent then
 			return

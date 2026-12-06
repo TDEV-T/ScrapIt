@@ -791,4 +791,20 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 	return { pool[1], pool[2], pool[thirdIdx] }
 end
 
+function ScrapLoopMath.ComputeEndLobbyScrap(roundNum: number, cleared: boolean, quotaMet: boolean, clearedRatio: number): number
+	local r = math.max(1, math.floor(roundNum))
+	local ratio = math.clamp(clearedRatio, 0, 1)
+	local fullReward = 25 + r * 12
+	if cleared then
+		return fullReward
+	elseif quotaMet then
+		return math.max(10, math.round(fullReward * 0.65))
+	end
+	local partial = math.floor(fullReward * 0.35 * ratio)
+	if ratio >= 0.1 and partial < 5 then
+		return 5
+	end
+	return partial
+end
+
 return ScrapLoopMath

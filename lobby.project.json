@@ -1,0 +1,39 @@
+{
+  "name": "ScrapItLobby",
+  "ignoreGlobs": ["**/.gitkeep"],
+  "syncback": {
+    "ignoreGlobs": [
+      "**/.gitkeep",
+      "sourcemap.json"
+    ],
+    "ignoreNames": [
+      "Camera",
+      "CurrentCamera",
+      "Terrain",
+      "LobbyWorld",
+      "LobbyRemotes"
+    ],
+    "ignoreClasses": ["Camera", "Terrain"],
+    "ignoreProperties": ["CFrame", "Position", "Size"]
+  },
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$path": "lobby_src/ReplicatedStorage",
+      "$ignoreUnknownInstances": true
+    },
+    "ServerScriptService": {
+      "$path": "lobby_src/ServerScriptService",
+      "$ignoreUnknownInstances": true
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "$path": "lobby_src/StarterPlayer/StarterPlayerScripts",
+        "$ignoreUnknownInstances": true
+      },
+      "$ignoreUnknownInstances": true
+    }
+  },
+  "host": "127.0.0.1",
+  "port": 4760
+}

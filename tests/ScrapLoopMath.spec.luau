@@ -117,6 +117,18 @@ test("all 3 classes exist with distinct primary modes and skill curves", functio
 	assert(ScrapLoopMath.GetClassSkillUpgradeCost("Fighter", ScrapLoopMath.MAX_CLASS_SKILL_LEVEL) == nil)
 end)
 
+test("ComputeEndLobbyScrap awards full, quota, and partial scrap", function()
+	local full1 = ScrapLoopMath.ComputeEndLobbyScrap(1, true, true, 1)
+	local full3 = ScrapLoopMath.ComputeEndLobbyScrap(3, true, true, 1)
+	local quota1 = ScrapLoopMath.ComputeEndLobbyScrap(1, false, true, 0.8)
+	local partial1 = ScrapLoopMath.ComputeEndLobbyScrap(1, false, false, 0.5)
+	local zero = ScrapLoopMath.ComputeEndLobbyScrap(1, false, false, 0)
+	assert(full1 >= 30 and full3 > full1)
+	assert(quota1 > 0 and quota1 < full1)
+	assert(partial1 >= 5 and partial1 < quota1)
+	assert(zero == 0)
+end)
+
 print(string.format("\nLune Suite: %d passed, %d failed", passed, failed))
 if failed > 0 then
 	error("Test suite failed")
