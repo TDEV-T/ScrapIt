@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 
 local AtmosphereController = {}
 
@@ -296,9 +297,13 @@ function AtmosphereController.Init()
 	local grit = createDustEmitter(dustAtt, 18, 0.32, 12, 0.66)
 	grit.Lifetime = NumberRange.new(1.5, 3.0)
 
-	-- Soft gentle breeze ambience (kept low so Simulator BGM & pop SFX stay cozy and crisp)
-	local wind = loopSound(WIND_SOUND, 0.07)
-	loopSound(RUMBLE_SOUND, 0.02)
+	-- Subtle dark wasteland wind + low rumble bed under moody BGM (scaled by Audio Config)
+	local ambScale = SfxPlayer.GetAmbienceScale()
+	local wind = loopSound(WIND_SOUND, 0.055 * ambScale)
+	local rumble = loopSound(RUMBLE_SOUND, 0.042 * ambScale)
+	SfxPlayer.OnAudioConfigChanged(function()
+		rumble.Volume = 0.042 * SfxPlayer.GetAmbienceScale()
+	end)
 
 	RunService.RenderStepped:Connect(function()
 		local cam = Workspace.CurrentCamera
@@ -350,7 +355,7 @@ function AtmosphereController.Init()
 		Workspace.GlobalWind = Vector3.new(9 + gust * 15, 0, 3 + gust * 5)
 		grit.Rate = 14 + gust * 22
 		haze.Rate = 3 + gust * 3
-		wind.Volume = 0.05 + gust * 0.06
+		wind.Volume = (0.04 + gust * 0.045) * SfxPlayer.GetAmbienceScale()
 	end)
 end
 

@@ -7,6 +7,8 @@ export type UpgradeId =
 	| "Magnet"
 	| "Turbo"
 	| "Crusher"
+	| "Battery"
+	| "PowerSaver"
 	| "BotUnit"
 	| "BotPower"
 	| "BotSpeed"
@@ -36,6 +38,9 @@ export type PlayerUpgradeStats = {
 	WalkSpeed: number,
 	CompactDuration: number,
 	CubeReward: number,
+	MaxPower: number,
+	PowerChargePerSec: number,
+	PowerDrainPerSec: number,
 }
 
 export type BotUpgradeStats = {
@@ -46,9 +51,11 @@ export type BotUpgradeStats = {
 	ActionCadence: number,
 }
 
+local Config = require(script.Parent:WaitForChild("Config"))
+
 local UpgradeConfig = {}
 
-UpgradeConfig.ORDER = { "Power", "ScrapBag", "CubeRack", "Magnet", "Turbo", "Crusher" } :: { UpgradeId }
+UpgradeConfig.ORDER = { "Power", "ScrapBag", "CubeRack", "Magnet", "Turbo", "Crusher", "Battery", "PowerSaver" } :: { UpgradeId }
 UpgradeConfig.ABILITY_ORDER = { "BotUnit", "BotPower", "BotSpeed" } :: { UpgradeId }
 UpgradeConfig.ALL_ORDER = {
 	"Power",
@@ -57,6 +64,8 @@ UpgradeConfig.ALL_ORDER = {
 	"Magnet",
 	"Turbo",
 	"Crusher",
+	"Battery",
+	"PowerSaver",
 	"BotUnit",
 	"BotPower",
 	"BotSpeed",
@@ -72,6 +81,9 @@ local WALK_SPEED = { 16, 18.5, 21, 23.5, 26, 28.5, 31, 34 }
 local PUNCH_COOLDOWN = { 0.25, 0.22, 0.195, 0.175, 0.155, 0.14, 0.125, 0.11 }
 local COMPACT_DURATION = { 2.2, 1.85, 1.55, 1.25, 1.0, 0.8, 0.62, 0.48 }
 local CUBE_REWARD = { 25, 34, 46, 62, 85, 115, 155, 210 }
+local MAX_POWER = { 100, 130, 165, 205, 250, 300, 360, 430 }
+local POWER_CHARGE = { 25, 32, 40, 50, 62, 76, 92, 110 }
+local POWER_DRAIN_MULT = { 1.0, 0.88, 0.76, 0.65, 0.55, 0.46, 0.38, 0.30 }
 
 local BOT_CAPACITY = { 2, 4, 6, 8, 10, 14 }
 local BOT_HARVEST_DMG = { 1, 2, 3, 4, 5, 6 }
@@ -149,6 +161,30 @@ UpgradeConfig.DEFS = {
 		ValuesText = {
 			"$25 / 2.2s", "$34 / 1.85s", "$46 / 1.55s", "$62 / 1.25s",
 			"$85 / 1.00s", "$115 / 0.80s", "$155 / 0.62s", "$210 / 0.48s",
+		},
+	},
+	Battery = {
+		Id = "Battery",
+		Category = "Status",
+		Tag = "BAT",
+		Name = "BATTERY CELL",
+		MaxLevel = #MAX_POWER,
+		Costs = { 30, 80, 175, 360, 720, 1350, 2400 },
+		ValuesText = {
+			"100 CAP / 25/s", "130 CAP / 32/s", "165 CAP / 40/s", "205 CAP / 50/s",
+			"250 CAP / 62/s", "300 CAP / 76/s", "360 CAP / 92/s", "430 CAP / 110/s",
+		},
+	},
+	PowerSaver = {
+		Id = "PowerSaver",
+		Category = "Status",
+		Tag = "ECO",
+		Name = "ECO SERVO",
+		MaxLevel = #POWER_DRAIN_MULT,
+		Costs = { 35, 95, 210, 430, 850, 1600, 2800 },
+		ValuesText = {
+			"100% DRAIN", "88% DRAIN", "76% DRAIN", "65% DRAIN",
+			"55% DRAIN", "46% DRAIN", "38% DRAIN", "30% DRAIN",
 		},
 	},
 	BotUnit = {
@@ -243,6 +279,8 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 	local mag = UpgradeConfig.GetLevel(player, "Magnet")
 	local trb = UpgradeConfig.GetLevel(player, "Turbo")
 	local crs = UpgradeConfig.GetLevel(player, "Crusher")
+	local bat = UpgradeConfig.GetLevel(player, "Battery")
+	local eco = UpgradeConfig.GetLevel(player, "PowerSaver")
 
 	return {
 		PunchDamage = PUNCH_DAMAGE[pwr],
@@ -256,6 +294,9 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 		WalkSpeed = WALK_SPEED[trb],
 		CompactDuration = COMPACT_DURATION[crs],
 		CubeReward = CUBE_REWARD[crs],
+		MaxPower = MAX_POWER[bat],
+		PowerChargePerSec = POWER_CHARGE[bat],
+		PowerDrainPerSec = Config.POWER_DRAIN_PER_SEC * POWER_DRAIN_MULT[eco],
 	}
 end
 

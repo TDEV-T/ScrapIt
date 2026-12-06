@@ -26,6 +26,8 @@ local UPGRADE_ICON_MAP: { [UpgradeConfig.UpgradeId]: string } = {
 	Magnet = RetroTheme.Icons.Magnet,
 	Turbo = RetroTheme.Icons.Turbo,
 	Crusher = RetroTheme.Icons.Compactor,
+	Battery = RetroTheme.Icons.Power,
+	PowerSaver = RetroTheme.Icons.Turbo,
 	BotUnit = RetroTheme.Icons.Compactor,
 	BotPower = RetroTheme.Icons.Power,
 	BotSpeed = RetroTheme.Icons.Turbo,
@@ -134,6 +136,22 @@ function HUDController.Init()
 	gui.IgnoreGuiInset = true
 	gui.Parent = playerGui
 
+	local hudScaleObjects: { UIScale } = {}
+	local touchBtnScales: { UIScale } = {}
+	local function attachScale(parent: GuiObject, list: { UIScale }): UIScale
+		local sc = Instance.new("UIScale")
+		sc.Parent = parent
+		table.insert(list, sc)
+		return sc
+	end
+
+	local invPos = UDim2.new(1, -20, 1, -18)
+	local upgDockPos = UDim2.new(0, 20, 1, -18)
+	local controlsPos = UDim2.fromOffset(20, 66)
+	local summaryPos = UDim2.new(0.5, 0, 0, 86)
+	local toastPos = UDim2.new(0.5, 0, 0.145, 0)
+	local targetBasePos = UDim2.new(0.5, 0, 0.5, 24)
+
 	-- Crisp 8-Bit Pixel Crosshair
 	local crosshair = Instance.new("Frame")
 	crosshair.Name = "Crosshair"
@@ -197,10 +215,11 @@ function HUDController.Init()
 	local targetFrame = Instance.new("Frame")
 	targetFrame.Name = "TargetPrompt"
 	targetFrame.AnchorPoint = Vector2.new(0.5, 0)
-	targetFrame.Position = UDim2.new(0.5, 0, 0.5, 24)
+	targetFrame.Position = targetBasePos
 	targetFrame.Size = UDim2.fromOffset(296, 48)
 	targetFrame.Visible = false
 	targetFrame.Parent = gui
+	attachScale(targetFrame, hudScaleObjects)
 	RetroTheme.StylePanel(targetFrame, C.Amber, C.Bg, 0.14)
 	RetroTheme.AddCornerTicks(targetFrame, C.Bright, 3)
 	RetroTheme.AddScanlines(targetFrame, 6, 0.86)
@@ -237,14 +256,14 @@ function HUDController.Init()
 	hpFill.Parent = hpTrack
 
 	-- Bottom-Right Reference-Style Icon Inventory Dock ("/ INVENTORY:")
-	local INV_POS = UDim2.new(1, -20, 1, -18)
 	local invContainer = Instance.new("Frame")
 	invContainer.Name = "StatsCard"
 	invContainer.AnchorPoint = Vector2.new(1, 1)
-	invContainer.Position = INV_POS
+	invContainer.Position = invPos
 	invContainer.Size = UDim2.fromOffset(386, 106)
 	invContainer.BackgroundTransparency = 1
 	invContainer.Parent = gui
+	attachScale(invContainer, hudScaleObjects)
 
 	local invTab = Instance.new("Frame")
 	invTab.Name = "InventoryTab"
@@ -259,7 +278,7 @@ function HUDController.Init()
 	invTabIcon.ImageColor3 = C.Ink
 
 	local invTabLabel = Instance.new("TextLabel")
-	invTabLabel.Size = UDim2.new(1, -104, 1, 0)
+	invTabLabel.Size = UDim2.new(1, -166, 1, 0)
 	invTabLabel.Position = UDim2.fromOffset(26, 0)
 	invTabLabel.BackgroundTransparency = 1
 	invTabLabel.Font = RetroTheme.Fonts.Mono
@@ -269,6 +288,20 @@ function HUDController.Init()
 	invTabLabel.Text = "/ INVENTORY: _"
 	invTabLabel.ZIndex = 5
 	invTabLabel.Parent = invTab
+
+	local audioToggleBtn = Instance.new("TextButton")
+	audioToggleBtn.Name = "AudioConfigButton"
+	audioToggleBtn.AnchorPoint = Vector2.new(1, 0.5)
+	audioToggleBtn.Position = UDim2.new(1, -78, 0.5, 0)
+	audioToggleBtn.Size = UDim2.fromOffset(58, 16)
+	audioToggleBtn.BackgroundColor3 = C.Ink
+	audioToggleBtn.BorderSizePixel = 0
+	audioToggleBtn.Font = RetroTheme.Fonts.Mono
+	audioToggleBtn.TextSize = 12
+	audioToggleBtn.TextColor3 = C.Bright
+	audioToggleBtn.Text = if isTouch then "VOL" else "[O] VOL"
+	audioToggleBtn.ZIndex = 6
+	audioToggleBtn.Parent = invTab
 
 	local musicToggleBtn = Instance.new("TextButton")
 	musicToggleBtn.Name = "MusicToggleButton"
@@ -280,7 +313,7 @@ function HUDController.Init()
 	musicToggleBtn.Font = RetroTheme.Fonts.Mono
 	musicToggleBtn.TextSize = 12
 	musicToggleBtn.TextColor3 = C.Amber
-	musicToggleBtn.Text = "[M] BGM:ON"
+	musicToggleBtn.Text = if isTouch then "BGM:ON" else "[M] BGM:ON"
 	musicToggleBtn.ZIndex = 6
 	musicToggleBtn.Parent = invTab
 
@@ -308,6 +341,10 @@ function HUDController.Init()
 	slotLayout.Padding = UDim.new(0, 8)
 	slotLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	slotLayout.Parent = slotList
+
+	local invSlots: { Frame } = {}
+	local invIcons: { ImageLabel } = {}
+	local invValLabels: { TextLabel } = {}
 
 	local function buildInvSlot(order: number, name: string, iconId: string, initValue: string, textColor: Color3): (Frame, TextLabel, Frame)
 		local slot = Instance.new("Frame")
@@ -361,6 +398,10 @@ function HUDController.Init()
 		barFill.ZIndex = 6
 		barFill.Parent = barTrack
 
+		table.insert(invSlots, slot)
+		table.insert(invIcons, icon)
+		table.insert(invValLabels, valLbl)
+
 		return slot, valLbl, barFill
 	end
 
@@ -371,19 +412,19 @@ function HUDController.Init()
 	cashMiniFill.Size = UDim2.fromScale(1, 1)
 
 	-- Bottom-Left Compact Upgrade Card ("/ UPGRADES:") modeled after ref abilities slot
-	local UPG_DOCK_POS = UDim2.new(0, 20, 1, -18)
 	local upgradeDockBtn = Instance.new("TextButton")
 	upgradeDockBtn.Name = "UpgradeDockButton"
 	upgradeDockBtn.AnchorPoint = Vector2.new(0, 1)
-	upgradeDockBtn.Position = UPG_DOCK_POS
+	upgradeDockBtn.Position = upgDockPos
 	upgradeDockBtn.Size = UDim2.fromOffset(204, 96)
 	upgradeDockBtn.BackgroundTransparency = 1
 	upgradeDockBtn.Text = ""
 	upgradeDockBtn.ZIndex = 3
 	upgradeDockBtn.Parent = gui
+	attachScale(upgradeDockBtn, hudScaleObjects)
 
 	local upgTab = Instance.new("Frame")
-	upgTab.Size = UDim2.fromOffset(204, 22)
+	upgTab.Size = UDim2.new(1, 0, 0, 22)
 	upgTab.BackgroundColor3 = C.Amber
 	upgTab.BorderSizePixel = 0
 	upgTab.ZIndex = 4
@@ -404,14 +445,14 @@ function HUDController.Init()
 	local upgBody = Instance.new("Frame")
 	upgBody.Name = "UpgradeDockBody"
 	upgBody.Position = UDim2.fromOffset(0, 22)
-	upgBody.Size = UDim2.fromOffset(204, 74)
+	upgBody.Size = UDim2.new(1, 0, 1, -22)
 	upgBody.ZIndex = 2
 	upgBody.Parent = upgradeDockBtn
 	RetroTheme.StylePanel(upgBody, C.Amber, C.Bg, 0.14)
 	RetroTheme.AddCornerTicks(upgBody, C.Bright, 3)
 	RetroTheme.AddScanlines(upgBody, 8, 0.85)
 
-	makePixelIcon(upgBody, RetroTheme.Icons.Power, 44, UDim2.fromOffset(12, 14), 5)
+	local upgBodyIcon = makePixelIcon(upgBody, RetroTheme.Icons.Power, 44, UDim2.fromOffset(12, 14), 5)
 
 	local upgBtnTitle = Instance.new("TextLabel")
 	upgBtnTitle.Size = UDim2.new(1, -68, 0, 22)
@@ -471,6 +512,7 @@ function HUDController.Init()
 	matchPanel.Size = UDim2.fromOffset(374, 62)
 	matchPanel.ZIndex = 4
 	matchPanel.Parent = gui
+	attachScale(matchPanel, hudScaleObjects)
 	RetroTheme.StylePanel(matchPanel, C.Amber, C.Bg, 0.14)
 	RetroTheme.AddCornerTicks(matchPanel, C.Bright, 3)
 	RetroTheme.AddScanlines(matchPanel, 8, 0.86)
@@ -528,15 +570,15 @@ function HUDController.Init()
 	matchBarFill.Parent = matchBarTrack
 
 	-- End-of-Run Summary Card (shown when yard cleared or timer ends)
-	local SUMMARY_POS = UDim2.new(0.5, 0, 0, 86)
 	local summaryCard = Instance.new("Frame")
 	summaryCard.Name = "MatchSummaryCard"
 	summaryCard.AnchorPoint = Vector2.new(0.5, 0)
-	summaryCard.Position = SUMMARY_POS
+	summaryCard.Position = summaryPos
 	summaryCard.Size = UDim2.fromOffset(410, 178)
 	summaryCard.Visible = false
 	summaryCard.ZIndex = 10
 	summaryCard.Parent = gui
+	attachScale(summaryCard, hudScaleObjects)
 	RetroTheme.StylePanel(summaryCard, C.Cash, C.Bg, 0.06)
 	RetroTheme.AddCornerTicks(summaryCard, C.Bright, 4)
 	RetroTheme.AddScanlines(summaryCard, 12, 0.86)
@@ -606,12 +648,13 @@ function HUDController.Init()
 	end)
 
 	-- Top-Left CRT Controls Card (kept clear below Roblox topbar >= 64px)
-	local CONTROLS_POS = UDim2.fromOffset(20, 66)
 	local controlsCard = Instance.new("Frame")
 	controlsCard.Name = "ControlsTerminal"
-	controlsCard.Position = CONTROLS_POS
+	controlsCard.Position = controlsPos
 	controlsCard.Size = UDim2.fromOffset(396, 142)
+	controlsCard.ZIndex = 9
 	controlsCard.Parent = gui
+	attachScale(controlsCard, hudScaleObjects)
 	RetroTheme.StylePanel(controlsCard, C.Dim, C.Bg, 0.2)
 	RetroTheme.AddCornerTicks(controlsCard, C.Amber, 3)
 	RetroTheme.AddScanlines(controlsCard, 16, 0.87)
@@ -622,14 +665,14 @@ function HUDController.Init()
 	closeControlsBtn.Name = "CloseControlsButton"
 	closeControlsBtn.AnchorPoint = Vector2.new(1, 0)
 	closeControlsBtn.Position = UDim2.fromScale(1, 0)
-	closeControlsBtn.Size = UDim2.fromOffset(30, 20)
+	closeControlsBtn.Size = UDim2.fromOffset(if isTouch then 44 else 30, 20)
 	closeControlsBtn.BackgroundColor3 = C.Ink
 	closeControlsBtn.BorderSizePixel = 0
 	closeControlsBtn.Font = RetroTheme.Fonts.Mono
 	closeControlsBtn.TextSize = 14
 	closeControlsBtn.TextColor3 = C.Bright
 	closeControlsBtn.Text = "[X]"
-	closeControlsBtn.ZIndex = 5
+	closeControlsBtn.ZIndex = 10
 	closeControlsBtn.Parent = controlsCard
 
 	local controlsText = Instance.new("TextLabel")
@@ -642,14 +685,14 @@ function HUDController.Init()
 	controlsText.TextYAlignment = Enum.TextYAlignment.Top
 	controlsText.TextColor3 = C.Amber
 	controlsText.Text = if isTouch
-		then "> [แตะขยะ] ต่อยกองขยะ -> ดรอป Scrap\n> [เล็ง + แตะ] เก็บเข้ากระเป๋า\n> [เครื่องบีบ] ใส่ครบ 10 -> ก้อนขยะ\n> [จุดขาย] วางก้อนบน Grid 4x4!\n> แตะ UPGRADES มุมซ้ายล่างเพื่ออัปเกรด"
+		then "> [PUNCH / แตะจอ] ต่อยกองขยะค้างเพื่อรัวหมัด\n> [ปุ่ม ACTION ค้าง] ดูด Scrap / ใส่เครื่องบีบ\n> [จุดขาย] วางก้อนบน Grid สูงขึ้นเรื่อยๆ!\n> แตะ UPGRADES มุมซ้ายบนเพื่ออัปเกรด"
 		else "> [LMB / F]  ต่อยกองขยะ -> ดรอป Scrap\n> [E / ค้าง]  ดูดเก็บ Scrap รอบตัว / ใส่เครื่องบีบ / ขาย\n> [U]        เปิดร้านอัปเกรดพลัง & กระเป๋า\n> [H]        ปิด/เปิดคู่มือนี้\n> [ALT]      ปลดล็อกเมาส์คลิกปุ่ม"
-	controlsText.ZIndex = 4
+	controlsText.ZIndex = 10
 	controlsText.Parent = controlsCard
 
 	local helpToggleBtn = Instance.new("TextButton")
 	helpToggleBtn.Name = "HelpToggleBadge"
-	helpToggleBtn.Position = CONTROLS_POS
+	helpToggleBtn.Position = controlsPos
 	helpToggleBtn.Size = UDim2.fromOffset(if isTouch then 104 else 118, 26)
 	helpToggleBtn.Font = RetroTheme.Fonts.Mono
 	helpToggleBtn.TextSize = 14
@@ -658,10 +701,11 @@ function HUDController.Init()
 	helpToggleBtn.Visible = false
 	helpToggleBtn.ZIndex = 5
 	helpToggleBtn.Parent = gui
+	attachScale(helpToggleBtn, hudScaleObjects)
 	RetroTheme.StylePanel(helpToggleBtn, C.Amber, C.Bg, 0.14)
 	RetroTheme.AddCornerTicks(helpToggleBtn, C.Bright, 3)
 
-	local controlsOpen = true
+	local controlsOpen = not isTouch
 	local function setControlsOpen(open: boolean)
 		if controlsOpen == open then
 			return
@@ -670,10 +714,10 @@ function HUDController.Init()
 		SfxPlayer.Play("UiClick", if open then 1.0 else 0.92, 0.8)
 		if open then
 			helpToggleBtn.Visible = false
-			RetroTheme.PlayGlitchIn(controlsCard, CONTROLS_POS, 0.2, C.Dim)
+			RetroTheme.PlayGlitchIn(controlsCard, controlsPos, 0.2, C.Dim)
 		else
 			controlsCard.Visible = false
-			RetroTheme.PlayGlitchIn(helpToggleBtn, CONTROLS_POS, 0.14, C.Amber)
+			RetroTheme.PlayGlitchIn(helpToggleBtn, controlsPos, 0.14, C.Amber)
 		end
 	end
 
@@ -701,25 +745,12 @@ function HUDController.Init()
 	local shopScale = Instance.new("UIScale")
 	shopScale.Parent = shopModal
 
-	local function updateShopScale()
-		local cam = workspace.CurrentCamera
-		if cam then
-			local vp = cam.ViewportSize
-			local s = math.min(vp.X / 780, vp.Y / 520)
-			shopScale.Scale = math.clamp(s, 0.68, 1.0)
-		end
-	end
-	updateShopScale()
-	if workspace.CurrentCamera then
-		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateShopScale)
-	end
-
 	local shopHeader = RetroTheme.AddHeaderSlab(shopModal, "> SYS // POWER_DOCK_UPGRADES", 26)
 	shopHeader.TextSize = 15
 
 	local shopCashLabel = Instance.new("TextLabel")
 	shopCashLabel.AnchorPoint = Vector2.new(1, 0)
-	shopCashLabel.Position = UDim2.new(1, -40, 0, 0)
+	shopCashLabel.Position = UDim2.new(1, if isTouch then -54 else -40, 0, 0)
 	shopCashLabel.Size = UDim2.fromOffset(180, 26)
 	shopCashLabel.BackgroundTransparency = 1
 	shopCashLabel.Font = RetroTheme.Fonts.Pixel
@@ -734,7 +765,7 @@ function HUDController.Init()
 	closeShopBtn.Name = "CloseShopButton"
 	closeShopBtn.AnchorPoint = Vector2.new(1, 0)
 	closeShopBtn.Position = UDim2.fromScale(1, 0)
-	closeShopBtn.Size = UDim2.fromOffset(34, 26)
+	closeShopBtn.Size = UDim2.fromOffset(if isTouch then 48 else 34, 26)
 	closeShopBtn.BackgroundColor3 = C.Ink
 	closeShopBtn.BorderSizePixel = 0
 	closeShopBtn.Font = RetroTheme.Fonts.Mono
@@ -759,7 +790,7 @@ function HUDController.Init()
 	statusTabBtn.BorderSizePixel = 0
 	statusTabBtn.Font = RetroTheme.Fonts.Pixel
 	statusTabBtn.TextSize = 14
-	statusTabBtn.Text = "[1] STATUS (6)"
+	statusTabBtn.Text = string.format("[1] STATUS (%d)", #UpgradeConfig.ORDER)
 	statusTabBtn.ZIndex = 14
 	statusTabBtn.Parent = tabBar
 	local statusTabStroke = Instance.new("UIStroke")
@@ -774,7 +805,7 @@ function HUDController.Init()
 	abilityTabBtn.BorderSizePixel = 0
 	abilityTabBtn.Font = RetroTheme.Fonts.Pixel
 	abilityTabBtn.TextSize = 14
-	abilityTabBtn.Text = "[2] ABILITY // BOT (3)"
+	abilityTabBtn.Text = string.format("[2] ABILITY // BOT (%d)", #UpgradeConfig.ABILITY_ORDER)
 	abilityTabBtn.ZIndex = 14
 	abilityTabBtn.Parent = tabBar
 	local abilityTabStroke = Instance.new("UIStroke")
@@ -782,17 +813,24 @@ function HUDController.Init()
 	abilityTabStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	abilityTabStroke.Parent = abilityTabBtn
 
-	local statusGridHolder = Instance.new("Frame")
+	local statusGridHolder = Instance.new("ScrollingFrame")
 	statusGridHolder.Name = "StatusGridHolder"
 	statusGridHolder.Size = UDim2.new(1, -24, 1, -74)
 	statusGridHolder.Position = UDim2.fromOffset(12, 68)
 	statusGridHolder.BackgroundTransparency = 1
+	statusGridHolder.BorderSizePixel = 0
+	statusGridHolder.CanvasSize = UDim2.new()
+	statusGridHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	statusGridHolder.ScrollBarThickness = 5
+	statusGridHolder.ScrollBarImageColor3 = C.Amber
+	statusGridHolder.TopImage = "rbxasset://textures/ui/Scroll/scroll-middle.png"
+	statusGridHolder.BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png"
 	statusGridHolder.ZIndex = 13
 	statusGridHolder.Parent = shopModal
 
 	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(332, 126)
-	gridLayout.CellPadding = UDim2.fromOffset(14, 12)
+	gridLayout.CellSize = UDim2.fromOffset(326, 124)
+	gridLayout.CellPadding = UDim2.fromOffset(12, 12)
 	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gridLayout.Parent = statusGridHolder
 
@@ -889,7 +927,7 @@ function HUDController.Init()
 	}
 	local upgradeCards: { [UpgradeConfig.UpgradeId]: UpgradeCardRefs } = {}
 
-	local function createUpgradeCard(parentHolder: Frame, idx: number, id: UpgradeConfig.UpgradeId)
+	local function createUpgradeCard(parentHolder: GuiObject, idx: number, id: UpgradeConfig.UpgradeId)
 		local def = UpgradeConfig.DEFS[id]
 		local card = Instance.new("Frame")
 		card.Name = "Card_" .. id
@@ -1003,11 +1041,216 @@ function HUDController.Init()
 
 	local cursorFree = false
 	local shopOpen = false
+	local audioOpen = false
+
+	-- Retro CRT Audio Config Modal Window (live volume mixer + category balance)
+	local AUDIO_POS = UDim2.fromScale(0.5, 0.5)
+	local audioModal = Instance.new("Frame")
+	audioModal.Name = "AudioConfigModal"
+	audioModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	audioModal.Position = AUDIO_POS
+	audioModal.Size = UDim2.fromOffset(444, 344)
+	audioModal.Visible = false
+	audioModal.ZIndex = 13
+	audioModal.Parent = gui
+	RetroTheme.StylePanel(audioModal, C.Amber, C.Bg, 0.04)
+	RetroTheme.AddCornerTicks(audioModal, C.Bright, 5)
+	RetroTheme.AddScanlines(audioModal, 22, 0.88)
+
+	local audioScale = Instance.new("UIScale")
+	audioScale.Parent = audioModal
+
+	local audioHeader = RetroTheme.AddHeaderSlab(audioModal, "> SYS // AUDIO_CONFIG", 26)
+	audioHeader.TextSize = 15
+
+	local closeAudioBtn = Instance.new("TextButton")
+	closeAudioBtn.Name = "CloseAudioButton"
+	closeAudioBtn.AnchorPoint = Vector2.new(1, 0)
+	closeAudioBtn.Position = UDim2.fromScale(1, 0)
+	closeAudioBtn.Size = UDim2.fromOffset(if isTouch then 48 else 34, 26)
+	closeAudioBtn.BackgroundColor3 = C.Ink
+	closeAudioBtn.BorderSizePixel = 0
+	closeAudioBtn.Font = RetroTheme.Fonts.Mono
+	closeAudioBtn.TextSize = 15
+	closeAudioBtn.TextColor3 = C.Bright
+	closeAudioBtn.Text = "[X]"
+	closeAudioBtn.ZIndex = 14
+	closeAudioBtn.Parent = audioModal
+
+	local audioRowsSpec = {
+		{ Key = "Master", Label = "MASTER", Max = 1.0, Preview = "UiClick" },
+		{ Key = "BGM", Label = "BGM (DARK)", Max = 1.0, Preview = "" },
+		{ Key = "SFX", Label = "SFX (ALL)", Max = 1.0, Preview = "UiClick" },
+		{ Key = "PunchHit", Label = "PUNCH HIT", Max = 1.5, Preview = "HitMetal" },
+		{ Key = "Break", Label = "BREAK", Max = 1.5, Preview = "BreakMetal" },
+		{ Key = "Pickup", Label = "PICKUP", Max = 1.5, Preview = "PickupScrap" },
+		{ Key = "Compactor", Label = "COMPACTOR", Max = 1.5, Preview = "CompactorFeed" },
+	}
+
+	local audioRowRefreshers: { () -> () } = {}
+	for idx, spec in ipairs(audioRowsSpec) do
+		local yPos = 38 + (idx - 1) * 37
+		local row = Instance.new("Frame")
+		row.Name = "AudioRow_" .. spec.Key
+		row.Position = UDim2.fromOffset(14, yPos)
+		row.Size = UDim2.new(1, -28, 0, 30)
+		row.BackgroundColor3 = C.Track
+		row.BackgroundTransparency = 0.35
+		row.BorderSizePixel = 0
+		row.ZIndex = 14
+		row.Parent = audioModal
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromOffset(108, 30)
+		lbl.Position = UDim2.fromOffset(8, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = RetroTheme.Fonts.Mono
+		lbl.TextSize = 13
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextColor3 = C.Bright
+		lbl.Text = spec.Label
+		lbl.ZIndex = 15
+		lbl.Parent = row
+
+		local minusBtn = Instance.new("TextButton")
+		minusBtn.Size = UDim2.fromOffset(26, 22)
+		minusBtn.Position = UDim2.fromOffset(120, 4)
+		minusBtn.BackgroundColor3 = C.Ink
+		minusBtn.BorderSizePixel = 0
+		minusBtn.Font = RetroTheme.Fonts.Mono
+		minusBtn.TextSize = 14
+		minusBtn.TextColor3 = C.Amber
+		minusBtn.Text = "-"
+		minusBtn.ZIndex = 15
+		minusBtn.Parent = row
+
+		local barBtn = Instance.new("TextButton")
+		barBtn.Size = UDim2.fromOffset(162, 16)
+		barBtn.Position = UDim2.fromOffset(152, 7)
+		barBtn.BackgroundColor3 = C.TrackSlotEmpty
+		barBtn.BorderSizePixel = 0
+		barBtn.Text = ""
+		barBtn.AutoButtonColor = false
+		barBtn.ZIndex = 15
+		barBtn.Parent = row
+
+		local barStroke = Instance.new("UIStroke")
+		barStroke.Color = C.Dim
+		barStroke.Thickness = 1
+		barStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		barStroke.Parent = barBtn
+
+		local barFill = Instance.new("Frame")
+		barFill.Size = UDim2.fromScale(0.5, 1)
+		barFill.BackgroundColor3 = C.Amber
+		barFill.BorderSizePixel = 0
+		barFill.ZIndex = 16
+		barFill.Parent = barBtn
+
+		local plusBtn = Instance.new("TextButton")
+		plusBtn.Size = UDim2.fromOffset(26, 22)
+		plusBtn.Position = UDim2.fromOffset(320, 4)
+		plusBtn.BackgroundColor3 = C.Ink
+		plusBtn.BorderSizePixel = 0
+		plusBtn.Font = RetroTheme.Fonts.Mono
+		plusBtn.TextSize = 14
+		plusBtn.TextColor3 = C.Amber
+		plusBtn.Text = "+"
+		plusBtn.ZIndex = 15
+		plusBtn.Parent = row
+
+		local pctLbl = Instance.new("TextLabel")
+		pctLbl.Size = UDim2.fromOffset(58, 30)
+		pctLbl.Position = UDim2.fromOffset(352, 0)
+		pctLbl.BackgroundTransparency = 1
+		pctLbl.Font = RetroTheme.Fonts.Pixel
+		pctLbl.TextSize = 14
+		pctLbl.TextXAlignment = Enum.TextXAlignment.Right
+		pctLbl.TextColor3 = C.Cash
+		pctLbl.Text = "100%"
+		pctLbl.ZIndex = 15
+		pctLbl.Parent = row
+
+		local function refreshRow()
+			local v = SfxPlayer.GetAudioGain(spec.Key)
+			local ratio = math.clamp(v / spec.Max, 0, 1)
+			barFill.Size = UDim2.fromScale(ratio, 1)
+			barFill.BackgroundColor3 = if v <= 0.001 then C.Alert else C.Amber
+			pctLbl.Text = string.format("%d%%", math.round(v * 100))
+			pctLbl.TextColor3 = if v <= 0.001 then C.Alert else C.Cash
+		end
+
+		local function applyStep(newVal: number)
+			local snapped = math.round(math.clamp(newVal, 0, spec.Max) * 20) / 20
+			SfxPlayer.SetAudioGain(spec.Key, snapped)
+			if spec.Preview ~= "" then
+				SfxPlayer.Play(spec.Preview)
+			end
+		end
+
+		minusBtn.Activated:Connect(function()
+			applyStep(SfxPlayer.GetAudioGain(spec.Key) - 0.1)
+		end)
+		plusBtn.Activated:Connect(function()
+			applyStep(SfxPlayer.GetAudioGain(spec.Key) + 0.1)
+		end)
+		barBtn.InputBegan:Connect(function(inp: InputObject)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				local absPos = barBtn.AbsolutePosition.X
+				local absSize = math.max(1, barBtn.AbsoluteSize.X)
+				local rel = math.clamp((inp.Position.X - absPos) / absSize, 0, 1)
+				applyStep(rel * spec.Max)
+			end
+		end)
+
+		refreshRow()
+		table.insert(audioRowRefreshers, refreshRow)
+	end
+
+	local resetAudioBtn = Instance.new("TextButton")
+	resetAudioBtn.Name = "ResetAudioButton"
+	resetAudioBtn.Position = UDim2.fromOffset(14, 302)
+	resetAudioBtn.Size = UDim2.fromOffset(144, 28)
+	resetAudioBtn.BackgroundColor3 = C.Ink
+	resetAudioBtn.BorderSizePixel = 0
+	resetAudioBtn.Font = RetroTheme.Fonts.Mono
+	resetAudioBtn.TextSize = 13
+	resetAudioBtn.TextColor3 = C.Bright
+	resetAudioBtn.Text = "[RESET DEFAULT]"
+	resetAudioBtn.ZIndex = 14
+	resetAudioBtn.Parent = audioModal
+	RetroTheme.StylePanel(resetAudioBtn, C.Dim, C.Ink, 0.05)
+
+	local audioHintLbl = Instance.new("TextLabel")
+	audioHintLbl.Position = UDim2.fromOffset(168, 302)
+	audioHintLbl.Size = UDim2.new(1, -182, 0, 28)
+	audioHintLbl.BackgroundTransparency = 1
+	audioHintLbl.Font = RetroTheme.Fonts.Mono
+	audioHintLbl.TextSize = 12
+	audioHintLbl.TextXAlignment = Enum.TextXAlignment.Right
+	audioHintLbl.TextColor3 = C.Dim
+	audioHintLbl.Text = if isTouch then "TAP BAR TO ADJUST" else "[O] CLOSE | EDIT Config.AUDIO"
+	audioHintLbl.ZIndex = 14
+	audioHintLbl.Parent = audioModal
+
+	resetAudioBtn.Activated:Connect(function()
+		SfxPlayer.ResetAudioConfig()
+		SfxPlayer.Play("UiClick")
+	end)
+
+	local function refreshMusicToggleBtn()
+		local muted = SfxPlayer.IsMusicMuted()
+		musicToggleBtn.Text = if muted
+			then (if isTouch then "BGM:OFF" else "[M] BGM:OFF")
+			else (if isTouch then "BGM:ON" else "[M] BGM:ON")
+		musicToggleBtn.TextColor3 = if muted then C.Dim else C.Amber
+	end
 
 	local function syncMouseState()
-		local free = cursorFree or shopOpen
+		local modalOpen = shopOpen or audioOpen
+		local free = cursorFree or modalOpen
 		localPlayer:SetAttribute("CursorFree", cursorFree)
-		localPlayer:SetAttribute("ShopOpen", shopOpen)
+		localPlayer:SetAttribute("ShopOpen", modalOpen)
 		cursorModalBtn.Visible = free
 		if free then
 			UserInputService.MouseIconEnabled = true
@@ -1031,11 +1274,44 @@ function HUDController.Init()
 		end
 	end
 
+	local function setAudioOpen(open: boolean)
+		if audioOpen == open then
+			return
+		end
+		if open and shopOpen then
+			shopOpen = false
+			shopModal.Visible = false
+		end
+		audioOpen = open
+		if open then
+			GrabController.SetMobilePunchHolding(false)
+			GrabController.SetMobileActionHolding(false)
+		end
+		syncMouseState()
+		SfxPlayer.Play("UiOpen", if open then 1.0 else 0.88, 0.85)
+		if open then
+			for _, fn in ipairs(audioRowRefreshers) do
+				fn()
+			end
+			RetroTheme.PlayGlitchIn(audioModal, AUDIO_POS, 0.04, C.Amber)
+		else
+			audioModal.Visible = false
+		end
+	end
+
 	local function setShopOpen(open: boolean)
 		if shopOpen == open then
 			return
 		end
+		if open and audioOpen then
+			audioOpen = false
+			audioModal.Visible = false
+		end
 		shopOpen = open
+		if open then
+			GrabController.SetMobilePunchHolding(false)
+			GrabController.SetMobileActionHolding(false)
+		end
 		syncMouseState()
 		SfxPlayer.Play("UiOpen", if open then 1.0 else 0.88, 0.85)
 		if open then
@@ -1054,6 +1330,12 @@ function HUDController.Init()
 	closeShopBtn.Activated:Connect(function()
 		setShopOpen(false)
 	end)
+	audioToggleBtn.Activated:Connect(function()
+		setAudioOpen(not audioOpen)
+	end)
+	closeAudioBtn.Activated:Connect(function()
+		setAudioOpen(false)
+	end)
 	localPlayer:GetAttributeChangedSignal("ToggleShopAt"):Connect(function()
 		setShopOpen(not shopOpen)
 	end)
@@ -1063,9 +1345,15 @@ function HUDController.Init()
 			setCursorFree(not cursorFree)
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Escape and shopOpen then
-			setShopOpen(false)
-			return
+		if input.KeyCode == Enum.KeyCode.Escape then
+			if audioOpen then
+				setAudioOpen(false)
+				return
+			end
+			if shopOpen then
+				setShopOpen(false)
+				return
+			end
 		end
 		if gameProcessed then
 			return
@@ -1074,49 +1362,354 @@ function HUDController.Init()
 			setControlsOpen(not controlsOpen)
 		elseif input.KeyCode == Enum.KeyCode.U then
 			setShopOpen(not shopOpen)
+		elseif input.KeyCode == Enum.KeyCode.O then
+			setAudioOpen(not audioOpen)
 		elseif input.KeyCode == Enum.KeyCode.M then
-			local muted = SfxPlayer.ToggleMusic()
+			SfxPlayer.ToggleMusic()
 			SfxPlayer.Play("UiClick")
-			musicToggleBtn.Text = if muted then "[M] BGM:OFF" else "[M] BGM:ON"
-			musicToggleBtn.TextColor3 = if muted then C.Dim else C.Amber
+			refreshMusicToggleBtn()
 		end
 	end)
 
 	musicToggleBtn.Activated:Connect(function()
-		local muted = SfxPlayer.ToggleMusic()
+		SfxPlayer.ToggleMusic()
 		SfxPlayer.Play("UiClick")
-		musicToggleBtn.Text = if muted then "[M] BGM:OFF" else "[M] BGM:ON"
-		musicToggleBtn.TextColor3 = if muted then C.Dim else C.Amber
+		refreshMusicToggleBtn()
 	end)
 
-	RetroTheme.PlayGlitchIn(invContainer, INV_POS, 0, C.Dim)
-	RetroTheme.PlayGlitchIn(controlsCard, CONTROLS_POS, 0.2, C.Dim)
-	RetroTheme.PlayGlitchIn(upgradeDockBtn, UPG_DOCK_POS, 0, C.Amber)
+	-- Mobile Retro CRT Tactical Punch & Action Buttons (clear of Roblox Jump button at bottom-right)
+	local mobilePunchBtn = Instance.new("TextButton")
+	mobilePunchBtn.Name = "MobilePunchButton"
+	mobilePunchBtn.AnchorPoint = Vector2.new(1, 1)
+	mobilePunchBtn.Position = UDim2.new(1, -118, 1, -20)
+	mobilePunchBtn.Size = UDim2.fromOffset(96, 76)
+	mobilePunchBtn.BorderSizePixel = 0
+	mobilePunchBtn.Text = ""
+	mobilePunchBtn.AutoButtonColor = false
+	mobilePunchBtn.Visible = isTouch
+	mobilePunchBtn.ZIndex = 7
+	mobilePunchBtn.Parent = gui
+	attachScale(mobilePunchBtn, touchBtnScales)
+	RetroTheme.StylePanel(mobilePunchBtn, C.Amber, C.Bg, 0.12)
+	RetroTheme.AddCornerTicks(mobilePunchBtn, C.Bright, 3)
+	RetroTheme.AddScanlines(mobilePunchBtn, 8, 0.85)
 
-	-- Mobile Context Action Button (sits cleanly above bottom-right Inventory dock)
+	local punchTopStrip = Instance.new("Frame")
+	punchTopStrip.Size = UDim2.new(1, 0, 0, 14)
+	punchTopStrip.BackgroundColor3 = C.Amber
+	punchTopStrip.BorderSizePixel = 0
+	punchTopStrip.ZIndex = 8
+	punchTopStrip.Parent = mobilePunchBtn
+
+	local punchStripLbl = Instance.new("TextLabel")
+	punchStripLbl.Size = UDim2.new(1, -8, 1, 0)
+	punchStripLbl.Position = UDim2.fromOffset(4, 0)
+	punchStripLbl.BackgroundTransparency = 1
+	punchStripLbl.Font = RetroTheme.Fonts.Mono
+	punchStripLbl.TextSize = 10
+	punchStripLbl.TextColor3 = C.Ink
+	punchStripLbl.Text = "> HOLD"
+	punchStripLbl.ZIndex = 9
+	punchStripLbl.Parent = punchTopStrip
+
+	local punchBtnIcon = makePixelIcon(mobilePunchBtn, RetroTheme.Icons.Power, 30, UDim2.new(0.5, 0, 0, 19), 8)
+	punchBtnIcon.AnchorPoint = Vector2.new(0.5, 0)
+
+	local punchBtnLbl = Instance.new("TextLabel")
+	punchBtnLbl.Size = UDim2.new(1, -6, 0, 20)
+	punchBtnLbl.Position = UDim2.new(0, 3, 1, -23)
+	punchBtnLbl.BackgroundTransparency = 1
+	punchBtnLbl.Font = RetroTheme.Fonts.Pixel
+	punchBtnLbl.TextSize = 15
+	punchBtnLbl.TextColor3 = C.Bright
+	punchBtnLbl.Text = "PUNCH"
+	punchBtnLbl.ZIndex = 9
+	punchBtnLbl.Parent = mobilePunchBtn
+
+	local punchBtnStroke = mobilePunchBtn:FindFirstChild("RetroBorder") :: UIStroke
+
 	local mobileActionBtn = Instance.new("TextButton")
 	mobileActionBtn.Name = "MobileActionButton"
 	mobileActionBtn.AnchorPoint = Vector2.new(1, 1)
-	mobileActionBtn.Position = UDim2.new(1, -20, 1, -138)
-	mobileActionBtn.Size = UDim2.fromOffset(172, 58)
-	mobileActionBtn.BackgroundColor3 = C.Amber
+	mobileActionBtn.Position = UDim2.new(1, -16, 1, -106)
+	mobileActionBtn.Size = UDim2.fromOffset(198, 54)
 	mobileActionBtn.BorderSizePixel = 0
-	mobileActionBtn.Font = RetroTheme.Fonts.Mono
-	mobileActionBtn.TextSize = 17
-	mobileActionBtn.TextColor3 = C.Ink
-	mobileActionBtn.Text = "> INTERACT"
+	mobileActionBtn.Text = ""
+	mobileActionBtn.AutoButtonColor = false
 	mobileActionBtn.Visible = false
+	mobileActionBtn.ZIndex = 7
 	mobileActionBtn.Parent = gui
-	RetroTheme.AddCornerTicks(mobileActionBtn, C.Bright, 4)
+	attachScale(mobileActionBtn, touchBtnScales)
+	RetroTheme.StylePanel(mobileActionBtn, C.Bright, C.Bg, 0.12)
+	RetroTheme.AddCornerTicks(mobileActionBtn, C.Bright, 3)
+	RetroTheme.AddScanlines(mobileActionBtn, 6, 0.85)
 
-	local mobileStroke = Instance.new("UIStroke")
-	mobileStroke.Color = C.Bright
-	mobileStroke.Thickness = 2
-	mobileStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	mobileStroke.Parent = mobileActionBtn
+	local actionStrip = Instance.new("Frame")
+	actionStrip.Size = UDim2.new(1, 0, 0, 15)
+	actionStrip.BackgroundColor3 = C.Amber
+	actionStrip.BorderSizePixel = 0
+	actionStrip.ZIndex = 8
+	actionStrip.Parent = mobileActionBtn
 
-	mobileActionBtn.Activated:Connect(function()
-		GrabController.PerformContextInteract()
+	local actionStripLbl = Instance.new("TextLabel")
+	actionStripLbl.Size = UDim2.new(1, -10, 1, 0)
+	actionStripLbl.Position = UDim2.fromOffset(6, 0)
+	actionStripLbl.BackgroundTransparency = 1
+	actionStripLbl.Font = RetroTheme.Fonts.Mono
+	actionStripLbl.TextSize = 11
+	actionStripLbl.TextXAlignment = Enum.TextXAlignment.Left
+	actionStripLbl.TextColor3 = C.Ink
+	actionStripLbl.Text = "> ACT // [HOLD]"
+	actionStripLbl.ZIndex = 9
+	actionStripLbl.Parent = actionStrip
+
+	local actionBtnIcon = makePixelIcon(mobileActionBtn, RetroTheme.Icons.Scrap, 28, UDim2.fromOffset(10, 20), 8)
+
+	local actionBtnLbl = Instance.new("TextLabel")
+	actionBtnLbl.Size = UDim2.new(1, -50, 0, 24)
+	actionBtnLbl.Position = UDim2.fromOffset(44, 22)
+	actionBtnLbl.BackgroundTransparency = 1
+	actionBtnLbl.Font = RetroTheme.Fonts.Pixel
+	actionBtnLbl.TextSize = 15
+	actionBtnLbl.TextXAlignment = Enum.TextXAlignment.Left
+	actionBtnLbl.TextColor3 = C.Bright
+	actionBtnLbl.Text = "COLLECT"
+	actionBtnLbl.ZIndex = 9
+	actionBtnLbl.Parent = mobileActionBtn
+
+	local mobileActionStroke = mobileActionBtn:FindFirstChild("RetroBorder") :: UIStroke
+	local actionAccentColor = C.Bright
+
+	local function setMobileActionStyle(tagText: string, mainText: string, iconId: string, accent: Color3)
+		actionAccentColor = accent
+		actionStripLbl.Text = tagText
+		actionStrip.BackgroundColor3 = accent
+		actionBtnLbl.Text = mainText
+		actionBtnLbl.TextColor3 = accent
+		actionBtnIcon.Image = iconId
+		mobileActionStroke.Color = accent
+	end
+
+	local function bindHoldButton(btn: GuiButton, onHoldChanged: (boolean) -> ())
+		local activeTouchInput: InputObject? = nil
+		btn.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+				if activeTouchInput == nil then
+					activeTouchInput = input
+					onHoldChanged(true)
+				end
+			end
+		end)
+		UserInputService.InputEnded:Connect(function(input: InputObject)
+			if activeTouchInput and input == activeTouchInput then
+				activeTouchInput = nil
+				onHoldChanged(false)
+			end
+		end)
+		UserInputService.WindowFocusReleased:Connect(function()
+			if activeTouchInput then
+				activeTouchInput = nil
+				onHoldChanged(false)
+			end
+		end)
+	end
+
+	bindHoldButton(mobilePunchBtn, function(holding: boolean)
+		GrabController.SetMobilePunchHolding(holding)
+		mobilePunchBtn.BackgroundColor3 = if holding then C.Amber else C.Bg
+		punchBtnLbl.TextColor3 = if holding then C.Ink else C.Bright
+		punchBtnStroke.Color = if holding then C.Flash else C.Amber
+	end)
+
+	bindHoldButton(mobileActionBtn, function(holding: boolean)
+		GrabController.SetMobileActionHolding(holding)
+		mobileActionBtn.BackgroundColor3 = if holding then actionAccentColor else C.Bg
+		actionBtnLbl.TextColor3 = if holding then C.Ink else actionAccentColor
+		mobileActionStroke.Color = if holding then C.Flash else actionAccentColor
+	end)
+
+	local function updateResponsiveLayout()
+		local cam = workspace.CurrentCamera
+		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+		local compact = isTouch or vp.X < 920
+
+		local hudScaleVal = if compact
+			then math.clamp(math.min(vp.X / 980, vp.Y / 460), 0.62, 0.92)
+			else math.clamp(math.min(vp.X / 1180, vp.Y / 640), 0.72, 1.0)
+		local touchScaleVal = math.clamp(math.min(vp.X / 880, vp.Y / 430), 0.78, 1.02)
+		local shopScaleVal = math.clamp(math.min((vp.X - 24) / 704, (vp.Y - 24) / 488), 0.50, 1.0)
+
+		for _, sc in hudScaleObjects do
+			sc.Scale = hudScaleVal
+		end
+		for _, sc in touchBtnScales do
+			sc.Scale = touchScaleVal
+		end
+		shopScale.Scale = shopScaleVal
+
+		if compact then
+			-- MatchTerminal compact top-center
+			matchPanel.Position = UDim2.new(0.5, 0, 0, 8)
+			matchPanel.Size = UDim2.fromOffset(296, 52)
+			matchHeader.Text = "> SCRAP_RUN // CLEAR"
+			matchStatusLbl.Position = UDim2.fromOffset(8, 23)
+			matchStatusLbl.Size = UDim2.new(1, -16, 0, 16)
+			matchStatusLbl.TextSize = 11
+			matchBarTrack.Position = UDim2.fromOffset(8, 40)
+			matchBarTrack.Size = UDim2.new(1, -16, 0, 8)
+
+			-- Inventory compact top-right (aligned directly above PowerHud's compact 296px PowerTerminal)
+			invContainer.AnchorPoint = Vector2.new(1, 0)
+			invContainer.Size = UDim2.fromOffset(296, 90)
+			invTab.Size = UDim2.fromOffset(296, 20)
+			invPanel.Position = UDim2.fromOffset(0, 20)
+			invPanel.Size = UDim2.fromOffset(296, 70)
+			slotLayout.Padding = UDim.new(0, 6)
+			for _, sl in invSlots do
+				sl.Size = UDim2.fromOffset(66, 58)
+			end
+			for _, ic in invIcons do
+				ic.Size = UDim2.fromOffset(26, 26)
+				ic.Position = UDim2.new(0.5, 0, 0, 2)
+			end
+			for _, vl in invValLabels do
+				vl.Position = UDim2.new(0, 2, 0, 29)
+				vl.Size = UDim2.new(1, -4, 0, 16)
+				vl.TextSize = 13
+			end
+			invPos = UDim2.new(1, -12, 0, 58)
+
+			-- UpgradeDock compact top-left (completely clear of bottom-left thumbstick and native TopBar)
+			upgradeDockBtn.AnchorPoint = Vector2.new(0, 0)
+			upgradeDockBtn.Size = UDim2.fromOffset(156, 62)
+			upgTab.Size = UDim2.new(1, 0, 0, 18)
+			upgTabLbl.TextSize = 12
+			upgBody.Position = UDim2.fromOffset(0, 18)
+			upgBody.Size = UDim2.new(1, 0, 1, -18)
+			upgBodyIcon.Size = UDim2.fromOffset(30, 30)
+			upgBodyIcon.Position = UDim2.fromOffset(8, 7)
+			upgBtnTitle.Position = UDim2.fromOffset(44, 5)
+			upgBtnTitle.Size = UDim2.new(1, -48, 0, 18)
+			upgBtnTitle.TextSize = 13
+			upgBtnSub.Position = UDim2.fromOffset(44, 22)
+			upgBtnSub.Size = UDim2.new(1, -48, 0, 16)
+			upgBtnSub.TextSize = 11
+			upgDockPos = UDim2.fromOffset(12, 58)
+
+			local upgBottomY = math.ceil(58 + 62 * hudScaleVal + 6)
+			controlsPos = UDim2.fromOffset(12, upgBottomY)
+			local matchBottomY = math.ceil(8 + 52 * hudScaleVal + 6)
+			summaryPos = UDim2.new(0.5, 0, 0, matchBottomY + 2)
+			toastPos = UDim2.new(0.5, 0, 0, matchBottomY)
+			targetBasePos = UDim2.new(0.5, 0, 0.5, 18)
+		else
+			matchPanel.Position = UDim2.new(0.5, 0, 0, 10)
+			matchPanel.Size = UDim2.fromOffset(374, 62)
+			matchStatusLbl.Position = UDim2.fromOffset(10, 25)
+			matchStatusLbl.Size = UDim2.new(1, -20, 0, 18)
+			matchStatusLbl.TextSize = 13
+			matchBarTrack.Position = UDim2.fromOffset(10, 46)
+			matchBarTrack.Size = UDim2.new(1, -20, 0, 9)
+
+			invContainer.AnchorPoint = Vector2.new(1, 1)
+			invContainer.Size = UDim2.fromOffset(386, 106)
+			invTab.Size = UDim2.fromOffset(386, 22)
+			invPanel.Position = UDim2.fromOffset(0, 22)
+			invPanel.Size = UDim2.fromOffset(386, 84)
+			slotLayout.Padding = UDim.new(0, 8)
+			for _, sl in invSlots do
+				sl.Size = UDim2.fromOffset(86, 72)
+			end
+			for _, ic in invIcons do
+				ic.Size = UDim2.fromOffset(34, 34)
+				ic.Position = UDim2.new(0.5, 0, 0, 3)
+			end
+			for _, vl in invValLabels do
+				vl.Position = UDim2.new(0, 2, 0, 38)
+				vl.Size = UDim2.new(1, -4, 0, 20)
+				vl.TextSize = 15
+			end
+			invPos = UDim2.new(1, -20, 1, -18)
+
+			upgradeDockBtn.AnchorPoint = Vector2.new(0, 1)
+			upgradeDockBtn.Size = UDim2.fromOffset(204, 96)
+			upgTab.Size = UDim2.new(1, 0, 0, 22)
+			upgTabLbl.TextSize = 14
+			upgBody.Position = UDim2.fromOffset(0, 22)
+			upgBody.Size = UDim2.new(1, 0, 1, -22)
+			upgBodyIcon.Size = UDim2.fromOffset(44, 44)
+			upgBodyIcon.Position = UDim2.fromOffset(12, 14)
+			upgBtnTitle.Position = UDim2.fromOffset(64, 14)
+			upgBtnTitle.Size = UDim2.new(1, -68, 0, 22)
+			upgBtnTitle.TextSize = 16
+			upgBtnSub.Position = UDim2.fromOffset(64, 38)
+			upgBtnSub.Size = UDim2.new(1, -68, 0, 20)
+			upgBtnSub.TextSize = 14
+			upgDockPos = UDim2.new(0, 20, 1, -18)
+
+			controlsPos = UDim2.fromOffset(20, 66)
+			summaryPos = UDim2.new(0.5, 0, 0, 86)
+			toastPos = UDim2.new(0.5, 0, 0.145, 0)
+			targetBasePos = UDim2.new(0.5, 0, 0.5, 24)
+		end
+
+		local function cancelGlitch(obj: GuiObject, alpha: number, strokeCol: Color3?)
+			obj:SetAttribute("_GlitchToken", ((obj:GetAttribute("_GlitchToken") :: number?) or 0) + 1)
+			obj.BackgroundTransparency = alpha
+			if strokeCol then
+				local st = obj:FindFirstChild("RetroBorder") :: UIStroke?
+				if st then
+					st.Color = strokeCol
+				end
+			end
+		end
+		cancelGlitch(invContainer, 1, nil)
+		cancelGlitch(upgradeDockBtn, 1, nil)
+		cancelGlitch(helpToggleBtn, 0.14, C.Amber)
+		cancelGlitch(controlsCard, 0.2, C.Dim)
+
+		invContainer.Position = invPos
+		upgradeDockBtn.Position = upgDockPos
+		controlsCard.Position = controlsPos
+		helpToggleBtn.Position = controlsPos
+		summaryCard.Position = summaryPos
+		targetFrame.Position = targetBasePos
+	end
+
+	local vpConn: RBXScriptConnection? = nil
+	local function hookCameraViewport()
+		if vpConn then
+			vpConn:Disconnect()
+			vpConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveLayout)
+		end
+		updateResponsiveLayout()
+	end
+	hookCameraViewport()
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCameraViewport)
+
+	task.spawn(function()
+		local t0 = os.clock()
+		while os.clock() - t0 < 0.5 do
+			local cam = workspace.CurrentCamera
+			if cam and cam.ViewportSize.X > 10 then
+				break
+			end
+			task.wait()
+		end
+		updateResponsiveLayout()
+		RetroTheme.PlayGlitchIn(invContainer, invPos, 1, C.Dim)
+		RetroTheme.PlayGlitchIn(upgradeDockBtn, upgDockPos, 1, C.Amber)
+		if isTouch then
+			controlsCard.Visible = false
+			RetroTheme.PlayGlitchIn(helpToggleBtn, controlsPos, 0.14, C.Amber)
+		else
+			RetroTheme.PlayGlitchIn(controlsCard, controlsPos, 0.2, C.Dim)
+		end
+		task.delay(0.35, updateResponsiveLayout)
 	end)
 
 	local prevScrap = 0
@@ -1276,6 +1869,7 @@ function HUDController.Init()
 	toastLabel.Text = ""
 	toastLabel.ZIndex = 8
 	toastLabel.Parent = gui
+	attachScale(toastLabel, hudScaleObjects)
 
 	local toastStroke = Instance.new("UIStroke")
 	toastStroke.Color = C.Bright
@@ -1285,7 +1879,6 @@ function HUDController.Init()
 	toastStroke.Parent = toastLabel
 
 	local toastToken = 0
-	local TOAST_POS = UDim2.new(0.5, 0, 0.145, 0)
 	local function showToast(msg: string, accentBg: Color3)
 		toastToken += 1
 		local myToken = toastToken
@@ -1293,7 +1886,7 @@ function HUDController.Init()
 		toastLabel.BackgroundColor3 = accentBg
 		toastLabel.TextTransparency = 0
 		toastStroke.Transparency = 0
-		RetroTheme.PlayGlitchIn(toastLabel, TOAST_POS, 0.06, C.Bright)
+		RetroTheme.PlayGlitchIn(toastLabel, toastPos, 0.06, C.Bright)
 
 		task.delay(1.45, function()
 			if toastToken ~= myToken then
@@ -1344,6 +1937,110 @@ function HUDController.Init()
 		showToast(string.format("%s +$%s", label, tostring(amount)), C.Cash)
 	end)
 
+	local compactorAudioEpoch = 0
+	local progressHumSound: Sound? = nil
+	local crushLoopSound: Sound? = nil
+
+	local function getCompactorAnchor(): Instance?
+		local compactor = workspace:FindFirstChild("Compactor")
+		if not compactor then
+			return nil
+		end
+		return compactor:FindFirstChild("HopperZone") or compactor:FindFirstChild("StatusScreen") or compactor
+	end
+
+	local function ensureCompactorLoops()
+		local anchor = getCompactorAnchor()
+		if not anchor then
+			return
+		end
+		if not progressHumSound or not progressHumSound.Parent then
+			progressHumSound = SfxPlayer.CreateSpatialLoop("CompactorProgressHum", anchor, 14, 75)
+		end
+		if not crushLoopSound or not crushLoopSound.Parent then
+			crushLoopSound = SfxPlayer.CreateSpatialLoop("CompactorCrushLoop", anchor, 14, 75)
+		end
+	end
+
+	local function updateCompactorProgressAudio(nextStored: number, capacity: number, nextState: string)
+		ensureCompactorLoops()
+		local ratio = math.clamp(nextStored / math.max(1, capacity), 0, 1)
+		local compGain = SfxPlayer.GetCategoryGain("Compactor")
+
+		if progressHumSound then
+			local def = SfxPlayer.GetDef("CompactorProgressHum")
+			local baseVol = (if def then def.Volume else 0.28) * compGain
+			local minP = if def then def.PitchMin else 0.78
+			local maxP = if def then def.PitchMax else 1.24
+
+			if nextState == "Idle" and nextStored > 0 then
+				if not progressHumSound.IsPlaying then
+					progressHumSound.Volume = 0.02
+					progressHumSound.PlaybackSpeed = minP
+					progressHumSound:Play()
+				end
+				local targetVol = baseVol * (0.55 + ratio * 0.55)
+				local targetPitch = minP + (maxP - minP) * ratio
+				TweenService:Create(
+					progressHumSound,
+					TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Volume = targetVol, PlaybackSpeed = targetPitch }
+				):Play()
+			else
+				if progressHumSound.IsPlaying then
+					local hum = progressHumSound
+					local fadeOut = TweenService:Create(
+						hum,
+						TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Volume = 0 }
+					)
+					fadeOut:Play()
+					fadeOut.Completed:Once(function()
+						if compactorState ~= "Idle" or compactorStored <= 0 then
+							hum:Stop()
+						end
+					end)
+				end
+			end
+		end
+
+		if crushLoopSound then
+			local def = SfxPlayer.GetDef("CompactorCrushLoop")
+			local baseVol = (if def then def.Volume else 0.36) * compGain
+			local minP = if def then def.PitchMin else 0.88
+			local maxP = if def then def.PitchMax else 1.32
+
+			if nextState == "Compacting" then
+				if not crushLoopSound.IsPlaying then
+					crushLoopSound.Volume = baseVol * 0.75
+					crushLoopSound.PlaybackSpeed = minP
+					crushLoopSound:Play()
+					local dur = math.clamp(UpgradeConfig.GetPlayerStats(localPlayer).CompactDuration, 0.45, 2.2)
+					TweenService:Create(
+						crushLoopSound,
+						TweenInfo.new(dur, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut),
+						{ PlaybackSpeed = maxP, Volume = baseVol }
+					):Play()
+				else
+					crushLoopSound.Volume = baseVol
+				end
+			else
+				if crushLoopSound.IsPlaying then
+					crushLoopSound:Stop()
+					crushLoopSound.Volume = 0
+				end
+			end
+		end
+	end
+
+	SfxPlayer.OnAudioConfigChanged(function()
+		for _, fn in ipairs(audioRowRefreshers) do
+			fn()
+		end
+		refreshMusicToggleBtn()
+		updateCompactorProgressAudio(compactorStored, compactorCapacity, compactorState)
+	end)
+
 	Remotes.Get("CompactorUpdated").OnClientEvent:Connect(function(stored: unknown, cap: unknown, state: unknown)
 		local nextStored = if typeof(stored) == "number" then stored else compactorStored
 		local nextState = if typeof(state) == "string" then state else compactorState
@@ -1357,28 +2054,43 @@ function HUDController.Init()
 
 		if nextStored > prevCompactorStored and nextState ~= "Compacting" then
 			local ratio = math.clamp(nextStored / math.max(1, compactorCapacity), 0, 1)
-			SfxPlayer.Play("CompactorFeed", 0.88 + ratio * 0.24, 0.90)
+			SfxPlayer.Play("CompactorFeed", 0.85 + ratio * 0.45, 1.0)
 		end
 
 		if nextState == "Compacting" then
 			if prevCompactorState ~= "Compacting" then
+				compactorAudioEpoch += 1
+				local myEpoch = compactorAudioEpoch
+				if prevCompactorStored > 0 then
+					SfxPlayer.Play("CompactorFeed", 1.30, 1.05)
+				end
+				SfxPlayer.Play("CompactorFull", 1.0, 1.0)
 				task.delay(0.32, function()
-					SfxPlayer.Play("CompactorSlam", 0.92, 0.92)
+					if compactorAudioEpoch ~= myEpoch then
+						return
+					end
+					SfxPlayer.Play("CompactorSlam", 0.92, 0.95)
 					spawnCompactorSteamBurst()
 				end)
 			end
 			showToast("COMPACTING TRASH CUBE...", C.Amber)
 		elseif nextState == "Idle" then
 			if prevCompactorState == "Compacting" then
-				SfxPlayer.Play("CubeEject", 0.98, 0.92)
+				compactorAudioEpoch += 1
+				SfxPlayer.Play("CubeEject", 0.98, 1.0)
 			end
 			if nextStored == 0 then
 				local made = (localPlayer:GetAttribute("CubesMade") :: number?) or 0
 				if made > 0 then
-					showToast("CUBE READY! [E] TO COLLECT", C.Bright)
+					showToast(
+						if isTouch then "CUBE READY! TAP TO COLLECT" else "CUBE READY! [E] TO COLLECT",
+						C.Bright
+					)
 				end
 			end
 		end
+
+		updateCompactorProgressAudio(nextStored, compactorCapacity, nextState)
 
 		prevCompactorStored = nextStored
 		prevCompactorState = nextState
@@ -1415,7 +2127,7 @@ function HUDController.Init()
 			local cleared = math.max(0, tot - rem)
 			local pct = if tot > 0 then math.floor((cleared / tot) * 100) else 0
 			local urgent = timeLeft <= 20
-			matchHeader.Text = "> SCRAP_RUN // CLEAR THE YARD"
+			matchHeader.Text = "> SCRAP_RUN // CLEAR"
 			matchTimerLbl.TextColor3 = if urgent then C.Alert else C.Ink
 			matchStatusLbl.Text = string.format("LEFT: %d/%d (%d%%) | TOWER: L%d (%d)", rem, tot, pct, gridLayer, gridPlaced)
 			matchStatusLbl.TextColor3 = if rem <= Config.MATCH_AUTO_HIGHLIGHT_REMAINING then C.Cash else C.Bright
@@ -1427,7 +2139,7 @@ function HUDController.Init()
 			end
 		elseif phase == "Spawning" then
 			summaryCard.Visible = false
-			matchHeader.Text = "> SCRAP_RUN // INCOMING LANDFILL"
+			matchHeader.Text = "> SCRAP_RUN // DROP"
 			matchTimerLbl.TextColor3 = C.Ink
 			matchStatusLbl.Text = "> DROPPING TALL TRASH MOUNTAINS..."
 			matchStatusLbl.TextColor3 = C.Bright
@@ -1437,7 +2149,7 @@ function HUDController.Init()
 				borderStroke.Color = C.Bright
 			end
 		elseif phase == "Cleared" then
-			matchHeader.Text = "> SHIFT_COMPLETE // YARD CLEARED!"
+			matchHeader.Text = "> SHIFT // CLEARED!"
 			matchTimerLbl.TextColor3 = C.Ink
 			matchStatusLbl.Text = string.format("CLEARED 100%%! | TOWER: L%d (%d CUBES)", gridLayer, gridPlaced)
 			matchStatusLbl.TextColor3 = C.Cash
@@ -1449,7 +2161,7 @@ function HUDController.Init()
 		elseif phase == "TimeUp" then
 			local cleared = math.max(0, tot - rem)
 			local pct = if tot > 0 then math.floor((cleared / tot) * 100) else 0
-			matchHeader.Text = "> TIME_UP // SHIFT ENDED"
+			matchHeader.Text = "> SHIFT // TIME UP"
 			matchTimerLbl.TextColor3 = C.Alert
 			matchStatusLbl.Text = string.format("CLEARED %d%% | TOWER: L%d (%d CUBES)", pct, gridLayer, gridPlaced)
 			matchStatusLbl.TextColor3 = C.Alert
@@ -1518,7 +2230,7 @@ function HUDController.Init()
 				layers,
 				myBonus
 			)
-			RetroTheme.PlayGlitchIn(summaryCard, SUMMARY_POS, 0.06, if isClear then C.Cash else C.Alert)
+			RetroTheme.PlayGlitchIn(summaryCard, summaryPos, 0.06, if isClear then C.Cash else C.Alert)
 			showToast(
 				if isClear then string.format("YARD CLEARED! +$%d BONUS!", myBonus) else "TIME UP! SHIFT COMPLETE!",
 				if isClear then C.Cash else C.Alert
@@ -1529,7 +2241,6 @@ function HUDController.Init()
 
 	local cursorAccum = 0
 	local cursorVisible = true
-	local TARGET_POS = UDim2.new(0.5, 0, 0.5, 24)
 	local lastPromptKey = ""
 	local lastPromptTarget: Instance? = nil
 
@@ -1537,7 +2248,7 @@ function HUDController.Init()
 		if lastPromptKey ~= key or lastPromptTarget ~= targetInst then
 			lastPromptKey = key
 			lastPromptTarget = targetInst
-			RetroTheme.PlayGlitchIn(targetFrame, TARGET_POS, 0.14, strokeCol)
+			RetroTheme.PlayGlitchIn(targetFrame, targetBasePos, 0.14, strokeCol)
 		else
 			targetFrame.Visible = true
 		end
@@ -1564,6 +2275,10 @@ function HUDController.Init()
 			hitMarker.Visible = false
 		end
 
+		local anyModalOpen = shopOpen or audioOpen
+		mobilePunchBtn.Visible = isTouch and not anyModalOpen
+		local showTouchAction = isTouch and not anyModalOpen
+
 		local ctx = GrabController.GetLookContext()
 
 		if ctx.Kind == "Scrap" then
@@ -1573,12 +2288,11 @@ function HUDController.Init()
 			hpTrack.Visible = false
 			targetFrame.Size = UDim2.fromOffset(276, 32)
 			targetLabel.TextColor3 = C.Bright
-			targetLabel.Text = if isTouch then "> [TAP] เก็บ Scrap เข้าตัว" else "> [E ค้าง] ดูดเก็บ Scrap รอบตัว"
+			targetLabel.Text = if isTouch then "> [กดค้าง] ดูดเก็บ Scrap รอบตัว" else "> [E ค้าง] ดูดเก็บ Scrap รอบตัว"
 			showTargetPrompt("Scrap", ctx.Target, C.Amber)
 
-			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "> COLLECT SCRAP"
-			mobileActionBtn.BackgroundColor3 = C.Bright
+			mobileActionBtn.Visible = showTouchAction
+			setMobileActionStyle("> ACT // [HOLD]", "COLLECT SCRAP", RetroTheme.Icons.Scrap, C.Bright)
 			return
 		end
 
@@ -1592,9 +2306,8 @@ function HUDController.Init()
 			targetLabel.Text = if isTouch then "> [TAP] เก็บก้อนขยะเข้ากระเป๋า" else "> [E] เก็บก้อนขยะเข้ากระเป๋า"
 			showTargetPrompt("TrashCube", ctx.Target, C.Cube)
 
-			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "> GRAB CUBE"
-			mobileActionBtn.BackgroundColor3 = C.Cube
+			mobileActionBtn.Visible = showTouchAction
+			setMobileActionStyle("> ACT // [TAP]", "GRAB CUBE", RetroTheme.Icons.Cube, C.Cube)
 			return
 		end
 
@@ -1610,9 +2323,8 @@ function HUDController.Init()
 				else string.format("> [E] ขาย & ต่อก้อน (L%d | %d)", gridLayer, gridPlaced)
 			showTargetPrompt("GridStation", ctx.Target, C.Cash)
 
-			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "> SELL & STACK"
-			mobileActionBtn.BackgroundColor3 = C.Cash
+			mobileActionBtn.Visible = showTouchAction
+			setMobileActionStyle("> GRID // [TAP]", "SELL & STACK", RetroTheme.Icons.Cash, C.Cash)
 			return
 		end
 
@@ -1639,13 +2351,16 @@ function HUDController.Init()
 			targetLabel.TextColor3 = if compBusy then C.Alert else C.Bright
 			targetLabel.Text = if compBusy
 				then "> [BUSY] กำลังบีบขยะ... รอสักครู่!"
-				elseif isTouch then string.format("> [TAP] ใส่ขยะ (%d/%d)", compactorStored, compactorCapacity)
+				elseif isTouch then string.format("> [กดค้าง] ใส่ขยะ (%d/%d)", compactorStored, compactorCapacity)
 				else string.format("> [E] ใส่ขยะ (%d/%d)", compactorStored, compactorCapacity)
 			showTargetPrompt("Compactor", ctx.Target, if compBusy then C.Alert else C.Amber)
 
-			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = if compBusy then "> CRUSHING..." else "> FEED HOPPER"
-			mobileActionBtn.BackgroundColor3 = if compBusy then C.Alert else C.Bright
+			mobileActionBtn.Visible = showTouchAction
+			if compBusy then
+				setMobileActionStyle("> COMPACTOR // WAIT", "CRUSHING...", RetroTheme.Icons.Compactor, C.Alert)
+			else
+				setMobileActionStyle("> COMPACTOR // [HOLD]", "FEED HOPPER", RetroTheme.Icons.Compactor, C.Amber)
+			end
 			return
 		end
 
@@ -1661,13 +2376,26 @@ function HUDController.Init()
 				else "> [E] เปิดร้านอัปเกรด (POWER DOCK)"
 			showTargetPrompt("PowerDock", ctx.Target, C.Cash)
 
-			mobileActionBtn.Visible = isTouch
-			mobileActionBtn.Text = "> UPGRADES"
-			mobileActionBtn.BackgroundColor3 = C.Cash
+			mobileActionBtn.Visible = showTouchAction
+			setMobileActionStyle("> DOCK // [TAP]", "UPGRADES", RetroTheme.Icons.Power, C.Cash)
 			return
 		end
 
-		mobileActionBtn.Visible = false
+		local nearbyScrapReady = false
+		if showTouchAction then
+			local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
+			local maxScrap = UpgradeConfig.GetPlayerStats(localPlayer).MaxScrap
+			if scrapCount < maxScrap and GrabController.HasNearbyScrap() then
+				nearbyScrapReady = true
+			end
+		end
+
+		if nearbyScrapReady then
+			mobileActionBtn.Visible = true
+			setMobileActionStyle("> VACUUM // [HOLD]", "COLLECT SCRAP", RetroTheme.Icons.Scrap, C.Bright)
+		else
+			mobileActionBtn.Visible = false
+		end
 
 		local hoveredTrash = PunchController.GetHoveredTrash()
 		if hoveredTrash then

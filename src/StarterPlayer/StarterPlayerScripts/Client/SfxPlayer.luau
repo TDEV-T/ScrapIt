@@ -1,22 +1,80 @@
 --!strict
--- Pooled, preload-safe client SFX & Chill BGM mixer (Compressor + Warm EQ + per-role cooldowns)
+-- Pooled, preload-safe client SFX & Moody BGM mixer (Compressor + Warm/Punch EQ + Live Audio Config)
 
 local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local SoundBank = require(Shared:WaitForChild("SoundBank"))
 
 local SfxPlayer = {}
 
 local VOICE_POOL_SIZE = 4
+local BASE_SFX_BUS_VOLUME = 0.95
+
 local pools: { [string]: { Sounds: { Sound }, Index: number, Def: SoundBank.SoundDef } } = {}
 local lastPlayedAt: { [string]: number } = {}
 local bgmSound: Sound? = nil
 local musicGroupRef: SoundGroup? = nil
+local sfxGroupRef: SoundGroup? = nil
 local musicMuted = false
 local initialized = false
+
+local audioMix: { [string]: number } = {}
+for k, v in pairs(Config.AUDIO) do
+	audioMix[k] = v
+end
+
+local configListeners: { () -> () } = {}
+
+local function clampGain(key: string, val: number): number
+	if key == "Master" or key == "BGM" or key == "SFX" or key == "Ambience" then
+		return math.clamp(val, 0, 1.0)
+	end
+	return math.clamp(val, 0, 1.5)
+end
+
+local function applyBusMix()
+	pcall(function()
+		local master = audioMix.Master or 1.0
+		local sfx = audioMix.SFX or 1.0
+		local bgm = audioMix.BGM or 1.0
+
+		if sfxGroupRef then
+			sfxGroupRef.Volume = math.clamp(BASE_SFX_BUS_VOLUME * master * sfx, 0, 1.0)
+		end
+		if musicGroupRef then
+			musicGroupRef.Volume = if musicMuted then 0 else math.clamp(master * bgm, 0, 1.0)
+		end
+		if bgmSound then
+			local def = SoundBank.SimBGM
+			if def then
+				bgmSound.Volume = def.Volume
+			end
+		end
+	end)
+end
+
+local function notifyConfigListeners()
+	applyBusMix()
+	for _, cb in ipairs(configListeners) do
+		task.spawn(cb)
+	end
+end
+
+local function applyWarmDeepEQ(sound: Sound)
+	if sound:FindFirstChild("WarmDeepEQ") then
+		return
+	end
+	local deepEq = Instance.new("EqualizerSoundEffect")
+	deepEq.Name = "WarmDeepEQ"
+	deepEq.HighGain = -12.0
+	deepEq.MidGain = -2.5
+	deepEq.LowGain = 5.0
+	deepEq.Parent = sound
+end
 
 function SfxPlayer.Init()
 	if initialized then
@@ -24,57 +82,66 @@ function SfxPlayer.Init()
 	end
 	initialized = true
 
-	-- Main Simulator SFX bus with Compressor + Warm EQ so overlapping pops never spike loudly
+	-- Main Simulator SFX bus with gentle limiter so hits never duck breaks or pickups
 	local soundGroup = SoundService:FindFirstChild("ScrapItSFXGroup") :: SoundGroup?
 	if not soundGroup then
 		soundGroup = Instance.new("SoundGroup")
 		soundGroup.Name = "ScrapItSFXGroup"
-		soundGroup.Volume = 0.88
 		soundGroup.Parent = SoundService
 	end
+	sfxGroupRef = soundGroup
 
-	if not soundGroup:FindFirstChild("SimLimiter") then
-		local comp = Instance.new("CompressorSoundEffect")
+	local existingComp = soundGroup:FindFirstChild("SimLimiter")
+	local comp: CompressorSoundEffect
+	if existingComp and existingComp:IsA("CompressorSoundEffect") then
+		comp = existingComp
+	else
+		comp = Instance.new("CompressorSoundEffect")
 		comp.Name = "SimLimiter"
-		comp.Threshold = -14
-		comp.Ratio = 4.5
-		comp.Attack = 0.01
-		comp.Release = 0.12
-		comp.GainMakeup = 0
 		comp.Parent = soundGroup
 	end
+	comp.Threshold = -6
+	comp.Ratio = 2.0
+	comp.Attack = 0.02
+	comp.Release = 0.10
+	comp.GainMakeup = 0.5
 
 	local existingEq = soundGroup:FindFirstChild("WarmMixEQ")
+	local eq: EqualizerSoundEffect
 	if existingEq and existingEq:IsA("EqualizerSoundEffect") then
-		existingEq.HighGain = -6.0
-		existingEq.MidGain = -1.0
-		existingEq.LowGain = 1.5
+		eq = existingEq
 	else
-		local eq = Instance.new("EqualizerSoundEffect")
+		eq = Instance.new("EqualizerSoundEffect")
 		eq.Name = "WarmMixEQ"
-		eq.HighGain = -6.0
-		eq.MidGain = -1.0
-		eq.LowGain = 1.5
 		eq.Parent = soundGroup
 	end
+	eq.HighGain = 1.5
+	eq.MidGain = 0.5
+	eq.LowGain = 1.0
 
-	-- Separate Music bus so chill sunset lofi stays gentle under SFX and supports instant mute toggle
+	-- Separate Music bus tuned darker & moodier under SFX, with instant mute toggle
 	local musicGroup = SoundService:FindFirstChild("ScrapItMusicGroup") :: SoundGroup?
 	if not musicGroup then
 		musicGroup = Instance.new("SoundGroup")
 		musicGroup.Name = "ScrapItMusicGroup"
-		musicGroup.Volume = 1.0
 		musicGroup.Parent = SoundService
-
-		local musicEq = Instance.new("EqualizerSoundEffect")
-		musicEq.Name = "WarmMusicEQ"
-		musicEq.HighGain = -3.0
-		musicEq.MidGain = 0
-		musicEq.LowGain = 1.0
-		musicEq.Parent = musicGroup
 	end
 
+	local existingMusicEq = musicGroup:FindFirstChild("WarmMusicEQ")
+	local musicEq: EqualizerSoundEffect
+	if existingMusicEq and existingMusicEq:IsA("EqualizerSoundEffect") then
+		musicEq = existingMusicEq
+	else
+		musicEq = Instance.new("EqualizerSoundEffect")
+		musicEq.Name = "WarmMusicEQ"
+		musicEq.Parent = musicGroup
+	end
+	musicEq.HighGain = -5.5
+	musicEq.MidGain = -1.5
+	musicEq.LowGain = 2.5
+
 	musicGroupRef = musicGroup
+	applyBusMix()
 
 	local folder = SoundService:FindFirstChild("ScrapItSFX")
 	if not folder then
@@ -85,16 +152,26 @@ function SfxPlayer.Init()
 
 	local toPreload: { Instance } = {}
 	for role, def in SoundBank do
-		if def.Looped then
+		if def.IsMusic then
 			local m = Instance.new("Sound")
 			m.Name = role
 			m.SoundId = def.Id
 			m.Volume = def.Volume
+			m.PlaybackSpeed = def.PitchMin
 			m.Looped = true
 			m.SoundGroup = musicGroup
 			m.Parent = folder
 			bgmSound = m
 			table.insert(toPreload, m)
+		elseif def.Looped then
+			local t = Instance.new("Sound")
+			t.Name = role .. "_Template"
+			t.SoundId = def.Id
+			t.Volume = 0
+			t.Looped = true
+			t.SoundGroup = soundGroup
+			t.Parent = folder
+			table.insert(toPreload, t)
 		else
 			local voices: { Sound } = {}
 			for i = 1, VOICE_POOL_SIZE do
@@ -103,6 +180,9 @@ function SfxPlayer.Init()
 				s.SoundId = def.Id
 				s.Volume = def.Volume
 				s.SoundGroup = soundGroup
+				if def.WarmDeep then
+					applyWarmDeepEQ(s)
+				end
 				s.Parent = folder
 				table.insert(voices, s)
 				if i == 1 then
@@ -127,6 +207,49 @@ function SfxPlayer.Init()
 	end)
 end
 
+function SfxPlayer.GetAudioGain(key: string): number
+	return audioMix[key] or 1.0
+end
+
+function SfxPlayer.GetAudioConfig(): { [string]: number }
+	local copy: { [string]: number } = {}
+	for k, v in pairs(audioMix) do
+		copy[k] = v
+	end
+	return copy
+end
+
+function SfxPlayer.GetCategoryGain(category: string?): number
+	if not category then
+		return 1.0
+	end
+	return audioMix[category] or 1.0
+end
+
+function SfxPlayer.GetAmbienceScale(): number
+	return (audioMix.Master or 1.0) * (audioMix.Ambience or 1.0)
+end
+
+function SfxPlayer.SetAudioGain(key: string, value: number)
+	audioMix[key] = clampGain(key, value)
+	if key == "BGM" and musicMuted and audioMix[key] > 0 then
+		musicMuted = false
+	end
+	notifyConfigListeners()
+end
+
+function SfxPlayer.ResetAudioConfig()
+	for k, v in pairs(Config.AUDIO) do
+		audioMix[k] = v
+	end
+	musicMuted = false
+	notifyConfigListeners()
+end
+
+function SfxPlayer.OnAudioConfigChanged(callback: () -> ())
+	table.insert(configListeners, callback)
+end
+
 function SfxPlayer.Play(role: string, pitchMult: number?, volumeMult: number?)
 	pcall(function()
 		if not initialized then
@@ -149,12 +272,53 @@ function SfxPlayer.Play(role: string, pitchMult: number?, volumeMult: number?)
 		local sound = voices[entry.Index]
 		entry.Index = (entry.Index % #voices) + 1
 
+		local catGain = SfxPlayer.GetCategoryGain(def.Category)
 		local basePitch = def.PitchMin + math.random() * (def.PitchMax - def.PitchMin)
 		sound.PlaybackSpeed = math.clamp(basePitch * (pitchMult or 1), 0.5, 1.65)
-		sound.Volume = math.clamp(def.Volume * (volumeMult or 1), 0, 0.9)
+		sound.Volume = math.clamp(def.Volume * (volumeMult or 1) * catGain, 0, 0.95)
 		sound.TimePosition = def.StartOffset
 		sound:Play()
 	end)
+end
+
+function SfxPlayer.CreateSpatialLoop(role: string, parent: Instance, minDist: number?, maxDist: number?): Sound?
+	local created: Sound? = nil
+	pcall(function()
+		if not initialized then
+			SfxPlayer.Init()
+		end
+		local def = SoundBank[role]
+		if not def then
+			return
+		end
+		local existing = parent:FindFirstChild("Loop_" .. role)
+		if existing and existing:IsA("Sound") then
+			created = existing
+			return
+		end
+		local s = Instance.new("Sound")
+		s.Name = "Loop_" .. role
+		s.SoundId = def.Id
+		s.Volume = 0
+		s.PlaybackSpeed = def.PitchMin
+		s.Looped = true
+		s.RollOffMode = Enum.RollOffMode.InverseTapered
+		s.RollOffMinDistance = minDist or 14
+		s.RollOffMaxDistance = maxDist or 75
+		if sfxGroupRef then
+			s.SoundGroup = sfxGroupRef
+		end
+		if def.WarmDeep then
+			applyWarmDeepEQ(s)
+		end
+		s.Parent = parent
+		created = s
+	end)
+	return created
+end
+
+function SfxPlayer.GetDef(role: string): SoundBank.SoundDef?
+	return SoundBank[role]
 end
 
 function SfxPlayer.IsMusicMuted(): boolean
@@ -164,9 +328,7 @@ end
 function SfxPlayer.SetMusicMuted(muted: boolean)
 	musicMuted = muted
 	pcall(function()
-		if musicGroupRef then
-			musicGroupRef.Volume = if muted then 0 else 1.0
-		end
+		applyBusMix()
 		if bgmSound then
 			if muted then
 				bgmSound:Pause()

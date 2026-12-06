@@ -17,6 +17,11 @@ local Config = {
 	SCRAP_LIFETIME = 120,
 	TRASH_RESPAWN_DELAY = 5,
 
+	-- Robot battery: drains off the PowerDock during an active run, death at 0
+	POWER_MAX = 100,
+	POWER_DRAIN_PER_SEC = 100 / 60,
+	POWER_CHARGE_PER_SEC = 25,
+
 	-- Compact Junkyard Tall-Pile Match
 	YARD_MIN_X = -36,
 	YARD_MAX_X = 36,
@@ -61,6 +66,20 @@ local Config = {
 	BOT_YARD_CENTER = Vector3.new(-6, 0, -22),
 	BOT_WANDER_RADIUS = 36,
 	BOT_DEFAULT_FACE_IMAGE = "rbxassetid://120056176364702",
+
+	-- Audio Mix & Category Multipliers (default balance; live-adjustable via Audio Config UI)
+	AUDIO = {
+		Master = 1.0,
+		BGM = 1.0,
+		Ambience = 1.0,
+		SFX = 1.0,
+		PunchHit = 0.80,
+		Break = 1.0,
+		Pickup = 1.15,
+		Compactor = 1.0,
+		UI = 1.0,
+		Movement = 1.0,
+	},
 }
 
 function Config.IsAtCompactorFront(worldPos: Vector3, hopper: BasePart): boolean

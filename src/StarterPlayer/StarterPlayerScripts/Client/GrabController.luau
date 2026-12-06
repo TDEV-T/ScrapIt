@@ -37,6 +37,7 @@ local touchStartTime = 0
 local holdingFeed = false
 local holdingCollect = false
 local holdingPunch = false
+local mobilePunchHeld = false
 
 -- Core loop juice state
 local pickupStreak = 0
@@ -432,10 +433,11 @@ local function collectScrapPart(part: BasePart, silentFull: boolean?)
 		pickupStreak = 0
 	end
 	lastPickupAt = now
-	if now - lastPickupSfxAt >= 0.085 then
+	if now - lastPickupSfxAt >= 0.06 then
 		lastPickupSfxAt = now
-		local pitch = 0.95 + (pickupStreak / 6) * 0.22
-		SfxPlayer.Play("PickupScrap", pitch, 0.85)
+		local pitch = 0.94 + (pickupStreak / 6) * 0.28
+		SfxPlayer.Play("PickupScrap", pitch, 1.0)
+		SfxPlayer.Play("PickupSparkle", pitch, 0.92)
 	end
 
 	Remotes.Get("PickupScrap"):FireServer(scrapId)
@@ -455,7 +457,8 @@ local function collectCubePart(cube: BasePart)
 	cube:SetAttribute("ClientClaimed", true)
 	clearHoverHighlight()
 	animateMagnetPickup(cube)
-	SfxPlayer.Play("PickupCube", 0.98 + math.random() * 0.08, 0.90)
+	SfxPlayer.Play("PickupCube", 0.94 + math.random() * 0.06, 1.0)
+	SfxPlayer.Play("PickupSparkle", 0.92, 1.15)
 	Remotes.Get("PickupCube"):FireServer(cube)
 end
 
@@ -555,12 +558,137 @@ local function collectNearbyScrap(radius: number, maxCount: number, now: number,
 	end
 end
 
+function GrabController.HasNearbyScrap(): boolean
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
+	if not root or not scrapFolder then
+		return false
+	end
+
+	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+	local radius = math.max(stats.InteractRange, 14)
+	local maxDistSq = radius * radius
+	local serverNow = workspace:GetServerTimeNow()
+
+	for _, child in scrapFolder:GetChildren() do
+		if child:IsA("BasePart") and not child:GetAttribute("Claimed") and not child:GetAttribute("ClientClaimed") then
+			local blockedUntil = child:GetAttribute("PickupBlockedUntil")
+			if typeof(blockedUntil) ~= "number" or serverNow >= blockedUntil then
+				local delta = child.Position - root.Position
+				if (delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z) <= maxDistSq then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+function GrabController.SetMobilePunchHolding(holding: boolean)
+	holdingPunch = holding
+	if holding and not localPlayer:GetAttribute("ShopOpen") and not localPlayer:GetAttribute("CursorFree") then
+		PunchController.PerformPunch()
+	end
+end
+
+function GrabController.SetMobileActionHolding(holding: boolean)
+	if not holding then
+		holdingFeed = false
+		holdingCollect = false
+		return
+	end
+	if localPlayer:GetAttribute("ShopOpen") then
+		return
+	end
+
+	local ctx = GrabController.GetLookContext()
+	if ctx.Kind == "Compactor" then
+		holdingFeed = true
+		GrabController.TryFeedCompactor()
+	elseif ctx.Kind == "PowerDock" or ctx.Kind == "GridStation" or ctx.Kind == "TrashCube" then
+		GrabController.PerformContextInteract()
+	else
+		holdingCollect = true
+		GrabController.PerformContextInteract()
+		local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+		collectNearbyScrap(math.max(stats.InteractRange, 14), 2, os.clock(), false)
+	end
+end
+
+function GrabController.HasNearbyScrap(radius: number?): boolean
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
+	if not root or not scrapFolder then
+		return false
+	end
+
+	local range = radius or math.max(UpgradeConfig.GetPlayerStats(localPlayer).InteractRange, 14)
+	local maxDistSq = range * range
+	local serverNow = workspace:GetServerTimeNow()
+	for _, child in scrapFolder:GetChildren() do
+		if child:IsA("BasePart") and not child:GetAttribute("Claimed") and not child:GetAttribute("ClientClaimed") then
+			local blockedUntil = child:GetAttribute("PickupBlockedUntil")
+			if typeof(blockedUntil) ~= "number" or serverNow >= blockedUntil then
+				local delta = child.Position - root.Position
+				if delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z <= maxDistSq then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+function GrabController.SetMobilePunchHolding(holding: boolean)
+	if not holding then
+		mobilePunchHeld = false
+		return
+	end
+	if localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
+		mobilePunchHeld = false
+		return
+	end
+	mobilePunchHeld = true
+	PunchController.PerformPunch()
+end
+
+function GrabController.SetMobileActionHolding(holding: boolean)
+	if not holding then
+		holdingFeed = false
+		holdingCollect = false
+		return
+	end
+	if localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
+		holdingFeed = false
+		holdingCollect = false
+		return
+	end
+
+	local ctx = GrabController.GetLookContext()
+	if ctx.Kind == "Compactor" then
+		holdingFeed = true
+		holdingCollect = false
+	elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
+		holdingCollect = true
+		holdingFeed = false
+	end
+
+	GrabController.PerformContextInteract()
+	if holdingCollect then
+		local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+		collectNearbyScrap(math.max(stats.InteractRange, 14), 2, os.clock(), false)
+	end
+end
+
 function GrabController.Init()
 	localPlayer:GetAttributeChangedSignal("CursorFree"):Connect(function()
 		if localPlayer:GetAttribute("CursorFree") then
 			holdingPunch = false
 			holdingFeed = false
 			holdingCollect = false
+			mobilePunchHeld = false
 		end
 	end)
 	localPlayer:GetAttributeChangedSignal("ShopOpen"):Connect(function()
@@ -568,6 +696,7 @@ function GrabController.Init()
 			holdingPunch = false
 			holdingFeed = false
 			holdingCollect = false
+			mobilePunchHeld = false
 		end
 	end)
 
@@ -643,6 +772,8 @@ function GrabController.Init()
 					else
 						warnBagFull("WALK TO FRONT OF COMPACTOR!")
 					end
+				elseif kind == "PowerDock" then
+					localPlayer:SetAttribute("ToggleShopAt", os.clock())
 				else
 					PunchController.PerformPunch(screenRay.Origin, screenRay.Direction.Unit)
 				end
@@ -654,6 +785,7 @@ function GrabController.Init()
 		holdingPunch = false
 		holdingFeed = false
 		holdingCollect = false
+		mobilePunchHeld = false
 	end)
 
 	local lastVacuumAt = 0
@@ -662,7 +794,7 @@ function GrabController.Init()
 		if localPlayer:GetAttribute("ShopOpen") then
 			return
 		end
-		if holdingPunch and not localPlayer:GetAttribute("CursorFree") then
+		if (holdingPunch or mobilePunchHeld) and not localPlayer:GetAttribute("CursorFree") then
 			PunchController.PerformPunch()
 		end
 		if holdingFeed then

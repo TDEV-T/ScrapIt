@@ -826,9 +826,17 @@ function PunchController.Init()
 		local syncDelay = if isLocalSwing then math.max(0, HIT_BEAT_DELAY - elapsed) else 0
 
 		local function triggerEffects()
-			local hitPitch = if isHeavy then 0.88 else 1.0
-			local hitVol = if isHeavy then 1.05 else 0.95
-			SfxPlayer.Play("HitCube", hitPitch, hitVol)
+			local hitRole = if resolvedType == "CardboardBox"
+				then "HitCardboard"
+				elseif resolvedType == "TrashCube" then "HitCube"
+				else "HitMetal"
+			local hitPitch = if isHeavy then 0.98 else 1.06
+			-- Duck regular punch hit slightly on final break blow so Break sound stays clear
+			local breakDuck = if isBreak then 0.55 else 1.0
+			local hitVol = (if isHeavy then 1.08 else 0.96) * breakDuck
+			local subVol = (if isHeavy then 1.05 else 0.90) * (if isBreak then 0.45 else 1.0)
+			SfxPlayer.Play(hitRole, hitPitch, hitVol)
+			SfxPlayer.Play("HitPunchSub", if isHeavy then 0.94 else 1.02, subVol)
 			if isBreak then
 				local bNow = os.clock()
 				if bNow - lastBreakAt <= 1.25 then
@@ -837,7 +845,7 @@ function PunchController.Init()
 					breakCombo = 0
 				end
 				lastBreakAt = bNow
-				local breakPitch = 0.96 + (breakCombo / 6) * 0.14
+				local breakPitch = 0.94 + (breakCombo / 6) * 0.08
 				SfxPlayer.Play(if resolvedType == "CardboardBox" then "BreakCardboard" else "BreakMetal", breakPitch, 0.95)
 			end
 
