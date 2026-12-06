@@ -1,0 +1,500 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Remotes = require(Shared:WaitForChild("Remotes"))
+local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
+local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
+
+local FirstPersonView = require(script.Parent:WaitForChild("FirstPersonView"))
+local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
+
+local localPlayer = Players.LocalPlayer
+local ClassVfxController = {}
+
+local ORA_WORDS = { "ORA!", "ORA!", "ORAA!", "ORAORA!" }
+local localGojoAlternator = false
+
+local function getVfxFolder(): Folder
+	local existing = workspace:FindFirstChild("ClientVFXPool")
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "ClientVFXPool"
+	folder.Parent = workspace
+	return folder
+end
+
+local function makeVfxPart(name: string, shape: Enum.PartType, size: Vector3, color: Color3, mat: Enum.Material, transparency: number): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape
+	p.Size = size
+	p.Color = color
+	p.Material = mat
+	p.Transparency = transparency
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	return p
+end
+
+local function spawnShockRing(pos: Vector3, color: Color3, startRadius: number, endRadius: number, duration: number, lookCF: CFrame?)
+	local folder = getVfxFolder()
+	local ring = makeVfxPart("ClassShockRing", Enum.PartType.Cylinder, Vector3.new(0.22, startRadius * 2, startRadius * 2), color, Enum.Material.Neon, 0.2)
+	ring.CFrame = if lookCF
+		then lookCF * CFrame.Angles(0, math.rad(90), 0)
+		else CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = folder
+
+	local tw = TweenService:Create(
+		ring,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.08, endRadius * 2, endRadius * 2), Transparency = 1 }
+	)
+	tw:Play()
+	tw.Completed:Connect(function()
+		if ring.Parent then
+			ring:Destroy()
+		end
+	end)
+end
+
+local function spawnStandPopup(pos: Vector3, text: string, color: Color3, scaleMult: number?)
+	local folder = getVfxFolder()
+	local anchor = makeVfxPart("StandOraPopup", Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), color, Enum.Material.SmoothPlastic, 1)
+	anchor.Position = pos + Vector3.new((math.random() - 0.5) * 3.5, (math.random() - 0.5) * 2.0, (math.random() - 0.5) * 3.5)
+	anchor.Parent = folder
+
+	local mult = scaleMult or 1
+	local bbg = Instance.new("BillboardGui")
+	bbg.Size = UDim2.fromOffset(math.round(128 * mult), math.round(48 * mult))
+	bbg.AlwaysOnTop = true
+	bbg.MaxDistance = 75
+	bbg.Parent = anchor
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.Arcade
+	lbl.TextScaled = true
+	lbl.TextColor3 = color
+	lbl.TextStrokeTransparency = 0.08
+	lbl.TextStrokeColor3 = Color3.fromRGB(22, 10, 8)
+	lbl.Text = text
+	lbl.Parent = bbg
+
+	local twMove = TweenService:Create(
+		anchor,
+		TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Position = anchor.Position + Vector3.new(0, 2.4 * mult, 0) }
+	)
+	local twFade = TweenService:Create(
+		lbl,
+		TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ TextTransparency = 1, TextStrokeTransparency = 1 }
+	)
+	twMove:Play()
+	twFade:Play()
+	twFade.Completed:Connect(function()
+		if anchor.Parent then
+			anchor:Destroy()
+		end
+	end)
+end
+
+local function spawnStandArmBurst(baseCF: CFrame, range: number, isFinisher: boolean, sideSign: number)
+	local folder = getVfxFolder()
+	local offsetX = if isFinisher then 0 else sideSign * (1.2 + math.random() * 2.2)
+	local offsetY = if isFinisher then 0 else (math.random() - 0.4) * 2.4
+	local startCF = baseCF * CFrame.new(offsetX, offsetY, -1.6)
+	local travel = if isFinisher then range * 0.92 else range * (0.65 + math.random() * 0.3)
+	local endCF = startCF * CFrame.new(offsetX * 0.15, offsetY * 0.1, -travel)
+
+	local armColor = if isFinisher then Color3.fromRGB(255, 224, 96) else Color3.fromRGB(255, 148, 62)
+	local fistColor = if isFinisher then Color3.fromRGB(255, 246, 178) else Color3.fromRGB(255, 198, 92)
+
+	local armModel = Instance.new("Model")
+	armModel.Name = if isFinisher then "StandFinisherArm" else "StandRushArm"
+
+	local fistSize = if isFinisher then Vector3.new(2.3, 2.2, 2.8) else Vector3.new(0.95, 0.92, 1.25)
+	local fist = makeVfxPart("StandFist", Enum.PartType.Ball, fistSize, fistColor, Enum.Material.Neon, if isFinisher then 0.1 else 0.25)
+	fist.CFrame = startCF
+	fist.Parent = armModel
+
+	local sleeveSize = if isFinisher then Vector3.new(1.5, 1.5, 4.2) else Vector3.new(0.62, 0.62, 2.1)
+	local sleeve = makeVfxPart("StandForearm", Enum.PartType.Block, sleeveSize, armColor, Enum.Material.Neon, if isFinisher then 0.25 else 0.42)
+	sleeve.CFrame = startCF * CFrame.new(0, 0, sleeveSize.Z * 0.55)
+	sleeve.Parent = armModel
+
+	armModel.Parent = folder
+
+	local dur = if isFinisher then 0.24 else 0.14
+	local twFist = TweenService:Create(
+		fist,
+		TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ CFrame = endCF, Size = fistSize * (if isFinisher then 1.35 else 1.15), Transparency = 1 }
+	)
+	local twSleeve = TweenService:Create(
+		sleeve,
+		TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ CFrame = endCF * CFrame.new(0, 0, sleeveSize.Z * 0.5), Transparency = 1 }
+	)
+	twFist:Play()
+	twSleeve:Play()
+	twFist.Completed:Connect(function()
+		if armModel.Parent then
+			armModel:Destroy()
+		end
+	end)
+end
+
+local function playFighterStandRushVfx(caster: Player, origin: Vector3, dir: Vector3, endPos: Vector3, duration: number)
+	local isLocal = (caster == localPlayer)
+	local range = (endPos - origin).Magnitude
+	if isLocal then
+		FirstPersonView.SetBarrageActive(true)
+	end
+
+	task.spawn(function()
+		local elapsed = 0
+		local step = 0
+		local beat = 0.048
+		local nextArmSfxAt = 0
+		local nextPopupAt = 0
+		while elapsed < duration do
+			local dt = task.wait(beat)
+			elapsed += dt
+			step += 1
+
+			local liveCF: CFrame
+			if isLocal and workspace.CurrentCamera then
+				liveCF = workspace.CurrentCamera.CFrame
+				FirstPersonView.PlayPunch(true, 3.6)
+			else
+				local char = caster.Character
+				local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if root then
+					liveCF = CFrame.lookAt(root.Position + Vector3.new(0, 1.4, 0), root.Position + Vector3.new(0, 1.4, 0) + root.CFrame.LookVector)
+				else
+					liveCF = CFrame.lookAt(origin, origin + dir)
+				end
+			end
+
+			local side = if step % 2 == 0 then 1 else -1
+			spawnStandArmBurst(liveCF, range, false, side)
+			if step % 2 == 0 then
+				spawnStandArmBurst(liveCF, range, false, -side)
+			end
+
+			if elapsed >= nextArmSfxAt then
+				nextArmSfxAt = elapsed + 0.085
+				if isLocal then
+					SfxPlayer.Play("PunchWhoosh", 1.16 + math.random() * 0.24, 0.72)
+					SfxPlayer.Play("HitPunchSub", 1.05 + math.random() * 0.18, 0.45)
+				end
+			end
+
+			if elapsed >= nextPopupAt then
+				nextPopupAt = elapsed + 0.11
+				local popPos = liveCF.Position + liveCF.LookVector * (range * 0.55)
+				spawnStandPopup(popPos, ORA_WORDS[math.random(1, #ORA_WORDS)], Color3.fromRGB(255, 206, 86), 1.05)
+				spawnShockRing(popPos, Color3.fromRGB(255, 178, 72), 1.0, 5.2, 0.18, liveCF)
+			end
+		end
+
+		local finCF = if isLocal and workspace.CurrentCamera then workspace.CurrentCamera.CFrame else CFrame.lookAt(origin, origin + dir)
+		spawnStandArmBurst(finCF, range, true, 1)
+		local finPos = finCF.Position + finCF.LookVector * (range * 0.65)
+		spawnStandPopup(finPos, "ORAAA!!", Color3.fromRGB(255, 240, 128), 1.6)
+		spawnShockRing(finPos, Color3.fromRGB(255, 214, 92), 1.8, 12.5, 0.34)
+		if isLocal then
+			FirstPersonView.AddImpactThud("Right", true)
+			FirstPersonView.SetBarrageActive(false)
+			SfxPlayer.Play("PunchWhooshHeavy", 0.92, 1.0)
+			SfxPlayer.Play("HitPunchSub", 0.85, 1.0)
+		end
+	end)
+end
+
+local function playBlackholeVfx(caster: Player, targetPos: Vector3, duration: number, skillLevel: number)
+	local folder = getVfxFolder()
+	local isLocal = (caster == localPlayer)
+	if isLocal then
+		FirstPersonView.PlayCastPulse(true)
+		SfxPlayer.Play("PunchWhooshHeavy", 0.72, 0.95)
+	end
+
+	local coreRadius = 2.0 + skillLevel * 0.25
+	local ringRadius = 9.0 + skillLevel * 1.4
+
+	local core = makeVfxPart("BlackholeCore", Enum.PartType.Ball, Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2), Color3.fromRGB(8, 6, 16), Enum.Material.SmoothPlastic, 0.05)
+	core.CFrame = CFrame.new(targetPos)
+	core.Parent = folder
+
+	local halo = makeVfxPart("BlackholeHalo", Enum.PartType.Ball, Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55), Color3.fromRGB(158, 84, 255), Enum.Material.Neon, 0.52)
+	halo.CFrame = CFrame.new(targetPos)
+	halo.Parent = folder
+
+	local disk = makeVfxPart("BlackholeDisk", Enum.PartType.Cylinder, Vector3.new(0.24, ringRadius * 1.5, ringRadius * 1.5), Color3.fromRGB(84, 224, 255), Enum.Material.Neon, 0.38)
+	disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
+	disk.Parent = folder
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(168, 96, 255)
+	light.Range = 22
+	light.Brightness = 2.4
+	light.Parent = core
+
+	spawnStandPopup(targetPos + Vector3.new(0, 2.5, 0), "SINGULARITY!", Color3.fromRGB(184, 128, 255), 1.35)
+
+	task.spawn(function()
+		local elapsed = 0
+		local nextPulse = 0
+		while elapsed < duration do
+			local dt = RunService.RenderStepped:Wait()
+			elapsed += dt
+			local pulse = 1 + math.sin(elapsed * 14) * 0.09
+			core.Size = Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2) * pulse
+			halo.Size = Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55) * (1.06 - math.sin(elapsed * 14) * 0.08)
+			disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(math.sin(elapsed * 2.2) * 0.25, elapsed * 5.2, math.rad(90))
+
+			if elapsed >= nextPulse then
+				nextPulse = elapsed + 0.36
+				-- Inward suction ring
+				local inRing = makeVfxPart("BlackholeSuction", Enum.PartType.Cylinder, Vector3.new(0.16, ringRadius * 2, ringRadius * 2), Color3.fromRGB(168, 108, 255), Enum.Material.Neon, 0.55)
+				inRing.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
+				inRing.Parent = folder
+				local twIn = TweenService:Create(
+					inRing,
+					TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+					{ Size = Vector3.new(0.12, coreRadius * 1.4, coreRadius * 1.4), Transparency = 0.95 }
+				)
+				twIn:Play()
+				twIn.Completed:Connect(function()
+					if inRing.Parent then
+						inRing:Destroy()
+					end
+				end)
+			end
+		end
+
+		if core.Parent then
+			core:Destroy()
+		end
+		if halo.Parent then
+			halo:Destroy()
+		end
+		if disk.Parent then
+			disk:Destroy()
+		end
+		spawnShockRing(targetPos, Color3.fromRGB(172, 102, 255), 2.5, ringRadius * 1.3, 0.34)
+		if isLocal then
+			SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
+		end
+	end)
+end
+
+local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3, endPos: Vector3, skillLevel: number)
+	local folder = getVfxFolder()
+	local isLocal = (caster == localPlayer)
+	if isLocal then
+		FirstPersonView.PlayCastPulse(true)
+		SfxPlayer.Play("PunchWhoosh", 0.85, 0.95)
+	end
+
+	local startPos = origin + dir * 2.8
+	local lookCF = CFrame.lookAt(startPos, endPos)
+	local right = lookCF.RightVector
+
+	-- Dramatic Red + Blue convergence before Hollow Purple launch
+	local blueOrb = makeVfxPart("LimitlessBlue", Enum.PartType.Ball, Vector3.new(1.8, 1.8, 1.8), Color3.fromRGB(78, 214, 255), Enum.Material.Neon, 0.15)
+	local redOrb = makeVfxPart("LimitlessRed", Enum.PartType.Ball, Vector3.new(1.8, 1.8, 1.8), Color3.fromRGB(255, 76, 120), Enum.Material.Neon, 0.15)
+	blueOrb.CFrame = CFrame.new(startPos - right * 2.6)
+	redOrb.CFrame = CFrame.new(startPos + right * 2.6)
+	blueOrb.Parent = folder
+	redOrb.Parent = folder
+
+	TweenService:Create(blueOrb, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Position = startPos, Size = Vector3.new(0.8, 0.8, 0.8) }):Play()
+	TweenService:Create(redOrb, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Position = startPos, Size = Vector3.new(0.8, 0.8, 0.8) }):Play()
+
+	task.delay(0.23, function()
+		if blueOrb.Parent then
+			blueOrb:Destroy()
+		end
+		if redOrb.Parent then
+			redOrb:Destroy()
+		end
+
+		local orbDiam = 7.0 + skillLevel * 1.1
+		local purpleCore = makeVfxPart("HollowPurpleCore", Enum.PartType.Ball, Vector3.new(orbDiam, orbDiam, orbDiam), Color3.fromRGB(196, 82, 255), Enum.Material.Neon, 0.12)
+		purpleCore.CFrame = lookCF
+		purpleCore.Parent = folder
+
+		local innerWhite = makeVfxPart("HollowPurpleInner", Enum.PartType.Ball, Vector3.new(orbDiam * 0.62, orbDiam * 0.62, orbDiam * 0.62), Color3.fromRGB(255, 224, 255), Enum.Material.Neon, 0.05)
+		innerWhite.CFrame = lookCF
+		innerWhite.Parent = folder
+
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(210, 96, 255)
+		light.Range = 28
+		light.Brightness = 3.0
+		light.Parent = purpleCore
+
+		spawnStandPopup(startPos + Vector3.new(0, 1.8, 0), "HOLLOW PURPLE!", Color3.fromRGB(224, 148, 255), 1.45)
+		if isLocal then
+			SfxPlayer.Play("PunchWhooshHeavy", 0.82, 1.0)
+			SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
+		end
+
+		local travelDur = 0.48
+		local twCore = TweenService:Create(
+			purpleCore,
+			TweenInfo.new(travelDur, Enum.EasingStyle.Linear),
+			{ Position = endPos }
+		)
+		local twInner = TweenService:Create(
+			innerWhite,
+			TweenInfo.new(travelDur, Enum.EasingStyle.Linear),
+			{ Position = endPos }
+		)
+		twCore:Play()
+		twInner:Play()
+
+		-- Trail rings along beam corridor
+		for step = 1, 4 do
+			task.delay((step - 1) * 0.11, function()
+				local p = startPos:Lerp(endPos, step / 4)
+				spawnShockRing(p, Color3.fromRGB(206, 98, 255), orbDiam * 0.35, orbDiam * 0.95, 0.28, lookCF)
+			end)
+		end
+
+		twCore.Completed:Connect(function()
+			if purpleCore.Parent then
+				purpleCore:Destroy()
+			end
+			if innerWhite.Parent then
+				innerWhite:Destroy()
+			end
+			spawnShockRing(endPos, Color3.fromRGB(224, 128, 255), 2.5, orbDiam * 1.4, 0.36)
+		end)
+	end)
+end
+
+local function playCursedBoltVfx(caster: Player, origin: Vector3, hitPos: Vector3, didHit: boolean)
+	local folder = getVfxFolder()
+	local isLocal = (caster == localPlayer)
+	localGojoAlternator = not localGojoAlternator
+	local col = if localGojoAlternator then Color3.fromRGB(82, 214, 255) else Color3.fromRGB(255, 88, 134)
+
+	local bolt = makeVfxPart("GojoCursedBolt", Enum.PartType.Ball, Vector3.new(0.85, 0.85, 1.45), col, Enum.Material.Neon, 0.08)
+	local dist = (hitPos - origin).Magnitude
+	local lookCF = if dist > 0.05 then CFrame.lookAt(origin, hitPos) else CFrame.new(origin)
+	bolt.CFrame = lookCF
+	bolt.Parent = folder
+
+	local dur = math.clamp(dist / 210, 0.05, 0.22)
+	local tw = TweenService:Create(
+		bolt,
+		TweenInfo.new(dur, Enum.EasingStyle.Linear),
+		{ Position = hitPos, Size = Vector3.new(0.55, 0.55, 1.8) }
+	)
+	tw:Play()
+	tw.Completed:Connect(function()
+		if bolt.Parent then
+			bolt:Destroy()
+		end
+		if didHit then
+			spawnShockRing(hitPos, col, 0.7, 4.2, 0.20)
+			if isLocal then
+				FirstPersonView.AddImpactThud("Right", false)
+			end
+		end
+	end)
+end
+
+function ClassVfxController.TryUseSkill()
+	if localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
+		return
+	end
+	local char = localPlayer.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local readyAt = (localPlayer:GetAttribute("ClassSkillReadyAt") :: number?) or 0
+	if workspace:GetServerTimeNow() < readyAt then
+		SfxPlayer.Play("BagFull", 0.92, 0.35)
+		return
+	end
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	Remotes.Get("UseClassSkill"):FireServer(cam.CFrame.Position, cam.CFrame.LookVector)
+end
+
+function ClassVfxController.ShootProjectile(customOrigin: Vector3?, customDir: Vector3?)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local origin = customOrigin or cam.CFrame.Position
+	local dir = customDir or cam.CFrame.LookVector
+	FirstPersonView.PlayCastPulse(false)
+	SfxPlayer.Play("PunchWhoosh", 1.24 + math.random() * 0.14, 0.78)
+	Remotes.Get("ShootClassProjectile"):FireServer(origin, dir)
+end
+
+function ClassVfxController.Init()
+	Remotes.Get("ClassSkillCast").OnClientEvent:Connect(function(
+		caster: unknown,
+		classId: unknown,
+		skillLevel: unknown,
+		origin: unknown,
+		dir: unknown,
+		targetPos: unknown,
+		duration: unknown
+	)
+		if typeof(caster) ~= "Instance" or not caster:IsA("Player") then
+			return
+		end
+		if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" or typeof(targetPos) ~= "Vector3" then
+			return
+		end
+		local lvl = if typeof(skillLevel) == "number" then skillLevel else 1
+		local dur = if typeof(duration) == "number" then duration else 1.8
+
+		if classId == "Fighter" then
+			playFighterStandRushVfx(caster, origin, dir, targetPos, dur)
+		elseif classId == "Blackhole" then
+			playBlackholeVfx(caster, targetPos, dur, lvl)
+		elseif classId == "Gojo" then
+			playHollowPurpleVfx(caster, origin, dir, targetPos, lvl)
+		end
+	end)
+
+	Remotes.Get("ClassProjectileFired").OnClientEvent:Connect(function(
+		caster: unknown,
+		origin: unknown,
+		hitPos: unknown,
+		didHit: unknown
+	)
+		if typeof(caster) ~= "Instance" or not caster:IsA("Player") then
+			return
+		end
+		if typeof(origin) ~= "Vector3" or typeof(hitPos) ~= "Vector3" then
+			return
+		end
+		playCursedBoltVfx(caster, origin, hitPos, didHit == true)
+	end)
+end
+
+return ClassVfxController

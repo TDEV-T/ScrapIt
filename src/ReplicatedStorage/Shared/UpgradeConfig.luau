@@ -47,12 +47,9 @@ export type PlayerUpgradeStats = {
 	ChainEveryNHits: number,
 	EquippedFist: string,
 	EquippedClass: ScrapLoopMath.ClassId,
-	BarrageUnlocked: boolean,
-	BarrageVisualInterval: number,
-	BarrageCooldown: number,
-	BarrageAnimSpeedMult: number,
-	BarrageCleaveBonus: number,
-	BarrageRampHits: number,
+	ClassSkillLevel: number,
+	PrimaryMode: ScrapLoopMath.PrimaryMode,
+	ProjectileRange: number,
 }
 
 export type BotUpgradeStats = {
@@ -115,7 +112,7 @@ UpgradeConfig.DEFS = {
 		Costs = { 25, 65, 140, 280, 540, 980, 1700, 2900, 4800 },
 		ValuesText = {
 			"1 DMG", "2 DMG (1-HIT LT)", "3 DMG +1 AOE", "4 DMG +1 AOE", "6 DMG +2 AOE",
-			"8 DMG +2 AOE", "11 DMG +3 AOE", "15 DMG +3 AOE", "20 DMG +4 AOE", "26 DMG +5 AOE [BARRAGE]",
+			"8 DMG +2 AOE", "11 DMG +3 AOE", "15 DMG +3 AOE", "20 DMG +4 AOE", "26 DMG +5 AOE",
 		},
 	},
 	ScrapBag = {
@@ -317,6 +314,12 @@ function UpgradeConfig.IsClassOwned(player: Player, classId: ScrapLoopMath.Class
 	return player:GetAttribute("Class_" .. classId) == true
 end
 
+function UpgradeConfig.GetClassSkillLevel(player: Player, classId: ScrapLoopMath.ClassId): number
+	local raw = player:GetAttribute("ClassSkill_" .. classId)
+	local lvl = if typeof(raw) == "number" then math.floor(raw) else 1
+	return math.clamp(lvl, 1, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
+end
+
 function UpgradeConfig.GetDiscoveredCount(player: Player): number
 	local count = 0
 	for _, kind in ScrapLoopMath.SPECIAL_ORDER do
@@ -340,21 +343,14 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 	local fistId = UpgradeConfig.GetEquippedFist(player)
 	local fist = ScrapLoopMath.FIST_DEFS[fistId] or ScrapLoopMath.FIST_DEFS.Boxing
 	local classId = UpgradeConfig.GetEquippedClass(player)
+	local classDef = ScrapLoopMath.CLASS_DEFS[classId] or ScrapLoopMath.CLASS_DEFS.Fighter
+	local classSkillLevel = UpgradeConfig.GetClassSkillLevel(player, classId)
 
 	local odUntil = (player:GetAttribute("OverdriveUntil") :: number?) or 0
 	local isOverdrive = odUntil > workspace:GetServerTimeNow()
 	local odDmg = if isOverdrive then 1 else 0
 	local odSpeed = if isOverdrive then Config.OVERDRIVE_WALK_SPEED_BONUS else 0
 	local odCdMult = if isOverdrive then Config.OVERDRIVE_COOLDOWN_MULT else 1.0
-
-	local barrageSpec = ScrapLoopMath.GetClassBarrageSpec(
-		classId,
-		pwr,
-		UpgradeConfig.DEFS.Power.MaxLevel,
-		trb,
-		UpgradeConfig.DEFS.Turbo.MaxLevel,
-		isOverdrive
-	)
 
 	return {
 		PunchDamage = PUNCH_DAMAGE[pwr] + fist.DamageBonus + odDmg,
@@ -377,12 +373,9 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 		ChainEveryNHits = fist.ChainEveryNHits,
 		EquippedFist = fistId,
 		EquippedClass = classId,
-		BarrageUnlocked = barrageSpec.Unlocked,
-		BarrageVisualInterval = barrageSpec.VisualInterval,
-		BarrageCooldown = barrageSpec.ServerCooldown,
-		BarrageAnimSpeedMult = barrageSpec.AnimSpeedMult,
-		BarrageCleaveBonus = barrageSpec.CleaveBonus,
-		BarrageRampHits = barrageSpec.RampHitsNeeded,
+		ClassSkillLevel = classSkillLevel,
+		PrimaryMode = classDef.PrimaryMode,
+		ProjectileRange = classDef.ProjectileRange,
 	}
 end
 

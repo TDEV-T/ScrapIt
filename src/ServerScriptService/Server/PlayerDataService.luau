@@ -78,10 +78,12 @@ local function serializePlayer(player: Player): { [string]: any }
 	end
 
 	local ownedClasses: { [string]: boolean } = {}
+	local classSkills: { [string]: number } = {}
 	for _, cid in ScrapLoopMath.CLASS_ORDER do
 		if UpgradeConfig.IsClassOwned(player, cid) then
 			ownedClasses[cid] = true
 		end
+		classSkills[cid] = UpgradeConfig.GetClassSkillLevel(player, cid)
 	end
 
 	local dex: { [string]: boolean } = {}
@@ -113,6 +115,7 @@ local function serializePlayer(player: Player): { [string]: any }
 		OwnedFists = ownedFists,
 		EquippedClass = UpgradeConfig.GetEquippedClass(player),
 		OwnedClasses = ownedClasses,
+		ClassSkills = classSkills,
 		DiscoveredDrops = dex,
 		DiscoveredMutations = mutDex,
 		Upgrades = upgs,
@@ -175,6 +178,15 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 				player:SetAttribute("EquippedClass", eqClass)
 			end
 		end
+		if typeof(data.ClassSkills) == "table" then
+			for _, cid in ScrapLoopMath.CLASS_ORDER do
+				local raw = (data.ClassSkills :: { [string]: unknown })[cid]
+				if typeof(raw) == "number" then
+					local clamped = math.clamp(math.floor(raw), 1, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
+					player:SetAttribute("ClassSkill_" .. cid, clamped)
+				end
+			end
+		end
 		if typeof(data.DiscoveredDrops) == "table" then
 			for _, kind in ScrapLoopMath.SPECIAL_ORDER do
 				if (data.DiscoveredDrops :: { [string]: unknown })[kind] == true then
@@ -227,6 +239,12 @@ function PlayerDataService.LoadPlayer(player: Player)
 		player:SetAttribute("EquippedClass", "Fighter")
 	end
 	player:SetAttribute("Class_Fighter", true)
+	for _, cid in ScrapLoopMath.CLASS_ORDER do
+		local attr = "ClassSkill_" .. cid
+		if player:GetAttribute(attr) == nil then
+			player:SetAttribute(attr, 1)
+		end
+	end
 	player:SetAttribute("Dex_Standard", true)
 	syncLeaderstats(player)
 

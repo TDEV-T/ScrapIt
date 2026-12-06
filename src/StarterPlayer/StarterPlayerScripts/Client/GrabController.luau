@@ -655,7 +655,7 @@ function GrabController.SetMobilePunchHolding(holding: boolean)
 		return
 	end
 	mobilePunchHeld = true
-	PunchController.PerformPunch(nil, nil, true)
+	PunchController.PerformPunch()
 end
 
 function GrabController.SetMobileActionHolding(holding: boolean)
@@ -724,7 +724,7 @@ function GrabController.Init()
 				return
 			end
 			holdingPunch = true
-			PunchController.PerformPunch(nil, nil, true)
+			PunchController.PerformPunch()
 		elseif input.KeyCode == Enum.KeyCode.E then
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "Compactor" then
@@ -816,7 +816,7 @@ function GrabController.Init()
 			return
 		end
 		if (holdingPunch or mobilePunchHeld) and not localPlayer:GetAttribute("CursorFree") then
-			PunchController.PerformPunch(nil, nil, true)
+			PunchController.PerformPunch()
 		end
 		if holdingFeed then
 			local ctx = GrabController.GetLookContext()

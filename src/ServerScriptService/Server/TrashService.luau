@@ -1387,6 +1387,79 @@ function TrashService.DamagePieceFromBot(piece: BasePart, damage: number, source
 	return damagePiece(piece, damage, sourcePos, nil)
 end
 
+function TrashService.HitTrashPiece(
+	player: Player?,
+	targetInstance: BasePart,
+	fxPos: Vector3,
+	sourcePos: Vector3,
+	damage: number,
+	cleaveCount: number,
+	cleaveRadius: number,
+	chainEveryNHits: number
+): boolean
+	local rec = pieceMap[targetInstance]
+	if not rec or rec.Broken or not targetInstance.Parent then
+		return false
+	end
+
+	damagePiece(targetInstance, damage, sourcePos, player)
+
+	local triggeredChain = false
+	if player then
+		local bState = playerBreakState[player]
+		if not bState then
+			bState = { Combo = 0, LastBreakAt = 0, HitCounter = 0 }
+			playerBreakState[player] = bState
+		end
+		bState.HitCounter += 1
+		if chainEveryNHits > 0 and bState.HitCounter % chainEveryNHits == 0 then
+			triggeredChain = true
+			TrashService.DamageArea(fxPos, 13.0, math.max(2, math.round(damage * 0.9)), sourcePos, player, 6)
+		end
+	end
+
+	if not triggeredChain and cleaveCount > 0 then
+		-- Spatial-grid splash lookup instead of scanning the entire yard
+		local rCell = math.ceil((cleaveRadius + 16) / GRID_CELL_SIZE)
+		local cx0, cz0 = cellCoords(fxPos.X, fxPos.Z)
+		local maxDistSq = cleaveRadius * cleaveRadius
+		local neighbors: { { rec: PieceRecord, distSq: number } } = {}
+
+		for dx = -rCell, rCell do
+			for dz = -rCell, rCell do
+				local bucket = spatialGrid[packCellKey(cx0 + dx, cz0 + dz)]
+				if bucket then
+					for _, cand in bucket do
+						if not cand.Broken and cand.Part ~= targetInstance and cand.Part.Parent then
+							local delta = cand.Part.Position - fxPos
+							local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+							if d2 <= maxDistSq then
+								table.insert(neighbors, { rec = cand, distSq = d2 })
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if #neighbors > 0 then
+			table.sort(neighbors, function(a, b)
+				return a.distSq < b.distSq
+			end)
+
+			local splashDmg = math.max(1, math.floor(damage * 0.75))
+			local cleaveLimit = math.min(cleaveCount, #neighbors)
+			local splashTargets: { PieceRecord } = table.create(cleaveLimit)
+			for idx = 1, cleaveLimit do
+				splashTargets[idx] = neighbors[idx].rec
+			end
+			applyDamageBatch(splashTargets, splashDmg, sourcePos, player, fxPos)
+		end
+	end
+
+	return true
+end
+
 function TrashService.Init()
 	ensureTrashFolder()
 
@@ -1407,16 +1480,17 @@ function TrashService.Init()
 	local punchRemote = Remotes.Get("PunchHit")
 	local damagedRemote = Remotes.Get("TrashDamaged")
 
-	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown, rawIsBarrage: unknown)
+	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown)
 		if typeof(targetInstance) ~= "Instance" then
 			return
 		end
 
 		local stats = UpgradeConfig.GetPlayerStats(player)
-		local isBarrage = (rawIsBarrage == true) and stats.BarrageUnlocked
-		local effectiveCooldown = if isBarrage then stats.BarrageCooldown else stats.PunchCooldown
+		if stats.PrimaryMode == "Projectile" then
+			return
+		end
 		local now = os.clock()
-		if lastPunchTime[player] and now - lastPunchTime[player] < effectiveCooldown * 0.72 then
+		if lastPunchTime[player] and now - lastPunchTime[player] < stats.PunchCooldown * 0.72 then
 			return
 		end
 		lastPunchTime[player] = now
@@ -1467,57 +1541,16 @@ function TrashService.Init()
 				return
 			end
 
-			local damage = stats.PunchDamage
-			damagePiece(targetInstance, damage, root.Position, player)
-
-			local bState = playerBreakState[player]
-			if not bState then
-				bState = { Combo = 0, LastBreakAt = 0, HitCounter = 0 }
-				playerBreakState[player] = bState
-			end
-			bState.HitCounter += 1
-
-			local cleaveCount = stats.PunchCleaveCount + (if isBarrage then stats.BarrageCleaveBonus else 0)
-			if stats.ChainEveryNHits > 0 and bState.HitCounter % stats.ChainEveryNHits == 0 then
-				TrashService.DamageArea(fxPos, 13.0, math.max(2, math.round(damage * 0.9)), root.Position, player, 6)
-			elseif cleaveCount > 0 then
-				-- Spatial-grid splash lookup instead of scanning the entire yard
-				local rCell = math.ceil((stats.PunchCleaveRadius + 16) / GRID_CELL_SIZE)
-				local cx0, cz0 = cellCoords(fxPos.X, fxPos.Z)
-				local maxDistSq = stats.PunchCleaveRadius * stats.PunchCleaveRadius
-				local neighbors: { { rec: PieceRecord, distSq: number } } = {}
-
-				for dx = -rCell, rCell do
-					for dz = -rCell, rCell do
-						local bucket = spatialGrid[packCellKey(cx0 + dx, cz0 + dz)]
-						if bucket then
-							for _, cand in bucket do
-								if not cand.Broken and cand.Part ~= targetInstance and cand.Part.Parent then
-									local delta = cand.Part.Position - fxPos
-									local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-									if d2 <= maxDistSq then
-										table.insert(neighbors, { rec = cand, distSq = d2 })
-									end
-								end
-							end
-						end
-					end
-				end
-
-				if #neighbors > 0 then
-					table.sort(neighbors, function(a, b)
-						return a.distSq < b.distSq
-					end)
-
-					local splashDmg = math.max(1, math.floor(damage * 0.75))
-					local cleaveLimit = math.min(cleaveCount, #neighbors)
-					local splashTargets: { PieceRecord } = table.create(cleaveLimit)
-					for idx = 1, cleaveLimit do
-						splashTargets[idx] = neighbors[idx].rec
-					end
-					applyDamageBatch(splashTargets, splashDmg, root.Position, player, fxPos)
-				end
-			end
+			TrashService.HitTrashPiece(
+				player,
+				targetInstance,
+				fxPos,
+				root.Position,
+				stats.PunchDamage,
+				stats.PunchCleaveCount,
+				stats.PunchCleaveRadius,
+				stats.ChainEveryNHits
+			)
 		end
 	end)
 

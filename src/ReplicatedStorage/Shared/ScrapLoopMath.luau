@@ -4,7 +4,8 @@
 export type SpecialScrapKind = "Standard" | "Copper" | "TechCore" | "BatteryCell" | "GoldenRelic"
 export type MutationId = "None" | "Rusted" | "Volt" | "Toxic" | "Molten" | "Void"
 export type FistId = "Boxing" | "ShockKnuckle" | "MagnetClaw" | "PlasmaHammer"
-export type ClassId = "Fighter"
+export type ClassId = "Fighter" | "Blackhole" | "Gojo"
+export type PrimaryMode = "Melee" | "Projectile"
 export type QuestKind = "BreakPieces" | "StackCubes" | "CollectRare" | "MaxCombo" | "BreakHeavy"
 
 export type MutationDef = {
@@ -59,19 +60,29 @@ export type ClassDef = {
 	Tag: string,
 	Cost: number,
 	RequiredCubes: number,
+	PrimaryMode: PrimaryMode,
+	ProjectileRange: number,
 	AccentColorRGB: { number },
-	BarrageTitle: string,
+	SecondaryColorRGB: { number },
+	SkillName: string,
 	Description: string,
 	PerkSummary: string,
+	SkillUpgradeCosts: { number },
+	SkillValuesText: { string },
 }
 
-export type ClassBarrageSpec = {
-	Unlocked: boolean,
-	VisualInterval: number,
-	ServerCooldown: number,
-	AnimSpeedMult: number,
-	CleaveBonus: number,
-	RampHitsNeeded: number,
+export type ClassSkillSpec = {
+	ClassId: ClassId,
+	SkillLevel: number,
+	Cooldown: number,
+	Duration: number,
+	Range: number,
+	Radius: number,
+	PullRadius: number,
+	TickCount: number,
+	DamagePerTick: number,
+	FinisherDamage: number,
+	ProjectileRange: number,
 }
 
 export type RoundSpec = {
@@ -343,8 +354,12 @@ ScrapLoopMath.FIST_DEFS = {
 	},
 } :: { [FistId]: FistDef }
 
+ScrapLoopMath.MAX_CLASS_SKILL_LEVEL = 5
+
 ScrapLoopMath.CLASS_ORDER = {
 	"Fighter",
+	"Blackhole",
+	"Gojo",
 } :: { ClassId }
 
 ScrapLoopMath.CLASS_DEFS = {
@@ -354,62 +369,135 @@ ScrapLoopMath.CLASS_DEFS = {
 		Tag = "FTR",
 		Cost = 0,
 		RequiredCubes = 0,
-		AccentColorRGB = { 255, 134, 62 },
-		BarrageTitle = "ORA BARRAGE",
-		Description = "Frontline brawler built to shatter scrap mountains fast.",
-		PerkSummary = "MAX FIST POWER -> HOLD PUNCH FOR RAPID ORA BARRAGE!",
+		PrimaryMode = "Melee",
+		ProjectileRange = 0,
+		AccentColorRGB = { 255, 162, 66 },
+		SecondaryColorRGB = { 255, 224, 128 },
+		SkillName = "ORA STAND RUSH",
+		Description = "Starter JoJo brawler. Rapid boxing punches + Stand flurry.",
+		PerkSummary = "[LMB] MELEE  |  [F] ORA STAND RUSH (MULTI-ARM FLURRY + FINISHER)",
+		SkillUpgradeCosts = { 75, 190, 420, 880 },
+		SkillValuesText = {
+			"1.6s / 5 TICKS / 8.0s CD",
+			"1.8s / 6 TICKS / 7.2s CD",
+			"2.0s / 7 TICKS / 6.4s CD",
+			"2.2s / 8 TICKS / 5.6s CD",
+			"2.4s / 10 TICKS / 4.8s CD",
+		},
+	},
+	Blackhole = {
+		Id = "Blackhole",
+		Name = "BLACKHOLE",
+		Tag = "BLK",
+		Cost = 260,
+		RequiredCubes = 4,
+		PrimaryMode = "Melee",
+		ProjectileRange = 0,
+		AccentColorRGB = { 164, 92, 255 },
+		SecondaryColorRGB = { 72, 224, 255 },
+		SkillName = "SINGULARITY",
+		Description = "Gravity manipulator. Crushes junk & vacuums scrap into one spot.",
+		PerkSummary = "[LMB] MELEE  |  [F] BLACKHOLE VORTEX (PULLS SCRAP + CRUSHES TRASH)",
+		SkillUpgradeCosts = { 110, 260, 560, 1100 },
+		SkillValuesText = {
+			"11m CRUSH / 18m PULL / 10.5s CD",
+			"12.5m CRUSH / 21m PULL / 9.5s CD",
+			"14m CRUSH / 24m PULL / 8.5s CD",
+			"15.5m CRUSH / 27m PULL / 7.6s CD",
+			"17m CRUSH / 30m PULL / 6.8s CD",
+		},
+	},
+	Gojo = {
+		Id = "Gojo",
+		Name = "GOJO",
+		Tag = "LIM",
+		Cost = 620,
+		RequiredCubes = 10,
+		PrimaryMode = "Projectile",
+		ProjectileRange = 44,
+		AccentColorRGB = { 210, 92, 255 },
+		SecondaryColorRGB = { 98, 226, 255 },
+		SkillName = "HOLLOW PURPLE",
+		Description = "Limitless caster. Fires cursed bolts instead of melee punches!",
+		PerkSummary = "[LMB] CURSED BOLT (44m RANGE)  |  [F] HOLLOW PURPLE BEAM",
+		SkillUpgradeCosts = { 150, 340, 720, 1400 },
+		SkillValuesText = {
+			"7m ORB / 56m PIERCE / 10.0s CD",
+			"8m ORB / 56m PIERCE / 9.0s CD",
+			"9m ORB / 56m PIERCE / 8.0s CD",
+			"10m ORB / 56m PIERCE / 7.1s CD",
+			"11m ORB / 56m PIERCE / 6.2s CD",
+		},
 	},
 } :: { [ClassId]: ClassDef }
 
-function ScrapLoopMath.GetClassBarrageSpec(
-	classId: ClassId,
-	powerLevel: number,
-	maxPowerLevel: number,
-	turboLevel: number,
-	maxTurboLevel: number,
-	isOverdrive: boolean
-): ClassBarrageSpec
-	if classId ~= "Fighter" or powerLevel < maxPowerLevel then
+function ScrapLoopMath.GetClassSkillUpgradeCost(classId: ClassId, currentLevel: number): number?
+	local def = ScrapLoopMath.CLASS_DEFS[classId]
+	if not def or currentLevel >= ScrapLoopMath.MAX_CLASS_SKILL_LEVEL then
+		return nil
+	end
+	local lvl = math.max(1, math.floor(currentLevel))
+	return def.SkillUpgradeCosts[lvl]
+end
+
+function ScrapLoopMath.GetClassSkillSpec(classId: ClassId, skillLevel: number, punchDamage: number): ClassSkillSpec
+	local lvl = math.clamp(math.floor(skillLevel), 1, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
+	local baseDmg = math.max(1, punchDamage)
+
+	if classId == "Blackhole" then
+		local cooldowns = { 10.5, 9.5, 8.5, 7.6, 6.8 }
+		local durations = { 2.6, 2.8, 3.0, 3.2, 3.4 }
+		local radii = { 11.0, 12.5, 14.0, 15.5, 17.0 }
+		local pullRadii = { 18.0, 21.0, 24.0, 27.0, 30.0 }
+		local ticks = { 5, 5, 6, 6, 7 }
 		return {
-			Unlocked = false,
-			VisualInterval = 0.14,
-			ServerCooldown = 0.14,
-			AnimSpeedMult = 1.0,
-			CleaveBonus = 0,
-			RampHitsNeeded = 2,
+			ClassId = classId,
+			SkillLevel = lvl,
+			Cooldown = cooldowns[lvl],
+			Duration = durations[lvl],
+			Range = 38.0,
+			Radius = radii[lvl],
+			PullRadius = pullRadii[lvl],
+			TickCount = ticks[lvl],
+			DamagePerTick = math.max(2, math.round(baseDmg * (0.7 + 0.14 * lvl))),
+			FinisherDamage = math.max(4, math.round(baseDmg * (1.8 + 0.35 * lvl))),
+			ProjectileRange = 0,
+		}
+	elseif classId == "Gojo" then
+		local cooldowns = { 10.0, 9.0, 8.0, 7.1, 6.2 }
+		local radii = { 7.0, 8.0, 9.0, 10.0, 11.0 }
+		return {
+			ClassId = classId,
+			SkillLevel = lvl,
+			Cooldown = cooldowns[lvl],
+			Duration = 0.72,
+			Range = 56.0,
+			Radius = radii[lvl],
+			PullRadius = 0,
+			TickCount = 4,
+			DamagePerTick = math.max(4, math.round(baseDmg * (1.5 + 0.35 * lvl))),
+			FinisherDamage = math.max(6, math.round(baseDmg * (2.4 + 0.55 * lvl))),
+			ProjectileRange = 44.0,
 		}
 	end
 
-	local turboRatio = math.clamp((turboLevel - 1) / math.max(1, maxTurboLevel - 1), 0, 1)
-	local visualInterval = 0.052 - 0.012 * turboRatio
-	local serverCooldown = 0.095 - 0.020 * turboRatio
-	local animSpeed = 2.9 + 0.9 * turboRatio
-	if isOverdrive then
-		visualInterval *= 0.85
-		serverCooldown *= 0.85
-		animSpeed += 0.45
-	end
-
+	-- Default: Fighter (JoJo Stand Rush)
+	local cooldowns = { 8.0, 7.2, 6.4, 5.6, 4.8 }
+	local durations = { 1.6, 1.8, 2.0, 2.2, 2.4 }
+	local ticks = { 5, 6, 7, 8, 10 }
 	return {
-		Unlocked = true,
-		VisualInterval = math.max(0.034, visualInterval),
-		ServerCooldown = math.max(0.065, serverCooldown),
-		AnimSpeedMult = animSpeed,
-		CleaveBonus = 2,
-		RampHitsNeeded = 2,
+		ClassId = "Fighter",
+		SkillLevel = lvl,
+		Cooldown = cooldowns[lvl],
+		Duration = durations[lvl],
+		Range = 13.0 + lvl * 0.8,
+		Radius = 7.5 + lvl * 0.7,
+		PullRadius = 0,
+		TickCount = ticks[lvl],
+		DamagePerTick = math.max(2, math.round(baseDmg * (0.85 + 0.15 * lvl))),
+		FinisherDamage = math.max(5, math.round(baseDmg * (2.2 + 0.45 * lvl))),
+		ProjectileRange = 0,
 	}
-end
-
-function ScrapLoopMath.IsBarrageActiveFromHold(
-	unlocked: boolean,
-	isHolding: boolean,
-	holdPunchCount: number,
-	rampHitsNeeded: number
-): boolean
-	if not unlocked or not isHolding then
-		return false
-	end
-	return holdPunchCount >= math.max(1, rampHitsNeeded)
 end
 
 ScrapLoopMath.COMBO_WINDOW_SEC = 3.0

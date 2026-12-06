@@ -36,6 +36,12 @@ local function initPlayerUpgrades(player: Player)
 		player:SetAttribute("EquippedClass", "Fighter")
 	end
 	player:SetAttribute("Class_Fighter", true)
+	for _, cid in ScrapLoopMath.CLASS_ORDER do
+		local attr = "ClassSkill_" .. cid
+		if player:GetAttribute(attr) == nil then
+			player:SetAttribute(attr, 1)
+		end
+	end
 
 	player.CharacterAdded:Connect(function(char)
 		char:WaitForChild("Humanoid", 5)
@@ -184,6 +190,42 @@ function UpgradeService.Init()
 		player:SetAttribute("EquippedClass", classId)
 		applyPlayerSpeed(player)
 		classUpdatedRemote:FireClient(player, classId, "Purchased")
+	end)
+
+	local upgradeSkillRemote = Remotes.Get("UpgradeClassSkill")
+	local skillUpdatedRemote = Remotes.Get("ClassSkillUpdated")
+
+	upgradeSkillRemote.OnServerEvent:Connect(function(player: Player, rawClassId: unknown)
+		if typeof(rawClassId) ~= "string" then
+			return
+		end
+		local classId = rawClassId :: ScrapLoopMath.ClassId
+		local def = ScrapLoopMath.CLASS_DEFS[classId]
+		if not def or not UpgradeConfig.IsClassOwned(player, classId) then
+			return
+		end
+
+		local now = os.clock()
+		if lastPurchaseTime[player] and now - lastPurchaseTime[player] < 0.14 then
+			return
+		end
+		lastPurchaseTime[player] = now
+
+		local currentLevel = UpgradeConfig.GetClassSkillLevel(player, classId)
+		local cost = ScrapLoopMath.GetClassSkillUpgradeCost(classId, currentLevel)
+		if not cost then
+			return
+		end
+
+		local cash = (player:GetAttribute("Cash") :: number?) or 0
+		if cash < cost then
+			return
+		end
+
+		local nextLevel = currentLevel + 1
+		player:SetAttribute("Cash", cash - cost)
+		player:SetAttribute("ClassSkill_" .. classId, nextLevel)
+		skillUpdatedRemote:FireClient(player, classId, nextLevel)
 	end)
 end
 

@@ -233,6 +233,12 @@ local function getPowerTrailColors(): (Color3, Color3)
 	if odUntil > workspace:GetServerTimeNow() then
 		return Color3.fromRGB(255, 236, 128), Color3.fromRGB(255, 118, 48)
 	end
+	local classId = UpgradeConfig.GetEquippedClass(localPlayer)
+	if classId == "Blackhole" then
+		return Color3.fromRGB(168, 96, 255), Color3.fromRGB(78, 224, 255)
+	elseif classId == "Gojo" then
+		return Color3.fromRGB(210, 108, 255), Color3.fromRGB(82, 214, 255)
+	end
 	local fistId = UpgradeConfig.GetEquippedFist(localPlayer)
 	local fistDef = ScrapLoopMath.FIST_DEFS[fistId]
 	if fistDef and fistId ~= "Boxing" then
@@ -407,6 +413,7 @@ local function ensureViewModel(camera: Camera)
 			applyPowerTrailTheme()
 			localPlayer:GetAttributeChangedSignal(UpgradeConfig.AttrName("Power")):Connect(applyPowerTrailTheme)
 			localPlayer:GetAttributeChangedSignal("EquippedFist"):Connect(applyPowerTrailTheme)
+			localPlayer:GetAttributeChangedSignal("EquippedClass"):Connect(applyPowerTrailTheme)
 			localPlayer:GetAttributeChangedSignal("OverdriveUntil"):Connect(applyPowerTrailTheme)
 
 			local handR = model:FindFirstChild("BoxingGlove_R") or model:FindFirstChild("MechHand_R")
@@ -618,6 +625,17 @@ function FirstPersonView.PlayPunch(isBarrage: boolean?, speedMult: number?): ("L
 		side = "Left"
 	end
 	return side, isHeavy
+end
+
+function FirstPersonView.PlayCastPulse(isHeavy: boolean?)
+	animSpeedMult = 1.35
+	hitstopTimer = 0
+	activeTrack = "PunchR"
+	trackElapsed = 0.04
+	punchRightTimer = PUNCH_ANIM_DURATION * 0.72
+	camLungeVel += if isHeavy then 4.2 else 2.2
+	impactTremor = math.max(impactTremor, if isHeavy then 0.65 else 0.25)
+	nextSide = "Left"
 end
 
 function FirstPersonView.SetBarrageActive(active: boolean)

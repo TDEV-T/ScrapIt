@@ -308,6 +308,28 @@ function ScrapService.ConsumeScrapPart(part: BasePart): boolean
 	return true
 end
 
+function ScrapService.PullScrapToward(center: Vector3, radius: number, pullSpeed: number)
+	if radius <= 0 then
+		return
+	end
+	local maxDistSq = radius * radius
+	for _, part in activeScraps do
+		if part and part.Parent and not part:GetAttribute("Claimed") and not part.Anchored then
+			local delta = center - part.Position
+			local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+			if d2 <= maxDistSq and d2 > 0.25 then
+				local dist = math.sqrt(d2)
+				local dir = delta / dist
+				local factor = 0.55 + 0.45 * (1 - dist / radius)
+				part.AssemblyLinearVelocity = dir * (pullSpeed * factor) + Vector3.new(0, 6.5, 0)
+			elseif d2 <= 2.25 then
+				-- Keep scrap hovering gently near singularity core
+				part.AssemblyLinearVelocity = Vector3.new(delta.X * 3, 4.0, delta.Z * 3)
+			end
+		end
+	end
+end
+
 function ScrapService.CashOutAndClearGround()
 	local count = 0
 	for id, part in activeScraps do
