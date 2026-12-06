@@ -49,9 +49,9 @@ local Config = {
 	COLLAPSE_GRAVITY_DURATION_MIN = 0.16,
 	COLLAPSE_GRAVITY_DURATION_MAX = 0.44,
 
-	-- Sunny WALL-E Wasteland Atmosphere (Warm Golden-Sky Day -> Peach Sunset -> Starry Twilight)
-	DAY_CYCLE_SECONDS = 240,
-	START_CLOCK_TIME = 14.0,
+	-- Sunny WALL-E Toy-Box Atmosphere (Starts in crisp sunny daylight, cycles gently through sunset & cobalt twilight)
+	DAY_CYCLE_SECONDS = 360,
+	START_CLOCK_TIME = 13.0,
 	WEATHER_CYCLE_SECONDS = 150,
 
 	-- Throwing & Compactor

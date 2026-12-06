@@ -39,35 +39,35 @@ local SoundBank: { [string]: SoundDef } = {
 		MinGap = 0.11,
 		Category = "PunchHit",
 	},
-	-- Bright snappy punch impact for cardboard/light crates
+	-- Warm lo-fi punch impact for cardboard/light crates
 	HitCardboard = {
 		Id = "rbxassetid://109316755832781",
 		Length = 0.642,
-		Volume = 0.26,
-		PitchMin = 1.02,
-		PitchMax = 1.12,
+		Volume = 0.25,
+		PitchMin = 0.94,
+		PitchMax = 1.04,
 		StartOffset = 0.01,
 		MinGap = 0.045,
 		Category = "PunchHit",
 	},
-	-- Crisp lively punch impact for metal & junk piles
+	-- Warm rounded punch impact for metal & junk piles
 	HitMetal = {
 		Id = "rbxassetid://98642142686121",
 		Length = 0.443,
-		Volume = 0.27,
-		PitchMin = 0.98,
-		PitchMax = 1.08,
+		Volume = 0.26,
+		PitchMin = 0.92,
+		PitchMax = 1.01,
 		StartOffset = 0.01,
 		MinGap = 0.045,
 		Category = "PunchHit",
 	},
-	-- Bright punchy impact on delivered cubes
+	-- Warm punchy impact on delivered cubes
 	HitCube = {
 		Id = "rbxassetid://132504023010884",
 		Length = 0.620,
-		Volume = 0.26,
-		PitchMin = 1.00,
-		PitchMax = 1.08,
+		Volume = 0.25,
+		PitchMin = 0.93,
+		PitchMax = 1.01,
 		StartOffset = 0.01,
 		MinGap = 0.06,
 		Category = "PunchHit",
@@ -105,24 +105,24 @@ local SoundBank: { [string]: SoundDef } = {
 		MinGap = 0.065,
 		Category = "Break",
 	},
-	-- Crisp satisfying item pickup pop (rises with pickup streak)
+	-- Cozy lo-fi item pickup pop (rises gently with pickup streak)
 	PickupScrap = {
 		Id = "rbxassetid://134602992766192",
 		Length = 0.235,
-		Volume = 0.54,
-		PitchMin = 0.92,
-		PitchMax = 0.98,
+		Volume = 0.50,
+		PitchMin = 0.87,
+		PitchMax = 0.93,
 		StartOffset = 0,
 		MinGap = 0.055,
 		Category = "Pickup",
 	},
-	-- Warm gem sparkle layered softly under pickups for juicy dopamine feedback
+	-- Soft warm gem sparkle layered subtly under pickups
 	PickupSparkle = {
 		Id = "rbxassetid://4612375233",
 		Length = 0.906,
-		Volume = 0.26,
-		PitchMin = 0.94,
-		PitchMax = 1.00,
+		Volume = 0.22,
+		PitchMin = 0.88,
+		PitchMax = 0.94,
 		StartOffset = 0.005,
 		MinGap = 0.055,
 		Category = "Pickup",
@@ -293,24 +293,24 @@ local SoundBank: { [string]: SoundDef } = {
 		MinGap = 0.06,
 		Category = "UI",
 	},
-	-- Crisp subtle UI tick
+	-- Soft lo-fi UI tick
 	UiClick = {
 		Id = "rbxassetid://88442833509532",
 		Length = 0.034,
-		Volume = 0.16,
-		PitchMin = 0.90,
-		PitchMax = 0.98,
+		Volume = 0.14,
+		PitchMin = 0.82,
+		PitchMax = 0.90,
 		StartOffset = 0,
 		MinGap = 0.05,
 		Category = "UI",
 	},
-	-- Dusty post-apocalyptic ambient underscore BGM (APMOfficial; alternates: 116565742544806 The Wind Ambience, 1839957959 Barren World)
+	-- Dusty Vinyl Lo-Fi BGM (Studio-verified IsLoaded=true, TimeLength=120.064s; slightly slowed 0.98x for warm tape feel)
 	SimBGM = {
-		Id = "rbxassetid://114905986210622",
-		Length = 136.788,
+		Id = "rbxassetid://126807821538768",
+		Length = 120.064,
 		Volume = 0.14,
-		PitchMin = 1.0,
-		PitchMax = 1.0,
+		PitchMin = 0.98,
+		PitchMax = 0.98,
 		StartOffset = 0,
 		MinGap = 1.0,
 		Looped = true,

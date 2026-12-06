@@ -4,7 +4,9 @@ supersedes: "[[Realism Art Direction]]"
 ---
 # Low Poly Art Direction
 
-Current target for Scrap It (decided 2026-12-04): **low-poly, flat-shaded models in a realistic hazy wasteland**. Mood comes from lighting, dust and scale; models stay simple and cheap. Builder: `assets/build_lowpoly.py`. Skill: [[skills/blender-roblox/SKILL|blender-roblox]] section 12.
+> Evolved on 2026-12-06 into [[Toy-Box Stud Art Direction]] (B+ Hybrid): interactable trash cores, crates, containers, candy drops, `TrashCube`s, and hub pads now use vibrant Toy-Box Studs (`Plastic` + `SurfaceType.Studs`), while distant `Wasteland.HorizonMountains`, `Ruins`, and hero props (`LP_Car*`, `LP_Drum*`, `LP_TV`, `LP_Gear*`) retain these low-poly silhouettes.
+
+Previous target for Scrap It (decided 2026-12-04): **low-poly, flat-shaded models in a realistic hazy wasteland**. Mood comes from lighting, dust and scale; models stay simple and cheap. Builder: `assets/build_lowpoly.py`. Skill: [[skills/blender-roblox/SKILL|blender-roblox]] section 12.
 
 ## Rules
 - **Flat shading, hard facets.** No smooth shading, no bevel modifiers, no normal maps. Shape reads through silhouette and facet light.

@@ -83,22 +83,22 @@ local KEYFRAMES: { LightingKeyframe } = {
 	},
 	{
 		Hour = 12.0,
-		Brightness = 2.65,
-		Exposure = 0.12,
-		Ambient = Color3.fromRGB(132, 122, 108),
-		OutdoorAmbient = Color3.fromRGB(184, 176, 158),
-		AtmoDensity = 0.15,
-		AtmoHaze = 1.4,
-		AtmoGlare = 0.22,
-		AtmoColor = Color3.fromRGB(245, 222, 168),
-		AtmoDecay = Color3.fromRGB(140, 184, 224),
-		CCBrightness = 0.04,
-		CCContrast = 0.05,
-		CCSaturation = 0.10,
-		CCTint = Color3.fromRGB(255, 248, 232),
+		Brightness = 2.85,
+		Exposure = 0.14,
+		Ambient = Color3.fromRGB(142, 134, 122),
+		OutdoorAmbient = Color3.fromRGB(198, 190, 174),
+		AtmoDensity = 0.12,
+		AtmoHaze = 1.25,
+		AtmoGlare = 0.24,
+		AtmoColor = Color3.fromRGB(248, 226, 176),
+		AtmoDecay = Color3.fromRGB(140, 192, 238),
+		CCBrightness = 0.05,
+		CCContrast = 0.06,
+		CCSaturation = 0.15,
+		CCTint = Color3.fromRGB(255, 250, 238),
 		CloudCover = 0.42,
 		CloudDensity = 0.46,
-		CloudColor = Color3.fromRGB(255, 246, 226),
+		CloudColor = Color3.fromRGB(255, 248, 232),
 		WorklightGain = 0.10,
 	},
 	{
@@ -388,6 +388,8 @@ function AtmosphereController.Init()
 		bedsReady = true
 	end)
 
+	local fallbackCycleStart = Workspace:GetServerTimeNow()
+
 	RunService.RenderStepped:Connect(function()
 		local cam = Workspace.CurrentCamera
 		if cam then
@@ -395,10 +397,13 @@ function AtmosphereController.Init()
 		end
 
 		local serverTime = Workspace:GetServerTimeNow()
+		local cycleStartAttr = ReplicatedStorage:GetAttribute("DayCycleStart")
+		local cycleStart = if typeof(cycleStartAttr) == "number" then cycleStartAttr else fallbackCycleStart
+		local elapsed = math.max(0, serverTime - cycleStart)
 		local debugHour = Workspace:GetAttribute("DebugClockTime")
 		local hour = if typeof(debugHour) == "number"
 			then (debugHour % 24)
-			else (Config.START_CLOCK_TIME + (serverTime / Config.DAY_CYCLE_SECONDS) * 24) % 24
+			else (Config.START_CLOCK_TIME + (elapsed / Config.DAY_CYCLE_SECONDS) * 24) % 24
 
 		local a, b, alpha = sampleKeyframes(hour)
 

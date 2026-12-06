@@ -703,7 +703,7 @@ function HUDController.Init()
 	controlsCard.ZIndex = 9
 	controlsCard.Parent = gui
 	attachScale(controlsCard, hudScaleObjects)
-	RetroTheme.StylePanel(controlsCard, C.Dim, C.Bg, 0.2)
+	RetroTheme.StylePanel(controlsCard, C.Dim, C.Bg, 0.08)
 	RetroTheme.AddCornerTicks(controlsCard, C.Amber, 3)
 	RetroTheme.AddScanlines(controlsCard, 16, 0.87)
 
@@ -762,7 +762,7 @@ function HUDController.Init()
 		SfxPlayer.Play("UiClick", if open then 1.0 else 0.92, 0.8)
 		if open then
 			helpToggleBtn.Visible = false
-			RetroTheme.PlayGlitchIn(controlsCard, controlsPos, 0.2, C.Dim)
+			RetroTheme.PlayGlitchIn(controlsCard, controlsPos, 0.08, C.Dim)
 		else
 			controlsCard.Visible = false
 			RetroTheme.PlayGlitchIn(helpToggleBtn, controlsPos, 0.14, C.Amber)
@@ -1668,7 +1668,7 @@ function HUDController.Init()
 
 	local audioRowsSpec = {
 		{ Key = "Master", Label = "MASTER", Max = 1.0, Preview = "UiClick" },
-		{ Key = "BGM", Label = "BGM (WIND)", Max = 1.0, Preview = "" },
+		{ Key = "BGM", Label = "BGM (LOFI)", Max = 1.0, Preview = "" },
 		{ Key = "Ambience", Label = "DUST / WIND", Max = 1.0, Preview = "" },
 		{ Key = "SFX", Label = "SFX (ALL)", Max = 1.0, Preview = "UiClick" },
 		{ Key = "PunchHit", Label = "PUNCH HIT", Max = 1.5, Preview = "HitMetal" },
@@ -2256,7 +2256,7 @@ function HUDController.Init()
 		cancelGlitch(invContainer, 1, nil)
 		cancelGlitch(upgradeDockBtn, 1, nil)
 		cancelGlitch(helpToggleBtn, 0.14, C.Amber)
-		cancelGlitch(controlsCard, 0.2, C.Dim)
+		cancelGlitch(controlsCard, 0.08, C.Dim)
 
 		invContainer.Position = invPos
 		upgradeDockBtn.Position = upgDockPos
@@ -2297,7 +2297,7 @@ function HUDController.Init()
 			controlsCard.Visible = false
 			RetroTheme.PlayGlitchIn(helpToggleBtn, controlsPos, 0.14, C.Amber)
 		else
-			RetroTheme.PlayGlitchIn(controlsCard, controlsPos, 0.2, C.Dim)
+			RetroTheme.PlayGlitchIn(controlsCard, controlsPos, 0.08, C.Dim)
 		end
 		task.delay(0.35, updateResponsiveLayout)
 	end)

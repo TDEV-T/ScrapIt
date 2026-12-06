@@ -870,7 +870,7 @@ local function initPieceInstance(
 	if mutation ~= "None" then
 		local mDef = ScrapLoopMath.MUTATION_DEFS[mutation]
 		local mCol = Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3])
-		piece.Color = piece.Color:Lerp(mCol, 0.34)
+		piece.Color = piece.Color:Lerp(mCol, 0.38)
 	end
 
 	piece:SetAttribute("TrashType", pSpec.TrashTypeId)

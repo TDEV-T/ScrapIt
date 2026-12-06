@@ -120,11 +120,27 @@ function SfxPlayer.Init()
 		eq.Name = "WarmMixEQ"
 		eq.Parent = soundGroup
 	end
-	eq.HighGain = 1.5
-	eq.MidGain = 0.5
-	eq.LowGain = 1.0
+	-- Lo-fi rounded SFX shelf: roll off harsh digital highs while keeping warm mid/low punch
+	eq.HighGain = -4.5
+	eq.MidGain = 1.2
+	eq.LowGain = 2.2
 
-	-- Separate Music bus tuned warm & dusty under SFX, with instant mute toggle
+	local existingReverb = soundGroup:FindFirstChild("LofiRoom")
+	local sfxReverb: ReverbSoundEffect
+	if existingReverb and existingReverb:IsA("ReverbSoundEffect") then
+		sfxReverb = existingReverb
+	else
+		sfxReverb = Instance.new("ReverbSoundEffect")
+		sfxReverb.Name = "LofiRoom"
+		sfxReverb.Parent = soundGroup
+	end
+	sfxReverb.DryLevel = 0
+	sfxReverb.WetLevel = -22
+	sfxReverb.DecayTime = 0.42
+	sfxReverb.Density = 0.65
+	sfxReverb.Diffusion = 0.65
+
+	-- Separate Music bus tuned warm & lo-fi tape under SFX, with instant mute toggle
 	local musicGroup = SoundService:FindFirstChild("ScrapItMusicGroup") :: SoundGroup?
 	if not musicGroup then
 		musicGroup = Instance.new("SoundGroup")
@@ -141,9 +157,23 @@ function SfxPlayer.Init()
 		musicEq.Name = "WarmMusicEQ"
 		musicEq.Parent = musicGroup
 	end
-	musicEq.HighGain = -2.5
-	musicEq.MidGain = 0
-	musicEq.LowGain = 1.5
+	-- Authentic lo-fi vinyl/cassette roll-off
+	musicEq.HighGain = -8.0
+	musicEq.MidGain = 1.5
+	musicEq.LowGain = 2.8
+
+	local existingChorus = musicGroup:FindFirstChild("LofiTapeWow")
+	local tapeWow: ChorusSoundEffect
+	if existingChorus and existingChorus:IsA("ChorusSoundEffect") then
+		tapeWow = existingChorus
+	else
+		tapeWow = Instance.new("ChorusSoundEffect")
+		tapeWow.Name = "LofiTapeWow"
+		tapeWow.Parent = musicGroup
+	end
+	tapeWow.Depth = 0.09
+	tapeWow.Mix = 0.14
+	tapeWow.Rate = 0.35
 
 	musicGroupRef = musicGroup
 
@@ -164,9 +194,9 @@ function SfxPlayer.Init()
 		ambEq.Name = "DustyWindEQ"
 		ambEq.Parent = ambienceGroup
 	end
-	ambEq.HighGain = -3.0
-	ambEq.MidGain = 0.5
-	ambEq.LowGain = 1.5
+	ambEq.HighGain = -6.0
+	ambEq.MidGain = 0.0
+	ambEq.LowGain = 2.0
 
 	ambienceGroupRef = ambienceGroup
 	applyBusMix()

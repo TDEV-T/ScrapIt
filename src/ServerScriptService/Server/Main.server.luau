@@ -2,6 +2,10 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+if ReplicatedStorage:GetAttribute("DayCycleStart") == nil then
+	ReplicatedStorage:SetAttribute("DayCycleStart", workspace:GetServerTimeNow())
+end
+
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = require(Shared:WaitForChild("Remotes"))
 

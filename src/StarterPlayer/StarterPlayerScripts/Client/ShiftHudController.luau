@@ -79,7 +79,7 @@ function ShiftHudController.Init()
 	questPanel.Visible = not isTouch
 	questPanel.ZIndex = 6
 	questPanel.Parent = gui
-	RetroTheme.StylePanel(questPanel, C.Dim, C.Bg, 0.18)
+	RetroTheme.StylePanel(questPanel, C.Dim, C.Bg, 0.08)
 	RetroTheme.AddCornerTicks(questPanel, C.Amber, 3)
 	RetroTheme.AddScanlines(questPanel, 12, 0.87)
 
@@ -226,17 +226,32 @@ function ShiftHudController.Init()
 
 		if compact then
 			odPanel.Position = UDim2.new(0.5, 0, 0, math.ceil(8 + 52 * sc + 4))
-			local qY = math.ceil(58 + 62 * sc + 34)
+			local qY = math.ceil(58 + 62 * sc + 38)
 			questPos = UDim2.fromOffset(12, qY)
 		else
 			odPanel.Position = UDim2.new(0.5, 0, 0, 78)
-			questPos = UDim2.fromOffset(20, 218)
+			-- Keep clear below ControlsTerminal (y=66, height=142) at every viewport scale
+			local qY = math.ceil(66 + 142 * sc + 14)
+			questPos = UDim2.fromOffset(20, qY)
 		end
 		questPanel.Position = questPos
 		toggleQuestBtn.Position = questPos
 	end
-	updateLayout()
-	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateLayout)
+
+	local vpConn: RBXScriptConnection? = nil
+	local function hookViewport()
+		if vpConn then
+			vpConn:Disconnect()
+			vpConn = nil
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
+			vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateLayout)
+		end
+		updateLayout()
+	end
+	hookViewport()
+	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookViewport)
 
 	RunService.RenderStepped:Connect(function()
 		local now = workspace:GetServerTimeNow()

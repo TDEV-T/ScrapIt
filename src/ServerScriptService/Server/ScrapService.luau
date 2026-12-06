@@ -118,17 +118,17 @@ local function createScrapPart(
 		local proto = protos[math.random(1, #protos)]
 		local mesh = proto:Clone()
 		mesh:SetAttribute("ScrapKind", proto.Name)
+		mesh.Color = mainCol
 		if kind ~= "Standard" or mutation ~= "None" then
-			mesh.Color = mainCol
 			mesh.Size = mesh.Size * 1.18
 		end
 		part = mesh
 	else
 		local fallback = Instance.new("Part")
 		fallback.Size = if kind == "Standard" and mutation == "None" then Vector3.new(1.15, 0.75, 1.2) else Vector3.new(1.35, 0.9, 1.35)
-		fallback.Material = if kind == "Standard" and mutation == "None" then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		fallback.Material = if kind == "Standard" and mutation == "None" then Enum.Material.Plastic else Enum.Material.Neon
 		fallback.Color = mainCol
-		fallback.TopSurface = Enum.SurfaceType.Smooth
+		fallback.TopSurface = Enum.SurfaceType.Studs
 		fallback.BottomSurface = Enum.SurfaceType.Smooth
 
 		local plate = Instance.new("Part")

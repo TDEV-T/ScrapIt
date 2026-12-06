@@ -47,7 +47,7 @@ local gridBasePart: BasePart?
 local gridStatusLabel: TextLabel?
 local totalStackedCubes = 0
 
--- ServerStorage.Assets.TrashCube is the baled-scrap MeshPart (built in Studio, not synced by Rojo)
+-- ServerStorage.Assets.TrashCube is the original baled-scrap MeshPart (built in Studio, not synced by Rojo)
 local function newCube(size: number): MeshPart
 	local template = ServerStorage:WaitForChild("Assets"):WaitForChild("TrashCube") :: MeshPart
 	local cube = template:Clone()
