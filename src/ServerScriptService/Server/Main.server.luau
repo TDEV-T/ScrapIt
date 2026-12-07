@@ -9,6 +9,7 @@ end
 local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
+local PassService = require(script.Parent:WaitForChild("PassService"))
 local QuestService = require(script.Parent:WaitForChild("QuestService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 local UpgradeService = require(script.Parent:WaitForChild("UpgradeService"))
@@ -24,6 +25,7 @@ local BarrierService = require(script.Parent:WaitForChild("BarrierService"))
 local JunkRainService = require(script.Parent:WaitForChild("JunkRainService"))
 
 PlayerDataService.Init()
+PassService.Init()
 QuestService.Init()
 ScrapService.Init()
 UpgradeService.Init()

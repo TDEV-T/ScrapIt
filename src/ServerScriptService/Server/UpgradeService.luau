@@ -59,6 +59,9 @@ local function initPlayerUpgrades(player: Player)
 	player:GetAttributeChangedSignal("OverdriveUntil"):Connect(function()
 		applyPlayerSpeed(player)
 	end)
+	player:GetAttributeChangedSignal("Pass_VipScrapper"):Connect(function()
+		applyPlayerSpeed(player)
+	end)
 end
 
 function UpgradeService.RefreshSpeed(player: Player)

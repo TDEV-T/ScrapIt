@@ -27,6 +27,7 @@ return ByteNet.defineNamespace("ScrapItIngame", function()
 			RequestReturnToLobby = none,
 			BuyFist = packet(purchase),
 			SelectFistSkin = packet(purchase),
+			PromptGamePass = packet(purchase),
 			SelectClass = packet(purchase),
 			UpgradeClassSkill = packet(purchase),
 			UseClassSkill = packet(aim),

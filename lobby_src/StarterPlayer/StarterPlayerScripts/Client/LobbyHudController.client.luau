@@ -83,13 +83,23 @@ gui.Destroying:Once(function()
 	hudCleanup:Destroy()
 end)
 
+local lobbyHudScales: { UIScale } = {}
+local lobbyModalScales: { UIScale } = {}
+local function attachLobbyScale(obj: GuiObject, list: { UIScale }): UIScale
+	local sc = Instance.new("UIScale")
+	sc.Parent = obj
+	table.insert(list, sc)
+	return sc
+end
+
 -- 1. Top-Center DISPATCH / SOLO DROP terminal card
 local playCard = Instance.new("Frame")
 playCard.Name = "PlayCard"
 playCard.AnchorPoint = Vector2.new(0.5, 0)
 playCard.Position = UDim2.new(0.5, 0, 0, 12)
-playCard.Size = UDim2.fromOffset(356, 62)
+playCard.Size = UDim2.fromOffset(374, 62)
 playCard.Parent = gui
+attachLobbyScale(playCard, lobbyHudScales)
 ToyTheme.StylePanel(playCard, C.Gold, C.Bg, 0.12)
 ToyTheme.AddScanlines(playCard, 6)
 ToyTheme.AddCornerTicks(playCard, C.Gold, 4)
@@ -97,18 +107,30 @@ ToyTheme.AddCornerTicks(playCard, C.Gold, 4)
 local playBtn = Instance.new("TextButton")
 playBtn.Name = "PlaySoloButton"
 playBtn.Position = UDim2.fromOffset(10, 10)
-playBtn.Size = UDim2.fromOffset(146, 42)
-playBtn.Font = ToyTheme.Fonts.Pixel
-playBtn.TextSize = 14
-playBtn.TextColor3 = C.Ink
-playBtn.Text = "> SOLO DROP"
+playBtn.Size = UDim2.fromOffset(158, 42)
+playBtn.Text = ""
 playBtn.ZIndex = 4
 playBtn.Parent = playCard
 ToyTheme.StylePanel(playBtn, C.Cream, C.Mint, 0)
 
+local playBtnIcon = ToyTheme.MakeIcon(playBtn, ToyTheme.Icons.Turbo, 24, UDim2.new(0, 8, 0.5, 0), 5, C.Ink)
+playBtnIcon.AnchorPoint = Vector2.new(0, 0.5)
+
+local playBtnLbl = Instance.new("TextLabel")
+playBtnLbl.Position = UDim2.fromOffset(36, 0)
+playBtnLbl.Size = UDim2.new(1, -40, 1, 0)
+playBtnLbl.BackgroundTransparency = 1
+playBtnLbl.Font = ToyTheme.Fonts.Pixel
+playBtnLbl.TextSize = 14
+playBtnLbl.TextXAlignment = Enum.TextXAlignment.Left
+playBtnLbl.TextColor3 = C.Ink
+playBtnLbl.Text = "SOLO DROP"
+playBtnLbl.ZIndex = 5
+playBtnLbl.Parent = playBtn
+
 local queueStatusLbl = Instance.new("TextLabel")
-queueStatusLbl.Position = UDim2.fromOffset(166, 8)
-queueStatusLbl.Size = UDim2.new(1, -174, 1, -16)
+queueStatusLbl.Position = UDim2.fromOffset(176, 8)
+queueStatusLbl.Size = UDim2.new(1, -184, 1, -16)
 queueStatusLbl.BackgroundTransparency = 1
 queueStatusLbl.Font = ToyTheme.Fonts.Mono
 queueStatusLbl.TextSize = 12
@@ -119,21 +141,24 @@ queueStatusLbl.Text = "PRESS [E] AT BAY 01-04\nOR CLICK SOLO DROP"
 queueStatusLbl.ZIndex = 4
 queueStatusLbl.Parent = playCard
 
--- 2. Top-Right Stats Card (Operator Terminal)
+-- 2. Top-Right Stats Card (Operator Terminal with item/class/skin icons)
 local statsCard = Instance.new("Frame")
 statsCard.Name = "StatsCard"
 statsCard.AnchorPoint = Vector2.new(1, 0)
 statsCard.Position = UDim2.new(1, -18, 0, 64)
-statsCard.Size = UDim2.fromOffset(262, 108)
+statsCard.Size = UDim2.fromOffset(274, 114)
 statsCard.Parent = gui
+attachLobbyScale(statsCard, lobbyHudScales)
 ToyTheme.StylePanel(statsCard, C.Border, C.Bg, 0.12)
 ToyTheme.AddScanlines(statsCard, 8)
 ToyTheme.AddCornerTicks(statsCard, C.Gold, 4)
 ToyTheme.AddHeaderSlab(statsCard, "> SYS // OPERATOR_LOG", 22)
 
+ToyTheme.MakeIcon(statsCard, ToyTheme.Icons.Scrap, 22, UDim2.fromOffset(10, 28), 5)
+
 local scrapLbl = Instance.new("TextLabel")
-scrapLbl.Position = UDim2.fromOffset(10, 27)
-scrapLbl.Size = UDim2.new(1, -20, 0, 24)
+scrapLbl.Position = UDim2.fromOffset(38, 27)
+scrapLbl.Size = UDim2.new(1, -48, 0, 24)
 scrapLbl.BackgroundTransparency = 1
 scrapLbl.Font = ToyTheme.Fonts.Pixel
 scrapLbl.TextSize = 17
@@ -143,9 +168,11 @@ scrapLbl.Text = "SCRAP: 50"
 scrapLbl.ZIndex = 4
 scrapLbl.Parent = statsCard
 
+local classStatsIcon = ToyTheme.MakeIcon(statsCard, LobbyConfig.CLASSES.Fighter.PortraitImage, 22, UDim2.fromOffset(10, 55), 5)
+
 local classBadgeLbl = Instance.new("TextLabel")
-classBadgeLbl.Position = UDim2.fromOffset(10, 54)
-classBadgeLbl.Size = UDim2.new(1, -20, 0, 22)
+classBadgeLbl.Position = UDim2.fromOffset(38, 55)
+classBadgeLbl.Size = UDim2.new(1, -48, 0, 22)
 classBadgeLbl.BackgroundTransparency = 1
 classBadgeLbl.Font = ToyTheme.Fonts.Mono
 classBadgeLbl.TextSize = 13
@@ -155,9 +182,11 @@ classBadgeLbl.Text = "CLASS: FIGHTER [LV.1]"
 classBadgeLbl.ZIndex = 4
 classBadgeLbl.Parent = statsCard
 
+local skinStatsIcon = ToyTheme.MakeIcon(statsCard, ToyTheme.Icons.Power, 20, UDim2.fromOffset(11, 82), 5, C.Mint)
+
 local skinBadgeLbl = Instance.new("TextLabel")
-skinBadgeLbl.Position = UDim2.fromOffset(10, 77)
-skinBadgeLbl.Size = UDim2.new(1, -20, 0, 20)
+skinBadgeLbl.Position = UDim2.fromOffset(38, 81)
+skinBadgeLbl.Size = UDim2.new(1, -48, 0, 22)
 skinBadgeLbl.BackgroundTransparency = 1
 skinBadgeLbl.Font = ToyTheme.Fonts.Mono
 skinBadgeLbl.TextSize = 12
@@ -176,6 +205,7 @@ sideDock.Size = UDim2.fromOffset(76, 242)
 sideDock.BackgroundTransparency = 1
 sideDock.ZIndex = 10
 sideDock.Parent = gui
+attachLobbyScale(sideDock, lobbyHudScales)
 
 local sideDockLayout = Instance.new("UIListLayout")
 sideDockLayout.FillDirection = Enum.FillDirection.Vertical
@@ -196,6 +226,7 @@ local function makeSideTile(name: string, order: number, bgCol: Color3, borderCo
 	ToyTheme.AddCornerTicks(btn, borderCol, 3)
 
 	local icon = Instance.new("ImageLabel")
+	icon.Name = "TileIcon"
 	icon.AnchorPoint = Vector2.new(0.5, 0)
 	icon.Position = UDim2.new(0.5, 0, 0, 7)
 	icon.Size = UDim2.fromOffset(42, 42)
@@ -283,6 +314,7 @@ modal.Size = UDim2.fromOffset(680, 510)
 modal.Visible = false
 modal.ZIndex = 15
 modal.Parent = gui
+attachLobbyScale(modal, lobbyModalScales)
 ToyTheme.StylePanel(modal, C.Gold, C.Bg, 0.08)
 ToyTheme.AddScanlines(modal, 24)
 ToyTheme.AddCornerTicks(modal, C.Gold, 5)
@@ -332,13 +364,25 @@ pityLbl.Parent = modal
 local rollBtn = Instance.new("TextButton")
 rollBtn.Position = UDim2.fromOffset(16, 88)
 rollBtn.Size = UDim2.fromOffset(238, 66)
-rollBtn.Font = ToyTheme.Fonts.Pixel
-rollBtn.TextSize = 16
-rollBtn.TextColor3 = C.Ink
-rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
+rollBtn.Text = ""
 rollBtn.ZIndex = 16
 rollBtn.Parent = modal
 ToyTheme.StylePanel(rollBtn, C.Ink, C.Mint, 0)
+
+local rollBtnIcon = ToyTheme.MakeIcon(rollBtn, ToyTheme.Icons.Scrap, 28, UDim2.new(0, 12, 0.5, 0), 17)
+rollBtnIcon.AnchorPoint = Vector2.new(0, 0.5)
+
+local rollBtnLbl = Instance.new("TextLabel")
+rollBtnLbl.Position = UDim2.fromOffset(46, 0)
+rollBtnLbl.Size = UDim2.new(1, -54, 1, 0)
+rollBtnLbl.BackgroundTransparency = 1
+rollBtnLbl.Font = ToyTheme.Fonts.Pixel
+rollBtnLbl.TextSize = 15
+rollBtnLbl.TextWrapped = true
+rollBtnLbl.TextColor3 = C.Ink
+rollBtnLbl.Text = string.format("ROLL CLASS\n(%d SCRAP)", LobbyConfig.ROLL_COST)
+rollBtnLbl.ZIndex = 17
+rollBtnLbl.Parent = rollBtn
 
 local rollPreviewBox = Instance.new("Frame")
 rollPreviewBox.Name = "RollPreviewBox"
@@ -486,9 +530,15 @@ for idx, cid in LobbyConfig.CLASS_ORDER do
 	subLbl.Parent = card
 	cardSubLabels[cid] = subLbl
 
+	local classIconId = if cid == "Fighter"
+		then ToyTheme.Icons.Power
+		elseif cid == "Blackhole" then ToyTheme.Icons.Magnet
+		else ToyTheme.Icons.Turbo
+	local skillIcon = ToyTheme.MakeIcon(card, classIconId, 20, UDim2.fromOffset(10, 102), 17, col)
+
 	local descLbl = Instance.new("TextLabel")
-	descLbl.Position = UDim2.fromOffset(10, 102)
-	descLbl.Size = UDim2.new(1, -20, 1, -158)
+	descLbl.Position = UDim2.fromOffset(36, 102)
+	descLbl.Size = UDim2.new(1, -46, 1, -158)
 	descLbl.BackgroundTransparency = 1
 	descLbl.Font = ToyTheme.Fonts.Mono
 	descLbl.TextSize = 12
@@ -535,9 +585,16 @@ local function refreshProfileUI()
 
 	local eqSkin = (player:GetAttribute("EquippedFistSkin") :: string?) or FistSkinConfig.DEFAULT_SKIN
 	local skinDef = FistSkinConfig.SKINS[eqSkin :: FistSkinConfig.FistSkinId] or FistSkinConfig.SKINS[FistSkinConfig.DEFAULT_SKIN]
+	local eqClassDef = LobbyConfig.CLASSES[eq :: LobbyConfig.ClassId] or LobbyConfig.CLASSES.Fighter
 	scrapLbl.Text = string.format("SCRAP: %d", scrap)
 	classBadgeLbl.Text = string.format("CLASS: %s [LV.%d]", string.upper(eq), eqSkill)
 	skinBadgeLbl.Text = string.format("SKIN: %s", skinDef.Name)
+	classStatsIcon.Image = eqClassDef.PortraitImage
+	skinStatsIcon.ImageColor3 = Color3.fromRGB(skinDef.AccentRGB[1], skinDef.AccentRGB[2], skinDef.AccentRGB[3])
+	local tileIcon = gachaOpenBtn:FindFirstChild("TileIcon")
+	if tileIcon and tileIcon:IsA("ImageLabel") then
+		tileIcon.Image = eqClassDef.PortraitImage
+	end
 	pityLbl.Text = string.format("MYTHIC PITY: %d / %d  (EPIC+ AT %d)", pity, LobbyConfig.PITY_MYTHIC, LobbyConfig.PITY_EPIC)
 
 	for _, cid in LobbyConfig.CLASS_ORDER do
@@ -627,7 +684,7 @@ rollBtn.Activated:Connect(function()
 		return
 	end
 	isRolling = true
-	rollBtn.Text = "ROLLING..."
+	rollBtnLbl.Text = "ROLLING..."
 	rollBtn.BackgroundColor3 = C.Amber
 	resultBanner.TextColor3 = C.Amber
 	resultBanner.Text = "> INITIALIZING CAPSULE ROULETTE..."
@@ -638,7 +695,7 @@ rollBtn.Activated:Connect(function()
 		hudCleanup:RemoveNoClean("RollTimeout")
 		if isRolling and resultBanner.Text == "> INITIALIZING CAPSULE ROULETTE..." then
 			isRolling = false
-			rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
+			rollBtnLbl.Text = string.format("ROLL CLASS\n(%d SCRAP)", LobbyConfig.ROLL_COST)
 			rollBtn.BackgroundColor3 = C.Mint
 			refreshProfileUI()
 		end
@@ -675,13 +732,13 @@ hudCleanup:Add(Network.ClassRolled.listen(function(data)
 	local targetIdx = table.find(LobbyConfig.CLASS_ORDER, targetId)
 	if not winDef or not targetIdx then
 		isRolling = false
-		rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
+		rollBtnLbl.Text = string.format("ROLL CLASS\n(%d SCRAP)", LobbyConfig.ROLL_COST)
 		rollBtn.BackgroundColor3 = C.Mint
 		return
 	end
 
 	isRolling = true
-	rollBtn.Text = "SYNTHESIZING..."
+	rollBtnLbl.Text = "SYNTHESIZING..."
 
 	-- Roulette step reel across the 3 class cards, ending strictly on targetIdx
 	local totalSteps = 12 + targetIdx
@@ -764,7 +821,7 @@ hudCleanup:Add(Network.ClassRolled.listen(function(data)
 	end
 
 	isRolling = false
-	rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
+	rollBtnLbl.Text = string.format("ROLL CLASS\n(%d SCRAP)", LobbyConfig.ROLL_COST)
 	rollBtn.BackgroundColor3 = C.Mint
 	refreshProfileUI()
 end), true)
@@ -778,6 +835,7 @@ podPanel.Size = UDim2.fromOffset(514, 118)
 podPanel.Visible = false
 podPanel.ZIndex = 12
 podPanel.Parent = gui
+attachLobbyScale(podPanel, lobbyHudScales)
 ToyTheme.StylePanel(podPanel, C.Gold, C.Bg, 0.10)
 ToyTheme.AddScanlines(podPanel, 10)
 ToyTheme.AddCornerTicks(podPanel, C.Gold, 4)
@@ -1022,6 +1080,41 @@ FistArmoryController.Init({
 	end,
 	OnVisibilityChanged = refreshPodUI,
 })
+
+local function updateLobbyResponsive()
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	local hudSc = math.clamp(math.min(vp.X / 1120, vp.Y / 620), 0.68, 1.0)
+	local modSc = math.clamp(math.min((vp.X - 24) / 760, (vp.Y - 24) / 540), 0.54, 1.0)
+	for _, sc in lobbyHudScales do
+		sc.Scale = hudSc
+	end
+	for _, sc in lobbyModalScales do
+		sc.Scale = modSc
+	end
+	local armoryModal = gui:FindFirstChild("FistArmoryModal")
+	if armoryModal then
+		local existingScale = armoryModal:FindFirstChildOfClass("UIScale")
+		if existingScale then
+			existingScale.Scale = modSc
+		end
+	end
+end
+
+local lobbyVpConn: RBXScriptConnection? = nil
+local function hookLobbyViewport()
+	if lobbyVpConn then
+		lobbyVpConn:Disconnect()
+		lobbyVpConn = nil
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		lobbyVpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateLobbyResponsive)
+	end
+	updateLobbyResponsive()
+end
+hookLobbyViewport()
+hudCleanup:Add(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookLobbyViewport))
 
 while ReplicatedStorage:GetAttribute("LobbyNetworkReady") ~= true do
 	ReplicatedStorage:GetAttributeChangedSignal("LobbyNetworkReady"):Wait()

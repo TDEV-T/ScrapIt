@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
@@ -183,7 +184,8 @@ local function facePoint(bot: ActiveBot, lookPos: Vector3, dt: number)
 end
 
 function ScrapBotService.CanBuyBot(player: Player): boolean
-	return UpgradeConfig.GetBotStats(player).BotCount < Config.BOT_MAX_COUNT
+	local maxBots = Config.BOT_MAX_COUNT + (if GamePassConfig.IsOwned(player, "ExtraBot") then 1 else 0)
+	return UpgradeConfig.GetBotStats(player).BotCount < maxBots
 end
 
 function ScrapBotService.GetBotStats(player: Player): UpgradeConfig.BotUpgradeStats
@@ -202,7 +204,8 @@ local function spawnSingleBot(player: Player, index: number): boolean
 		squad = {}
 		activeBots[player] = squad
 	end
-	if #squad >= Config.BOT_MAX_COUNT then
+	local maxBots = Config.BOT_MAX_COUNT + (if GamePassConfig.IsOwned(player, "ExtraBot") then 1 else 0)
+	if #squad >= maxBots then
 		return false
 	end
 
@@ -511,6 +514,16 @@ local function onPlayerAdded(player: Player)
 		syncBotSquad(player)
 	end)
 	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("BotPower")):Connect(function()
+		local cap = UpgradeConfig.GetBotStats(player).CargoCapacity
+		local squad = activeBots[player]
+		if squad then
+			for _, bot in squad do
+				bot.Model:SetAttribute("BotCargoMax", cap)
+			end
+		end
+	end)
+	player:GetAttributeChangedSignal(GamePassConfig.AttrName("ExtraBot")):Connect(function()
+		syncBotSquad(player)
 		local cap = UpgradeConfig.GetBotStats(player).CargoCapacity
 		local squad = activeBots[player]
 		if squad then

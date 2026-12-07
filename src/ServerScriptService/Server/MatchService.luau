@@ -7,6 +7,7 @@ local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
@@ -112,16 +113,21 @@ local function awardEndBonuses(
 		if plr:GetAttribute("DataLoaded") ~= true then
 			continue
 		end
+		local hasDouble = GamePassConfig.IsOwned(plr, "DoubleCash")
+		local hasVip = GamePassConfig.IsOwned(plr, "VipScrapper")
+		local passCashMult = (if hasDouble then 2.0 else 1.0) * (if hasVip then 1.5 else 1.0)
+		local passScrapMult = (if hasDouble then 1.5 else 1.0) * (if hasVip then 1.25 else 1.0)
 		local contrib = matchBreaks[plr] or 0
 		local share = if totalBreaks > 0 then (contrib / totalBreaks) else 0
-		local bonus = base + math.round(roundSpec.ClearBonusCash * 0.5 * share)
+		local bonus = math.round((base + math.round(roundSpec.ClearBonusCash * 0.5 * share)) * passCashMult)
+		local plrScrapGain = math.max(0, math.round(lobbyScrapGain * passScrapMult))
 		if bonus > 0 then
 			local cash = (plr:GetAttribute("Cash") :: number?) or 0
 			plr:SetAttribute("Cash", cash + bonus)
 		end
-		if lobbyScrapGain > 0 then
+		if plrScrapGain > 0 then
 			local scrap = (plr:GetAttribute("LobbyScrap") :: number?) or 0
-			plr:SetAttribute("LobbyScrap", scrap + lobbyScrapGain)
+			plr:SetAttribute("LobbyScrap", scrap + plrScrapGain)
 		end
 		if cleared or quotaMet then
 			local best = (plr:GetAttribute("BestRound") :: number?) or 1

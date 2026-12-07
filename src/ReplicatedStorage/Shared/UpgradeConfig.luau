@@ -75,6 +75,7 @@ export type BotUpgradeStats = {
 
 local Config = require(script.Parent:WaitForChild("Config"))
 local FistSkinConfig = require(script.Parent:WaitForChild("FistSkinConfig"))
+local GamePassConfig = require(script.Parent:WaitForChild("GamePassConfig"))
 local ScrapLoopMath = require(script.Parent:WaitForChild("ScrapLoopMath"))
 
 local UpgradeConfig = {}
@@ -441,6 +442,11 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 
 	local shiftBatBonus = math.max(0, (player:GetAttribute("ActiveShiftBatteryBonus") :: number?) or 0)
 	local shiftLuckBonus = math.max(0, (player:GetAttribute("ActiveShiftLuck") :: number?) or 0)
+	local hasAutoMagnet = GamePassConfig.IsOwned(player, "AutoMagnet")
+	local hasVip = GamePassConfig.IsOwned(player, "VipScrapper")
+	local passMagnetBonus = if hasAutoMagnet then 16 else 0
+	local passSpeedMult = if hasVip then 1.25 else 1.0
+	local passBatteryBonus = if hasVip then 50 else 0
 
 	return {
 		PunchDamage = PUNCH_DAMAGE[pwr] + fist.DamageBonus + odDmg,
@@ -449,16 +455,16 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 		PunchCooldown = PUNCH_COOLDOWN[trb] * odCdMult,
 		MaxScrap = MAX_SCRAP[bag],
 		MaxCubes = MAX_CUBES[rck],
-		MagnetRadius = MAGNET_RADIUS[mag],
-		InteractRange = INTERACT_RANGE[mag],
-		WalkSpeed = WALK_SPEED[trb] + odSpeed,
+		MagnetRadius = MAGNET_RADIUS[mag] + passMagnetBonus,
+		InteractRange = INTERACT_RANGE[mag] + (if hasAutoMagnet then 4 else 0),
+		WalkSpeed = (WALK_SPEED[trb] + odSpeed) * passSpeedMult,
 		CompactDuration = COMPACT_DURATION[crs],
 		CubeReward = CUBE_REWARD[crs],
 		BulkFeedCount = BULK_FEED_COUNT[fed],
-		AutoFeedUnlocked = fed >= 2,
+		AutoFeedUnlocked = fed >= 2 or hasAutoMagnet,
 		DoubleCubeChance = DOUBLE_CUBE_CHANCE[dbl],
 		MutationBonusMult = MUTATION_BONUS_MULT[mut],
-		MaxPower = MAX_POWER[bat] + shiftBatBonus,
+		MaxPower = MAX_POWER[bat] + shiftBatBonus + passBatteryBonus,
 		PowerChargePerSec = POWER_CHARGE[bat],
 		PowerDrainPerSec = Config.POWER_DRAIN_PER_SEC * POWER_DRAIN_MULT[eco],
 		RareChanceBonus = fist.RareChanceBonus + shiftLuckBonus,
@@ -482,15 +488,21 @@ function UpgradeConfig.GetBotStats(player: Player): BotUpgradeStats
 	local unitLvl = UpgradeConfig.GetLevel(player, "BotUnit")
 	local pwr = UpgradeConfig.GetLevel(player, "BotPower")
 	local spd = UpgradeConfig.GetLevel(player, "BotSpeed")
-	local botCount = math.max(0, unitLvl - 1)
+	local hasExtraBot = GamePassConfig.IsOwned(player, "ExtraBot")
+	local botCount = math.max(0, unitLvl - 1) + (if hasExtraBot then 1 else 0)
 	if botCount == 0 and player:GetAttribute("Bot_Owned") == true then
 		botCount = 1
+	end
+	local maxBots = Config.BOT_MAX_COUNT + (if hasExtraBot then 1 else 0)
+	local cap = BOT_CAPACITY[pwr]
+	if hasExtraBot then
+		cap = math.round(cap * 1.5)
 	end
 
 	return {
 		Owned = botCount > 0,
-		BotCount = math.min(Config.BOT_MAX_COUNT, botCount),
-		CargoCapacity = BOT_CAPACITY[pwr],
+		BotCount = math.min(maxBots, botCount),
+		CargoCapacity = cap,
 		HarvestDamage = BOT_HARVEST_DMG[pwr],
 		MoveSpeed = BOT_MOVE_SPEED[spd],
 		ActionCadence = BOT_CADENCE[spd],

@@ -8,6 +8,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
@@ -670,8 +671,10 @@ local function setupGridStation()
 		local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum)
 		local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(UpgradeConfig.GetDiscoveredCount(player))
 		local baseReward = UpgradeConfig.GetPlayerStats(player).CubeReward
+		local passCashMult = (if GamePassConfig.IsOwned(player, "DoubleCash") then 2.0 else 1.0)
+			* (if GamePassConfig.IsOwned(player, "VipScrapper") then 1.5 else 1.0)
 		local reward, isGolden = ScrapLoopMath.ComputeCubeCashReward(
-			baseReward,
+			math.round(baseReward * passCashMult),
 			roundSpec.ValueMultiplier,
 			dexMult,
 			avgUnits,

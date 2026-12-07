@@ -25,6 +25,42 @@ ToyTheme.Fonts = {
 	Mono = Enum.Font.Code,
 }
 
+ToyTheme.Icons = {
+	Scrap = "rbxassetid://136281200804750",
+	Cube = "rbxassetid://99004087273470",
+	Compactor = "rbxassetid://94004287870231",
+	Cash = "rbxassetid://70510990025718",
+	Power = "rbxassetid://110063946454732",
+	Magnet = "rbxassetid://98177329071908",
+	Turbo = "rbxassetid://86297903115876",
+	ClassFighter = "rbxassetid://108702854935854",
+	ClassBlackhole = "rbxassetid://137911582306950",
+	ClassGojo = "rbxassetid://104034812593234",
+}
+
+function ToyTheme.MakeIcon(
+	parent: Instance,
+	imageId: string,
+	sizePx: number,
+	pos: UDim2,
+	zIndex: number?,
+	tint: Color3?
+): ImageLabel
+	local img = Instance.new("ImageLabel")
+	img.BackgroundTransparency = 1
+	img.Size = UDim2.fromOffset(sizePx, sizePx)
+	img.Position = pos
+	img.Image = imageId
+	img.ResampleMode = Enum.ResamplerMode.Pixelated
+	img.ScaleType = Enum.ScaleType.Fit
+	if tint then
+		img.ImageColor3 = tint
+	end
+	img.ZIndex = zIndex or 5
+	img.Parent = parent
+	return img
+end
+
 ToyTheme.StrokeThickness = 2
 
 function ToyTheme.StylePanel(frame: GuiObject, strokeColor: Color3?, bgColor: Color3?, bgTransparency: number?)

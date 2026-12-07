@@ -56,7 +56,7 @@ local Config = {
 
 	-- DEV flags: only honoured inside Studio (RunService:IsStudio), so a forgotten flag can't reach live players
 	DEV_ABILITY_ALWAYS_ON = true, -- ability unlocked without upgrades / purchase
-	DEV_FORCE_CLASS = nil :: string?, -- Set a class ID in Studio to override the equipped class.
+	DEV_FORCE_CLASS = "Gojo" :: string?, -- Set a class ID in Studio to override the equipped class.
 	DEV_CLASS_CYCLE_KEY = Enum.KeyCode.RightBracket, -- Studio only: press "]" to equip the next class
 	DEV_ABILITY_COOLDOWN = 3.0, -- nil = each class's real cooldown
 	BARRAGE_DAMAGE_MULT = 0.35,

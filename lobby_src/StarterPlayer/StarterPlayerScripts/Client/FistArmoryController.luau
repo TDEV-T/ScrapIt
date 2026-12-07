@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
+local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local ToyTheme = require(Shared:WaitForChild("ToyTheme"))
 
@@ -75,10 +76,12 @@ function FistArmoryController.Init(ctx: InitContext)
 	modal.ZIndex = 15
 	modal.Parent = gui
 	armoryModal = modal
+	local modalScale = Instance.new("UIScale")
+	modalScale.Parent = modal
 	ToyTheme.StylePanel(modal, C.Mint, C.Bg, 0.08)
 	ToyTheme.AddScanlines(modal, 24)
 	ToyTheme.AddCornerTicks(modal, C.Mint, 5)
-	ToyTheme.AddHeaderSlab(modal, "> ARMORY // FIST_SKINS & SCRAP_SHOP", 28)
+	ToyTheme.AddHeaderSlab(modal, "> ARMORY // FIST_SKINS & SHOP", 28)
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.AnchorPoint = Vector2.new(1, 0)
@@ -102,28 +105,57 @@ function FistArmoryController.Init(ctx: InitContext)
 
 	local tabGachaBtn = Instance.new("TextButton")
 	tabGachaBtn.Position = UDim2.fromOffset(0, 0)
-	tabGachaBtn.Size = UDim2.fromOffset(210, 34)
-	tabGachaBtn.Font = ToyTheme.Fonts.Pixel
-	tabGachaBtn.TextSize = 13
-	tabGachaBtn.Text = "FIST GACHA & LOCKER"
+	tabGachaBtn.Size = UDim2.fromOffset(214, 34)
+	tabGachaBtn.Text = ""
 	tabGachaBtn.ZIndex = 16
 	tabGachaBtn.Parent = tabBar
 	ToyTheme.StylePanel(tabGachaBtn, C.Mint, C.Mint, 0)
 
+	local tabGachaIcon = ToyTheme.MakeIcon(tabGachaBtn, ToyTheme.Icons.Power, 20, UDim2.new(0, 8, 0.5, 0), 17, C.Ink)
+	tabGachaIcon.AnchorPoint = Vector2.new(0, 0.5)
+
+	local tabGachaLbl = Instance.new("TextLabel")
+	tabGachaLbl.Position = UDim2.fromOffset(32, 0)
+	tabGachaLbl.Size = UDim2.new(1, -38, 1, 0)
+	tabGachaLbl.BackgroundTransparency = 1
+	tabGachaLbl.Font = ToyTheme.Fonts.Pixel
+	tabGachaLbl.TextSize = 13
+	tabGachaLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tabGachaLbl.TextColor3 = C.Ink
+	tabGachaLbl.Text = "FIST SKINS"
+	tabGachaLbl.ZIndex = 17
+	tabGachaLbl.Parent = tabGachaBtn
+
 	local tabShopBtn = Instance.new("TextButton")
-	tabShopBtn.Position = UDim2.fromOffset(220, 0)
-	tabShopBtn.Size = UDim2.fromOffset(210, 34)
-	tabShopBtn.Font = ToyTheme.Fonts.Pixel
-	tabShopBtn.TextSize = 13
-	tabShopBtn.Text = "SCRAP SHOP (BUY/SELL)"
+	tabShopBtn.Position = UDim2.fromOffset(224, 0)
+	tabShopBtn.Size = UDim2.fromOffset(214, 34)
+	tabShopBtn.Text = ""
 	tabShopBtn.ZIndex = 16
 	tabShopBtn.Parent = tabBar
 	ToyTheme.StylePanel(tabShopBtn, C.Border, C.Bezel, 0)
 
+	local tabShopIcon = ToyTheme.MakeIcon(tabShopBtn, ToyTheme.Icons.Cash, 20, UDim2.new(0, 8, 0.5, 0), 17, C.Cream)
+	tabShopIcon.AnchorPoint = Vector2.new(0, 0.5)
+
+	local tabShopLbl = Instance.new("TextLabel")
+	tabShopLbl.Position = UDim2.fromOffset(32, 0)
+	tabShopLbl.Size = UDim2.new(1, -38, 1, 0)
+	tabShopLbl.BackgroundTransparency = 1
+	tabShopLbl.Font = ToyTheme.Fonts.Pixel
+	tabShopLbl.TextSize = 13
+	tabShopLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tabShopLbl.TextColor3 = C.Cream
+	tabShopLbl.Text = "SHOP & PASSES"
+	tabShopLbl.ZIndex = 17
+	tabShopLbl.Parent = tabShopBtn
+
+	local modalScrapIcon = ToyTheme.MakeIcon(tabBar, ToyTheme.Icons.Scrap, 20, UDim2.new(1, -240, 0.5, 0), 17)
+	modalScrapIcon.AnchorPoint = Vector2.new(1, 0.5)
+
 	local modalScrapLbl = Instance.new("TextLabel")
 	modalScrapLbl.AnchorPoint = Vector2.new(1, 0)
 	modalScrapLbl.Position = UDim2.new(1, 0, 0, 0)
-	modalScrapLbl.Size = UDim2.fromOffset(280, 34)
+	modalScrapLbl.Size = UDim2.fromOffset(236, 34)
 	modalScrapLbl.BackgroundTransparency = 1
 	modalScrapLbl.Font = ToyTheme.Fonts.Pixel
 	modalScrapLbl.TextSize = 15
@@ -331,7 +363,13 @@ function FistArmoryController.Init(ctx: InitContext)
 	local selectedSkinId: FistSkinConfig.FistSkinId = FistSkinConfig.DEFAULT_SKIN
 	local isRolling = false
 	local previewModel: Model? = nil
+	local previewCenterOffset: CFrame = CFrame.identity
 	local previewAngle = 0
+
+	local function computeCenterOffset(model: Model): (CFrame, Vector3)
+		local bboxCF, bboxSize = model:GetBoundingBox()
+		return model:GetPivot():ToObjectSpace(bboxCF), bboxSize
+	end
 
 	local function getRarityColor(rarity: FistSkinConfig.SkinRarity): Color3
 		local rgb = FistSkinConfig.RARITY_COLORS[rarity] or { 200, 200, 200 }
@@ -347,6 +385,7 @@ function FistArmoryController.Init(ctx: InitContext)
 			previewModel:Destroy()
 			previewModel = nil
 		end
+		previewCenterOffset = CFrame.identity
 		local folder = ReplicatedStorage:FindFirstChild("FistSkinModels")
 		local tmpl = if folder then folder:FindFirstChild(skinId) else nil
 		if tmpl and tmpl:IsA("Model") then
@@ -357,13 +396,71 @@ function FistArmoryController.Init(ctx: InitContext)
 					d.CanCollide = false
 				end
 			end
+			clone:PivotTo(CFrame.identity)
 			clone.Parent = vpWorld
+			local centerOffset, bboxSize = computeCenterOffset(clone)
+			previewCenterOffset = centerOffset
 			previewModel = clone
+			local radius = math.max(0.45, bboxSize.Magnitude * 0.5)
+			local dist = (radius / math.tan(math.rad(vpCam.FieldOfView * 0.5))) * 1.25
+			vpCam.CFrame = CFrame.lookAt(Vector3.new(dist * 0.52, dist * 0.24, -dist * 0.86), Vector3.zero)
+			clone:PivotTo(CFrame.Angles(0, previewAngle, 0) * centerOffset:Inverse())
 		end
 		local def = FistSkinConfig.SKINS[skinId]
 		if def then
 			vpStroke.Color = getRarityColor(def.Rarity)
 		end
+	end
+
+	local function createSkinBadgeIcon(parent: Instance, skinId: FistSkinConfig.FistSkinId, sizePx: number, pos: UDim2, zIdx: number)
+		local def = FistSkinConfig.SKINS[skinId]
+		local accentCol = if def then Color3.fromRGB(def.AccentRGB[1], def.AccentRGB[2], def.AccentRGB[3]) else C.Gold
+		local box = Instance.new("Frame")
+		box.Position = pos
+		box.Size = UDim2.fromOffset(sizePx, sizePx)
+		box.ZIndex = zIdx
+		box.Parent = parent
+		ToyTheme.StylePanel(box, accentCol, C.Track, 0)
+
+		local folder = ReplicatedStorage:FindFirstChild("FistSkinModels")
+		local tmpl = if folder then folder:FindFirstChild(skinId) else nil
+		if tmpl and tmpl:IsA("Model") then
+			local vp = Instance.new("ViewportFrame")
+			vp.Size = UDim2.fromScale(1, 1)
+			vp.BackgroundTransparency = 1
+			vp.Ambient = Color3.fromRGB(190, 200, 225)
+			vp.LightColor = Color3.fromRGB(255, 244, 220)
+			vp.LightDirection = Vector3.new(-1, -1.4, -1)
+			vp.ZIndex = zIdx + 1
+			vp.Parent = box
+
+			local wm = Instance.new("WorldModel")
+			wm.Parent = vp
+
+			local cam = Instance.new("Camera")
+			cam.FieldOfView = 42
+			cam.Parent = vp
+			vp.CurrentCamera = cam
+
+			local clone = tmpl:Clone()
+			for _, d in clone:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.Anchored = true
+					d.CanCollide = false
+				end
+			end
+			clone:PivotTo(CFrame.identity)
+			clone.Parent = wm
+			local centerOffset, bboxSize = computeCenterOffset(clone)
+			local radius = math.max(0.42, bboxSize.Magnitude * 0.5)
+			local dist = (radius / math.tan(math.rad(cam.FieldOfView * 0.5))) * 1.18
+			cam.CFrame = CFrame.lookAt(Vector3.new(dist * 0.52, dist * 0.24, -dist * 0.86), Vector3.zero)
+			clone:PivotTo(CFrame.Angles(0, math.rad(25), 0) * centerOffset:Inverse())
+		else
+			local ico = ToyTheme.MakeIcon(box, ToyTheme.Icons.Power, math.max(18, sizePx - 10), UDim2.fromScale(0.5, 0.5), zIdx + 1, accentCol)
+			ico.AnchorPoint = Vector2.new(0.5, 0.5)
+		end
+		return box
 	end
 
 	-- Locker Cards
@@ -379,17 +476,11 @@ function FistArmoryController.Init(ctx: InitContext)
 		card.Parent = lockerScroll
 		ToyTheme.StylePanel(card, rCol, C.Bezel, 0.06)
 
-		local swatch = Instance.new("Frame")
-		swatch.Position = UDim2.fromOffset(8, 8)
-		swatch.Size = UDim2.fromOffset(22, 22)
-		swatch.BackgroundColor3 = Color3.fromRGB(def.AccentRGB[1], def.AccentRGB[2], def.AccentRGB[3])
-		swatch.BorderSizePixel = 0
-		swatch.ZIndex = 18
-		swatch.Parent = card
+		createSkinBadgeIcon(card, sid, 42, UDim2.fromOffset(8, 8), 18)
 
 		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Position = UDim2.fromOffset(36, 6)
-		nameLbl.Size = UDim2.new(1, -44, 0, 22)
+		nameLbl.Position = UDim2.fromOffset(58, 6)
+		nameLbl.Size = UDim2.new(1, -66, 0, 22)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.Font = ToyTheme.Fonts.Pixel
 		nameLbl.TextSize = 13
@@ -405,8 +496,8 @@ function FistArmoryController.Init(ctx: InitContext)
 			else "STARTER"
 
 		local statusLbl = Instance.new("TextLabel")
-		statusLbl.Position = UDim2.fromOffset(8, 32)
-		statusLbl.Size = UDim2.new(1, -16, 0, 22)
+		statusLbl.Position = UDim2.fromOffset(58, 30)
+		statusLbl.Size = UDim2.new(1, -66, 0, 20)
 		statusLbl.BackgroundTransparency = 1
 		statusLbl.Font = ToyTheme.Fonts.Mono
 		statusLbl.TextSize = 12
@@ -441,11 +532,11 @@ function FistArmoryController.Init(ctx: InitContext)
 		lockerCards[sid] = { Card = card, StatusLbl = statusLbl, Btn = btn }
 	end
 
-	-- Shop Sections (Supply Items + Direct Skins + Sell Owned)
+	-- Clean Full-Width Shop (Gamepasses 2x2 + Next-Shift Supplies 3-Col)
 	local function addShopHeader(order: number, title: string, color: Color3)
 		local hdr = Instance.new("TextLabel")
 		hdr.LayoutOrder = order
-		hdr.Size = UDim2.new(1, -8, 0, 24)
+		hdr.Size = UDim2.new(1, -4, 0, 24)
 		hdr.BackgroundColor3 = C.Track
 		hdr.BorderSizePixel = 0
 		hdr.Font = ToyTheme.Fonts.Pixel
@@ -457,54 +548,116 @@ function FistArmoryController.Init(ctx: InitContext)
 		hdr.Parent = shopScroll
 	end
 
-	addShopHeader(0, "> FIST SKIN GACHA CAPSULE (ROLL IN SHOP!)", C.Mint)
+	addShopHeader(1, "> PERMANENT GAMEPASSES (ACTIVE EVERY SHIFT)", C.Gold)
 
-	local shopGachaCard = Instance.new("Frame")
-	shopGachaCard.LayoutOrder = 2
-	shopGachaCard.Size = UDim2.new(1, -8, 0, 82)
-	shopGachaCard.ZIndex = 17
-	shopGachaCard.Parent = shopScroll
-	ToyTheme.StylePanel(shopGachaCard, C.Mint, Color3.fromRGB(22, 42, 34), 0.06)
+	local passGridFrame = Instance.new("Frame")
+	passGridFrame.LayoutOrder = 2
+	passGridFrame.Size = UDim2.new(1, -4, 0, 232)
+	passGridFrame.BackgroundTransparency = 1
+	passGridFrame.ZIndex = 17
+	passGridFrame.Parent = shopScroll
 
-	local shopGachaTitle = Instance.new("TextLabel")
-	shopGachaTitle.Position = UDim2.fromOffset(10, 8)
-	shopGachaTitle.Size = UDim2.new(1, -172, 0, 22)
-	shopGachaTitle.BackgroundTransparency = 1
-	shopGachaTitle.Font = ToyTheme.Fonts.Pixel
-	shopGachaTitle.TextSize = 15
-	shopGachaTitle.TextXAlignment = Enum.TextXAlignment.Left
-	shopGachaTitle.TextColor3 = C.Mint
-	shopGachaTitle.Text = "SUMMON FIST SKIN CRATE"
-	shopGachaTitle.ZIndex = 18
-	shopGachaTitle.Parent = shopGachaCard
+	local passGridLayout = Instance.new("UIGridLayout")
+	passGridLayout.CellSize = UDim2.fromOffset(358, 110)
+	passGridLayout.CellPadding = UDim2.fromOffset(10, 10)
+	passGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	passGridLayout.Parent = passGridFrame
 
-	local shopRollStatusLbl = Instance.new("TextLabel")
-	shopRollStatusLbl.Position = UDim2.fromOffset(10, 32)
-	shopRollStatusLbl.Size = UDim2.new(1, -172, 0, 42)
-	shopRollStatusLbl.BackgroundTransparency = 1
-	shopRollStatusLbl.Font = ToyTheme.Fonts.Mono
-	shopRollStatusLbl.TextSize = 12
-	shopRollStatusLbl.TextWrapped = true
-	shopRollStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
-	shopRollStatusLbl.TextYAlignment = Enum.TextYAlignment.Top
-	shopRollStatusLbl.TextColor3 = C.Cream
-	shopRollStatusLbl.Text = "ROLL RANDOM SKIN (COMMON -> MYTHIC) | PITY 0/20"
-	shopRollStatusLbl.ZIndex = 18
-	shopRollStatusLbl.Parent = shopGachaCard
+	local passButtons: { [GamePassConfig.PassKey]: { Btn: TextButton, Col: Color3, Def: GamePassConfig.GamePassDef } } = {}
+	for idx, passKey in GamePassConfig.PASS_ORDER do
+		local def = GamePassConfig.PASSES[passKey]
+		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
+		local iconId = (ToyTheme.Icons :: { [string]: string })[def.IconKey] or ToyTheme.Icons.Power
 
-	local shopRollBtn = Instance.new("TextButton")
-	shopRollBtn.AnchorPoint = Vector2.new(1, 0.5)
-	shopRollBtn.Position = UDim2.new(1, -10, 0.5, 0)
-	shopRollBtn.Size = UDim2.fromOffset(146, 54)
-	shopRollBtn.Font = ToyTheme.Fonts.Pixel
-	shopRollBtn.TextSize = 13
-	shopRollBtn.TextColor3 = C.Ink
-	shopRollBtn.Text = string.format("ROLL (%d)", FistSkinConfig.ROLL_COST)
-	shopRollBtn.ZIndex = 18
-	shopRollBtn.Parent = shopGachaCard
-	ToyTheme.StylePanel(shopRollBtn, C.Ink, C.Mint, 0)
+		local card = Instance.new("Frame")
+		card.Name = "GamePassCard_" .. passKey
+		card.LayoutOrder = idx
+		card.ZIndex = 17
+		card.Parent = passGridFrame
+		ToyTheme.StylePanel(card, col, C.Bezel, 0.06)
 
-	addShopHeader(5, "> NEXT-SHIFT SUPPLIES (USE LOBBY SCRAP)", C.Gold)
+		local iconBox = Instance.new("Frame")
+		iconBox.Position = UDim2.fromOffset(10, 10)
+		iconBox.Size = UDim2.fromOffset(48, 48)
+		iconBox.ZIndex = 18
+		iconBox.Parent = card
+		ToyTheme.StylePanel(iconBox, col, C.Track, 0)
+		local pIcon = ToyTheme.MakeIcon(iconBox, iconId, 34, UDim2.fromScale(0.5, 0.5), 19, col)
+		pIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+
+		local tLbl = Instance.new("TextLabel")
+		tLbl.Position = UDim2.fromOffset(66, 8)
+		tLbl.Size = UDim2.new(1, -152, 0, 20)
+		tLbl.BackgroundTransparency = 1
+		tLbl.Font = ToyTheme.Fonts.Pixel
+		tLbl.TextSize = 14
+		tLbl.TextXAlignment = Enum.TextXAlignment.Left
+		tLbl.TextColor3 = col
+		tLbl.Text = def.Name
+		tLbl.ZIndex = 18
+		tLbl.Parent = card
+
+		local tagLbl = Instance.new("TextLabel")
+		tagLbl.AnchorPoint = Vector2.new(1, 0)
+		tagLbl.Position = UDim2.new(1, -10, 0, 10)
+		tagLbl.Size = UDim2.fromOffset(78, 16)
+		tagLbl.BackgroundTransparency = 1
+		tagLbl.Font = ToyTheme.Fonts.Mono
+		tagLbl.TextSize = 11
+		tagLbl.TextXAlignment = Enum.TextXAlignment.Right
+		tagLbl.TextColor3 = C.Gold
+		tagLbl.Text = "PERMANENT"
+		tagLbl.ZIndex = 18
+		tagLbl.Parent = card
+
+		local dLbl = Instance.new("TextLabel")
+		dLbl.Position = UDim2.fromOffset(66, 30)
+		dLbl.Size = UDim2.new(1, -76, 0, 34)
+		dLbl.BackgroundTransparency = 1
+		dLbl.Font = ToyTheme.Fonts.Mono
+		dLbl.TextSize = 12
+		dLbl.TextWrapped = true
+		dLbl.TextXAlignment = Enum.TextXAlignment.Left
+		dLbl.TextYAlignment = Enum.TextYAlignment.Top
+		dLbl.TextColor3 = C.Cream
+		dLbl.Text = def.Summary
+		dLbl.ZIndex = 18
+		dLbl.Parent = card
+
+		local buyBtn = Instance.new("TextButton")
+		buyBtn.AnchorPoint = Vector2.new(1, 1)
+		buyBtn.Position = UDim2.new(1, -10, 1, -8)
+		buyBtn.Size = UDim2.fromOffset(162, 30)
+		buyBtn.Font = ToyTheme.Fonts.Pixel
+		buyBtn.TextSize = 12
+		buyBtn.TextColor3 = C.Ink
+		buyBtn.Text = string.format("BUY R$ %d", def.PriceRobux)
+		buyBtn.ZIndex = 18
+		buyBtn.Parent = card
+		ToyTheme.StylePanel(buyBtn, C.Ink, col, 0)
+
+		buyBtn.Activated:Connect(function()
+			ctx.PlaySound("rbxassetid://9114057128", 0.18, 1.05)
+			Network.PromptGamePass.send(passKey)
+		end)
+
+		passButtons[passKey] = { Btn = buyBtn, Col = col, Def = def }
+	end
+
+	addShopHeader(10, "> NEXT-SHIFT SUPPLIES (BUY WITH LOBBY SCRAP)", C.Cyan)
+
+	local boostGridFrame = Instance.new("Frame")
+	boostGridFrame.LayoutOrder = 12
+	boostGridFrame.Size = UDim2.new(1, -4, 0, 146)
+	boostGridFrame.BackgroundTransparency = 1
+	boostGridFrame.ZIndex = 17
+	boostGridFrame.Parent = shopScroll
+
+	local boostGridLayout = Instance.new("UIGridLayout")
+	boostGridLayout.CellSize = UDim2.fromOffset(235, 140)
+	boostGridLayout.CellPadding = UDim2.fromOffset(10, 8)
+	boostGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	boostGridLayout.Parent = boostGridFrame
 
 	local shopItemButtons: { [FistSkinConfig.ShopItemId]: { Btn: TextButton, StockLbl: TextLabel } } = {}
 	for idx, itemId in FistSkinConfig.SHOP_ITEM_ORDER do
@@ -512,27 +665,51 @@ function FistArmoryController.Init(ctx: InitContext)
 		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
 
 		local row = Instance.new("Frame")
-		row.LayoutOrder = 10 + idx
-		row.Size = UDim2.new(1, -8, 0, 68)
+		row.LayoutOrder = idx
 		row.ZIndex = 17
-		row.Parent = shopScroll
+		row.Parent = boostGridFrame
 		ToyTheme.StylePanel(row, col, C.Bezel, 0.06)
 
+		local iconBox = Instance.new("Frame")
+		iconBox.Position = UDim2.fromOffset(8, 8)
+		iconBox.Size = UDim2.fromOffset(38, 38)
+		iconBox.ZIndex = 18
+		iconBox.Parent = row
+		ToyTheme.StylePanel(iconBox, col, C.Track, 0)
+		local itemIconId = if itemId == "ShiftFloat"
+			then ToyTheme.Icons.Cash
+			elseif itemId == "LuckyCharm" then ToyTheme.Icons.Magnet
+			else ToyTheme.Icons.Power
+		local itemIcon = ToyTheme.MakeIcon(iconBox, itemIconId, 28, UDim2.fromScale(0.5, 0.5), 19)
+		itemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+
 		local tLbl = Instance.new("TextLabel")
-		tLbl.Position = UDim2.fromOffset(10, 6)
-		tLbl.Size = UDim2.new(1, -150, 0, 22)
+		tLbl.Position = UDim2.fromOffset(52, 8)
+		tLbl.Size = UDim2.new(1, -60, 0, 18)
 		tLbl.BackgroundTransparency = 1
 		tLbl.Font = ToyTheme.Fonts.Pixel
-		tLbl.TextSize = 14
+		tLbl.TextSize = 13
 		tLbl.TextXAlignment = Enum.TextXAlignment.Left
 		tLbl.TextColor3 = col
-		tLbl.Text = string.format("%s [%s]", def.Name, def.Tag)
+		tLbl.Text = def.Name
 		tLbl.ZIndex = 18
 		tLbl.Parent = row
 
+		local stockLbl = Instance.new("TextLabel")
+		stockLbl.Position = UDim2.fromOffset(52, 27)
+		stockLbl.Size = UDim2.new(1, -60, 0, 16)
+		stockLbl.BackgroundTransparency = 1
+		stockLbl.Font = ToyTheme.Fonts.Mono
+		stockLbl.TextSize = 11
+		stockLbl.TextXAlignment = Enum.TextXAlignment.Left
+		stockLbl.TextColor3 = C.Gold
+		stockLbl.Text = "STOCK: 0/" .. tostring(def.MaxStock)
+		stockLbl.ZIndex = 18
+		stockLbl.Parent = row
+
 		local dLbl = Instance.new("TextLabel")
-		dLbl.Position = UDim2.fromOffset(10, 28)
-		dLbl.Size = UDim2.new(1, -150, 0, 34)
+		dLbl.Position = UDim2.fromOffset(8, 52)
+		dLbl.Size = UDim2.new(1, -16, 0, 44)
 		dLbl.BackgroundTransparency = 1
 		dLbl.Font = ToyTheme.Fonts.Mono
 		dLbl.TextSize = 12
@@ -544,23 +721,9 @@ function FistArmoryController.Init(ctx: InitContext)
 		dLbl.ZIndex = 18
 		dLbl.Parent = row
 
-		local stockLbl = Instance.new("TextLabel")
-		stockLbl.AnchorPoint = Vector2.new(1, 0)
-		stockLbl.Position = UDim2.new(1, -10, 0, 6)
-		stockLbl.Size = UDim2.fromOffset(124, 18)
-		stockLbl.BackgroundTransparency = 1
-		stockLbl.Font = ToyTheme.Fonts.Mono
-		stockLbl.TextSize = 11
-		stockLbl.TextXAlignment = Enum.TextXAlignment.Right
-		stockLbl.TextColor3 = C.Gold
-		stockLbl.Text = "STOCK: 0/" .. tostring(def.MaxStock)
-		stockLbl.ZIndex = 18
-		stockLbl.Parent = row
-
 		local buyBtn = Instance.new("TextButton")
-		buyBtn.AnchorPoint = Vector2.new(1, 0)
-		buyBtn.Position = UDim2.new(1, -10, 0, 28)
-		buyBtn.Size = UDim2.fromOffset(124, 32)
+		buyBtn.Position = UDim2.fromOffset(8, 100)
+		buyBtn.Size = UDim2.new(1, -16, 0, 32)
 		buyBtn.Font = ToyTheme.Fonts.Pixel
 		buyBtn.TextSize = 12
 		buyBtn.TextColor3 = C.Ink
@@ -577,137 +740,19 @@ function FistArmoryController.Init(ctx: InitContext)
 		shopItemButtons[itemId] = { Btn = buyBtn, StockLbl = stockLbl }
 	end
 
-	addShopHeader(30, "> DIRECT ARMORY STORE (BUY FIST SKINS)", C.Cyan)
-
-	local directSkinButtons: { [FistSkinConfig.FistSkinId]: TextButton } = {}
-	for idx, sid in FistSkinConfig.SKIN_ORDER do
-		local def = FistSkinConfig.SKINS[sid]
-		if def.ShopCost then
-			local rCol = getRarityColor(def.Rarity)
-			local row = Instance.new("Frame")
-			row.LayoutOrder = 40 + idx
-			row.Size = UDim2.new(1, -8, 0, 60)
-			row.ZIndex = 17
-			row.Parent = shopScroll
-			ToyTheme.StylePanel(row, rCol, C.Bezel, 0.06)
-
-			local tLbl = Instance.new("TextLabel")
-			tLbl.Position = UDim2.fromOffset(10, 6)
-			tLbl.Size = UDim2.new(1, -210, 0, 22)
-			tLbl.BackgroundTransparency = 1
-			tLbl.Font = ToyTheme.Fonts.Pixel
-			tLbl.TextSize = 14
-			tLbl.TextXAlignment = Enum.TextXAlignment.Left
-			tLbl.TextColor3 = rCol
-			tLbl.Text = if def.ShopExclusive then def.Name .. " [EXCLUSIVE]" else def.Name
-			tLbl.ZIndex = 18
-			tLbl.Parent = row
-
-			local dLbl = Instance.new("TextLabel")
-			dLbl.Position = UDim2.fromOffset(10, 28)
-			dLbl.Size = UDim2.new(1, -210, 0, 26)
-			dLbl.BackgroundTransparency = 1
-			dLbl.Font = ToyTheme.Fonts.Mono
-			dLbl.TextSize = 11
-			dLbl.TextWrapped = true
-			dLbl.TextXAlignment = Enum.TextXAlignment.Left
-			dLbl.TextColor3 = C.Cream
-			dLbl.Text = def.Description
-			dLbl.ZIndex = 18
-			dLbl.Parent = row
-
-			local viewBtn = Instance.new("TextButton")
-			viewBtn.AnchorPoint = Vector2.new(1, 0.5)
-			viewBtn.Position = UDim2.new(1, -134, 0.5, 0)
-			viewBtn.Size = UDim2.fromOffset(60, 34)
-			viewBtn.Font = ToyTheme.Fonts.Mono
-			viewBtn.TextSize = 11
-			viewBtn.TextColor3 = C.Cream
-			viewBtn.Text = "3D"
-			viewBtn.ZIndex = 18
-			viewBtn.Parent = row
-			ToyTheme.StylePanel(viewBtn, C.Border, C.Track, 0)
-			viewBtn.Activated:Connect(function()
-				selectedSkinId = sid
-				setPreviewModel(sid)
-			end)
-
-			local buyBtn = Instance.new("TextButton")
-			buyBtn.AnchorPoint = Vector2.new(1, 0.5)
-			buyBtn.Position = UDim2.new(1, -10, 0.5, 0)
-			buyBtn.Size = UDim2.fromOffset(118, 34)
-			buyBtn.Font = ToyTheme.Fonts.Pixel
-			buyBtn.TextSize = 12
-			buyBtn.TextColor3 = C.Ink
-			buyBtn.Text = string.format("BUY (%d)", def.ShopCost)
-			buyBtn.ZIndex = 18
-			buyBtn.Parent = row
-			ToyTheme.StylePanel(buyBtn, C.Ink, C.Gold, 0)
-			buyBtn.Activated:Connect(function()
-				selectedSkinId = sid
-				setPreviewModel(sid)
-				ctx.PlaySound("rbxassetid://9114057128", 0.18, 1.0)
-				Network.BuyFistSkin.send(sid)
-			end)
-
-			directSkinButtons[sid] = buyBtn
-		end
-	end
-
-	addShopHeader(70, "> SALVAGE COUNTER (SELL OWNED SKINS FOR SCRAP)", C.Alert)
-
-	local sellRows: { [FistSkinConfig.FistSkinId]: { Row: Frame, Btn: TextButton } } = {}
-	for idx, sid in FistSkinConfig.SKIN_ORDER do
-		local def = FistSkinConfig.SKINS[sid]
-		if def.SalvageScrap > 0 then
-			local rCol = getRarityColor(def.Rarity)
-			local row = Instance.new("Frame")
-			row.LayoutOrder = 80 + idx
-			row.Size = UDim2.new(1, -8, 0, 50)
-			row.ZIndex = 17
-			row.Parent = shopScroll
-			ToyTheme.StylePanel(row, rCol, C.Bezel, 0.06)
-
-			local tLbl = Instance.new("TextLabel")
-			tLbl.Position = UDim2.fromOffset(10, 14)
-			tLbl.Size = UDim2.new(1, -150, 0, 22)
-			tLbl.BackgroundTransparency = 1
-			tLbl.Font = ToyTheme.Fonts.Pixel
-			tLbl.TextSize = 13
-			tLbl.TextXAlignment = Enum.TextXAlignment.Left
-			tLbl.TextColor3 = rCol
-			tLbl.Text = string.format("%s (%s)", def.Name, string.upper(def.Rarity))
-			tLbl.ZIndex = 18
-			tLbl.Parent = row
-
-			local sellBtn = Instance.new("TextButton")
-			sellBtn.AnchorPoint = Vector2.new(1, 0.5)
-			sellBtn.Position = UDim2.new(1, -10, 0.5, 0)
-			sellBtn.Size = UDim2.fromOffset(124, 32)
-			sellBtn.Font = ToyTheme.Fonts.Pixel
-			sellBtn.TextSize = 12
-			sellBtn.TextColor3 = C.Cream
-			sellBtn.Text = string.format("SELL +%d", def.SalvageScrap)
-			sellBtn.ZIndex = 18
-			sellBtn.Parent = row
-			ToyTheme.StylePanel(sellBtn, C.Alert, C.Track, 0)
-			sellBtn.Activated:Connect(function()
-				ctx.PlaySound("rbxassetid://9114057128", 0.18, 0.85)
-				Network.SellFistSkin.send(sid)
-			end)
-
-			sellRows[sid] = { Row = row, Btn = sellBtn }
-		end
-	end
-
 	local function setTab(tab: "Gacha" | "Shop")
 		activeTab = tab
+		leftPane.Visible = (tab == "Gacha")
+		rightContainer.Position = if tab == "Gacha" then UDim2.fromOffset(274, 76) else UDim2.fromOffset(14, 76)
+		rightContainer.Size = if tab == "Gacha" then UDim2.new(1, -288, 0, 450) else UDim2.new(1, -28, 0, 450)
 		lockerScroll.Visible = (tab == "Gacha")
 		shopScroll.Visible = (tab == "Shop")
 		tabGachaBtn.BackgroundColor3 = if tab == "Gacha" then C.Mint else C.Bezel
-		tabGachaBtn.TextColor3 = if tab == "Gacha" then C.Ink else C.Cream
+		tabGachaLbl.TextColor3 = if tab == "Gacha" then C.Ink else C.Cream
+		tabGachaIcon.ImageColor3 = if tab == "Gacha" then C.Ink else C.Mint
 		tabShopBtn.BackgroundColor3 = if tab == "Shop" then C.Cyan else C.Bezel
-		tabShopBtn.TextColor3 = if tab == "Shop" then C.Ink else C.Cream
+		tabShopLbl.TextColor3 = if tab == "Shop" then C.Ink else C.Cream
+		tabShopIcon.ImageColor3 = if tab == "Shop" then C.Ink else C.Cyan
 	end
 
 	local function refreshUI()
@@ -721,9 +766,6 @@ function FistArmoryController.Init(ctx: InitContext)
 			rollBtn.Text = string.format("ROLL SKIN (%d SCRAP)", FistSkinConfig.ROLL_COST)
 			rollBtn.BackgroundColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Mint else C.Track
 			rollBtn.TextColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Ink else C.Cream
-			shopRollBtn.Text = string.format("ROLL (%d)", FistSkinConfig.ROLL_COST)
-			shopRollBtn.BackgroundColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Mint else C.Track
-			shopRollBtn.TextColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Ink else C.Cream
 		end
 
 		-- Selected Preview Panel
@@ -810,27 +852,25 @@ function FistArmoryController.Init(ctx: InitContext)
 			end
 		end
 
-		-- Update Direct Skin Buttons & Sell Rows
-		for sid, btn in directSkinButtons do
-			local def = FistSkinConfig.SKINS[sid]
-			local owned = isSkinOwned(sid)
-			if equipped == sid then
-				btn.Text = "EQUIPPED"
-				btn.BackgroundColor3 = C.Track
-				btn.TextColor3 = C.Mint
-			elseif owned then
-				btn.Text = "> EQUIP"
-				btn.BackgroundColor3 = C.Mint
-				btn.TextColor3 = C.Ink
-			elseif def.ShopCost then
-				btn.Text = string.format("BUY (%d)", def.ShopCost)
-				btn.BackgroundColor3 = if scrap >= def.ShopCost then C.Gold else C.Track
-				btn.TextColor3 = if scrap >= def.ShopCost then C.Ink else C.Cream
+		-- Update Gamepasses
+		for _, passKey in GamePassConfig.PASS_ORDER do
+			local refs = passButtons[passKey]
+			if refs then
+				local owned = GamePassConfig.IsOwned(player, passKey)
+				if owned then
+					refs.Btn.Text = "OWNED"
+					refs.Btn.BackgroundColor3 = C.Track
+					refs.Btn.TextColor3 = C.Mint
+				elseif refs.Def.PassId <= 0 then
+					refs.Btn.Text = string.format("R$ %d (SOON)", refs.Def.PriceRobux)
+					refs.Btn.BackgroundColor3 = C.Track
+					refs.Btn.TextColor3 = C.Gold
+				else
+					refs.Btn.Text = string.format("BUY R$ %d", refs.Def.PriceRobux)
+					refs.Btn.BackgroundColor3 = refs.Col
+					refs.Btn.TextColor3 = C.Ink
+				end
 			end
-		end
-
-		for sid, refs in sellRows do
-			refs.Row.Visible = isSkinOwned(sid)
 		end
 	end
 
@@ -903,12 +943,8 @@ function FistArmoryController.Init(ctx: InitContext)
 		isRolling = true
 		rollBtn.Text = "ROLLING..."
 		rollBtn.BackgroundColor3 = C.Amber
-		shopRollBtn.Text = "ROLLING..."
-		shopRollBtn.BackgroundColor3 = C.Amber
 		rollStatusLbl.Text = "> SPINNING ARMORY CAPSULE..."
 		rollStatusLbl.TextColor3 = C.Amber
-		shopRollStatusLbl.Text = "> SPINNING ARMORY CAPSULE..."
-		shopRollStatusLbl.TextColor3 = C.Amber
 		ctx.PlaySound("rbxassetid://9114057128", 0.22, 1.0)
 		Network.RollFistSkin.send(nil)
 		cleanup:Add(task.delay(3.5, function()
@@ -921,7 +957,6 @@ function FistArmoryController.Init(ctx: InitContext)
 	end
 
 	rollBtn.Activated:Connect(triggerRollSkin)
-	shopRollBtn.Activated:Connect(triggerRollSkin)
 
 	cleanup:Add(Network.FistSkinRolled.listen(function(data)
 		if not gui.Parent then
@@ -938,7 +973,6 @@ function FistArmoryController.Init(ctx: InitContext)
 
 		isRolling = true
 		rollBtn.Text = "OPENING..."
-		shopRollBtn.Text = "OPENING..."
 
 		local pool = {}
 		for _, sid in FistSkinConfig.SKIN_ORDER do
@@ -951,7 +985,6 @@ function FistArmoryController.Init(ctx: InitContext)
 			setPreviewModel(pick)
 			local scanMsg = "> SCANNING: " .. FistSkinConfig.SKINS[pick].Name
 			rollStatusLbl.Text = scanMsg
-			shopRollStatusLbl.Text = scanMsg
 			ctx.PlaySound("rbxassetid://9114057128", 0.14, 0.9 + step * 0.03)
 			task.wait(0.05 + step * 0.018)
 			if not gui.Parent then
@@ -963,17 +996,14 @@ function FistArmoryController.Init(ctx: InitContext)
 		setPreviewModel(targetId)
 		local rCol = getRarityColor(winDef.Rarity)
 		rollStatusLbl.TextColor3 = rCol
-		shopRollStatusLbl.TextColor3 = rCol
 		if data.IsNew then
 			local winMsg = string.format("UNLOCKED [%s] %s!", string.upper(winDef.Rarity), winDef.Name)
 			rollStatusLbl.Text = winMsg
-			shopRollStatusLbl.Text = winMsg .. " (EQUIPPED)"
 			ctx.ShowToast("NEW FIST SKIN: " .. winDef.Name .. "!", false)
 			ctx.PlaySound("rbxassetid://6586979979", 0.28, 1.05)
 		else
 			local dupeMsg = string.format("DUPE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap)
 			rollStatusLbl.Text = dupeMsg
-			shopRollStatusLbl.Text = dupeMsg
 			ctx.ShowToast(string.format("DUPLICATE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap), false)
 			ctx.PlaySound("rbxassetid://134602992766192", 0.25, 1.0)
 		end
@@ -991,6 +1021,9 @@ function FistArmoryController.Init(ctx: InitContext)
 		"QueuedShiftLuck",
 		"QueuedShiftBattery",
 	}
+	for _, passKey in GamePassConfig.PASS_ORDER do
+		table.insert(watched, GamePassConfig.AttrName(passKey))
+	end
 	for _, sid in FistSkinConfig.SKIN_ORDER do
 		table.insert(watched, "Skin_" .. sid)
 	end
@@ -1034,11 +1067,16 @@ function FistArmoryController.Init(ctx: InitContext)
 		end
 	end), true, "FistPromptWait")
 
-	local showcaseBasePivots: { [Model]: CFrame } = {}
+	local showcaseBaseCenters: { [Model]: CFrame } = {}
+	local showcaseCenterOffsets: { [Model]: CFrame } = {}
 	cleanup:Add(RunService.RenderStepped:Connect(function(dt: number)
 		previewAngle += dt * 1.15
 		if modal.Visible and previewModel then
-			previewModel:PivotTo(CFrame.new(0, math.sin(previewAngle * 1.6) * 0.04, 0) * CFrame.Angles(0, previewAngle, 0))
+			previewModel:PivotTo(
+				CFrame.new(0, math.sin(previewAngle * 1.6) * 0.04, 0)
+					* CFrame.Angles(0, previewAngle, 0)
+					* previewCenterOffset:Inverse()
+			)
 		end
 
 		local lw = workspace:FindFirstChild("LobbyWorld")
@@ -1046,12 +1084,21 @@ function FistArmoryController.Init(ctx: InitContext)
 		if fs then
 			for _, child in fs:GetChildren() do
 				if child:IsA("Model") and child:GetAttribute("SpinShowcase") == true then
-					local baseCF = showcaseBasePivots[child]
-					if not baseCF then
-						baseCF = child:GetPivot()
-						showcaseBasePivots[child] = baseCF
+					local baseCenterCF = showcaseBaseCenters[child]
+					local centerOffset = showcaseCenterOffsets[child]
+					if not baseCenterCF or not centerOffset then
+						local offset, _ = computeCenterOffset(child)
+						baseCenterCF = child:GetPivot() * offset
+						centerOffset = offset
+						showcaseBaseCenters[child] = baseCenterCF
+						showcaseCenterOffsets[child] = centerOffset
 					end
-					child:PivotTo(baseCF * CFrame.new(0, math.sin(previewAngle * 1.5) * 0.12, 0) * CFrame.Angles(0, previewAngle * 0.9, 0))
+					local baseRot = baseCenterCF - baseCenterCF.Position
+					local bobY = math.sin(previewAngle * 1.5) * 0.12
+					local targetCenterCF = CFrame.new(baseCenterCF.Position + Vector3.new(0, bobY, 0))
+						* CFrame.Angles(0, previewAngle * 0.9, 0)
+						* baseRot
+					child:PivotTo(targetCenterCF * centerOffset:Inverse())
 				end
 			end
 		end

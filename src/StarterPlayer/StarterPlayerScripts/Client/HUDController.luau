@@ -12,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
+local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
@@ -127,6 +128,205 @@ local function computeIsTouch(): boolean
 	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
 		or not UserInputService.MouseEnabled
 		or shortSide < 520
+end
+
+local function centerAndFrameViewportModel(tmpl: Model, wm: WorldModel, cam: Camera)
+	local clone = tmpl:Clone()
+	for _, d in clone:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+		end
+	end
+	clone:PivotTo(CFrame.identity)
+	clone.Parent = wm
+	local bboxCF, bboxSize = clone:GetBoundingBox()
+	local centerOffset = clone:GetPivot():ToObjectSpace(bboxCF)
+	local radius = math.max(0.42, bboxSize.Magnitude * 0.5)
+	local dist = (radius / math.tan(math.rad(cam.FieldOfView * 0.5))) * 1.18
+	cam.CFrame = CFrame.lookAt(Vector3.new(dist * 0.52, dist * 0.24, -dist * 0.86), Vector3.zero)
+	clone:PivotTo(CFrame.Angles(0, math.rad(25), 0) * centerOffset:Inverse())
+end
+
+local PASS_ICON_MAP: { [string]: string } = {
+	Magnet = RetroTheme.Icons.Magnet,
+	Cash = RetroTheme.Icons.Cash,
+	Power = RetroTheme.Icons.Power,
+	Compactor = RetroTheme.Icons.Compactor,
+}
+
+local function buildPassesPanel(shopModal: Frame): (Frame, () -> ())
+	local C = RetroTheme.Colors
+	local panel = Instance.new("Frame")
+	panel.Name = "PassesPanel"
+	panel.Size = UDim2.new(1, -24, 1, -74)
+	panel.Position = UDim2.fromOffset(12, 68)
+	panel.BackgroundTransparency = 1
+	panel.Visible = false
+	panel.ZIndex = 13
+	panel.Parent = shopModal
+
+	local banner = Instance.new("Frame")
+	banner.Size = UDim2.new(1, 0, 0, 52)
+	banner.ZIndex = 14
+	banner.Parent = panel
+	RetroTheme.StylePanel(banner, C.Cash, C.Track, 0.08)
+
+	local bannerIcon = makePixelIcon(banner, RetroTheme.Icons.Cash, 30, UDim2.fromOffset(12, 11), 15)
+	bannerIcon.ImageColor3 = C.Cash
+
+	local bannerTitle = Instance.new("TextLabel")
+	bannerTitle.Position = UDim2.fromOffset(50, 6)
+	bannerTitle.Size = UDim2.new(1, -60, 0, 20)
+	bannerTitle.BackgroundTransparency = 1
+	bannerTitle.Font = RetroTheme.Fonts.Pixel
+	bannerTitle.TextSize = 15
+	bannerTitle.TextXAlignment = Enum.TextXAlignment.Left
+	bannerTitle.TextColor3 = C.Cash
+	bannerTitle.Text = "PERMANENT GAMEPASSES // ACTIVE EVERY SHIFT"
+	bannerTitle.ZIndex = 15
+	bannerTitle.Parent = banner
+
+	local bannerDesc = Instance.new("TextLabel")
+	bannerDesc.Position = UDim2.fromOffset(50, 26)
+	bannerDesc.Size = UDim2.new(1, -60, 0, 20)
+	bannerDesc.BackgroundTransparency = 1
+	bannerDesc.Font = RetroTheme.Fonts.Mono
+	bannerDesc.TextSize = 12
+	bannerDesc.TextXAlignment = Enum.TextXAlignment.Left
+	bannerDesc.TextColor3 = C.Bright
+	bannerDesc.Text = "One-time unlock synced across Lobby & Scrap Yard. Instant perk boost!"
+	bannerDesc.ZIndex = 15
+	bannerDesc.Parent = banner
+
+	local grid = Instance.new("Frame")
+	grid.Position = UDim2.fromOffset(0, 62)
+	grid.Size = UDim2.new(1, 0, 1, -62)
+	grid.BackgroundTransparency = 1
+	grid.ZIndex = 13
+	grid.Parent = panel
+
+	local layout = Instance.new("UIGridLayout")
+	layout.CellSize = UDim2.fromOffset(334, 160)
+	layout.CellPadding = UDim2.fromOffset(12, 12)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = grid
+
+	local passCards: { [GamePassConfig.PassKey]: { Btn: TextButton, Stroke: UIStroke, Col: Color3, Def: GamePassConfig.GamePassDef } } = {}
+	for idx, passKey in GamePassConfig.PASS_ORDER do
+		local def = GamePassConfig.PASSES[passKey]
+		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
+
+		local card = Instance.new("Frame")
+		card.Name = "IngamePassCard_" .. passKey
+		card.LayoutOrder = idx
+		card.ZIndex = 14
+		card.Parent = grid
+		RetroTheme.StylePanel(card, col, C.Bezel, 0.12)
+
+		local iconBox = Instance.new("Frame")
+		iconBox.Position = UDim2.fromOffset(10, 10)
+		iconBox.Size = UDim2.fromOffset(44, 44)
+		iconBox.ZIndex = 15
+		iconBox.Parent = card
+		RetroTheme.StylePanel(iconBox, col, C.Track, 0.08)
+
+		local ico = makePixelIcon(iconBox, PASS_ICON_MAP[def.IconKey] or RetroTheme.Icons.Power, 30, UDim2.fromScale(0.5, 0.5), 16)
+		ico.AnchorPoint = Vector2.new(0.5, 0.5)
+		ico.ImageColor3 = col
+
+		local title = Instance.new("TextLabel")
+		title.Position = UDim2.fromOffset(62, 10)
+		title.Size = UDim2.new(1, -148, 0, 22)
+		title.BackgroundTransparency = 1
+		title.Font = RetroTheme.Fonts.Pixel
+		title.TextSize = 15
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.TextColor3 = col
+		title.Text = def.Name
+		title.ZIndex = 15
+		title.Parent = card
+
+		local tag = Instance.new("TextLabel")
+		tag.AnchorPoint = Vector2.new(1, 0)
+		tag.Position = UDim2.new(1, -10, 0, 12)
+		tag.Size = UDim2.fromOffset(80, 18)
+		tag.BackgroundTransparency = 1
+		tag.Font = RetroTheme.Fonts.Mono
+		tag.TextSize = 11
+		tag.TextXAlignment = Enum.TextXAlignment.Right
+		tag.TextColor3 = C.Amber
+		tag.Text = "PERMANENT"
+		tag.ZIndex = 15
+		tag.Parent = card
+
+		local desc = Instance.new("TextLabel")
+		desc.Position = UDim2.fromOffset(62, 34)
+		desc.Size = UDim2.new(1, -72, 0, 72)
+		desc.BackgroundTransparency = 1
+		desc.Font = RetroTheme.Fonts.Mono
+		desc.TextSize = 13
+		desc.TextWrapped = true
+		desc.TextXAlignment = Enum.TextXAlignment.Left
+		desc.TextYAlignment = Enum.TextYAlignment.Top
+		desc.TextColor3 = C.Bright
+		desc.Text = def.Summary
+		desc.ZIndex = 15
+		desc.Parent = card
+
+		local buyBtn = Instance.new("TextButton")
+		buyBtn.Position = UDim2.fromOffset(10, 112)
+		buyBtn.Size = UDim2.new(1, -20, 0, 36)
+		buyBtn.BackgroundColor3 = col
+		buyBtn.BorderSizePixel = 0
+		buyBtn.AutoButtonColor = false
+		buyBtn.Font = RetroTheme.Fonts.Pixel
+		buyBtn.TextSize = 14
+		buyBtn.TextColor3 = C.Ink
+		buyBtn.Text = string.format("> BUY R$ %d", def.PriceRobux)
+		buyBtn.ZIndex = 15
+		buyBtn.Parent = card
+
+		local buyStroke = Instance.new("UIStroke")
+		buyStroke.Thickness = 2
+		buyStroke.Color = C.Bright
+		buyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		buyStroke.Parent = buyBtn
+
+		buyBtn.Activated:Connect(function()
+			SfxPlayer.Play("UiClick")
+			Network.PromptGamePass.send({ id = passKey })
+		end)
+
+		passCards[passKey] = { Btn = buyBtn, Stroke = buyStroke, Col = col, Def = def }
+	end
+
+	local function refreshPasses()
+		for _, passKey in GamePassConfig.PASS_ORDER do
+			local refs = passCards[passKey]
+			if refs then
+				local owned = GamePassConfig.IsOwned(localPlayer, passKey)
+				if owned then
+					refs.Btn.Text = "> OWNED (ACTIVE)"
+					refs.Btn.BackgroundColor3 = C.Track
+					refs.Btn.TextColor3 = C.Cash
+					refs.Stroke.Color = C.Cash
+				elseif refs.Def.PassId <= 0 then
+					refs.Btn.Text = string.format("> R$ %d (SOON)", refs.Def.PriceRobux)
+					refs.Btn.BackgroundColor3 = C.Track
+					refs.Btn.TextColor3 = C.Amber
+					refs.Stroke.Color = C.Amber
+				else
+					refs.Btn.Text = string.format("> BUY R$ %d", refs.Def.PriceRobux)
+					refs.Btn.BackgroundColor3 = refs.Col
+					refs.Btn.TextColor3 = C.Ink
+					refs.Stroke.Color = C.Bright
+				end
+			end
+		end
+	end
+
+	return panel, refreshPasses
 end
 
 function HUDController.Init()
@@ -673,22 +873,72 @@ function HUDController.Init()
 	local summaryStatsLbl = Instance.new("TextLabel")
 	summaryStatsLbl.Name = "SummaryStats"
 	summaryStatsLbl.Position = UDim2.fromOffset(14, 34)
-	summaryStatsLbl.Size = UDim2.new(1, -28, 0, 44)
+	summaryStatsLbl.Size = UDim2.new(1, -28, 0, 24)
 	summaryStatsLbl.BackgroundColor3 = C.Track
 	summaryStatsLbl.BackgroundTransparency = 0.25
 	summaryStatsLbl.BorderSizePixel = 0
 	summaryStatsLbl.Font = RetroTheme.Fonts.Mono
 	summaryStatsLbl.TextSize = 13
-	summaryStatsLbl.TextWrapped = true
 	summaryStatsLbl.TextColor3 = C.Bright
 	summaryStatsLbl.Text = ""
 	summaryStatsLbl.ZIndex = 17
 	summaryStatsLbl.Parent = summaryCard
 
+	local summaryCashPillLbl: TextLabel
+	local summaryScrapPillLbl: TextLabel
+	local summaryCubePillLbl: TextLabel
+	do
+		local summaryRewardsRow = Instance.new("Frame")
+		summaryRewardsRow.Name = "SummaryRewardsRow"
+		summaryRewardsRow.Position = UDim2.fromOffset(14, 62)
+		summaryRewardsRow.Size = UDim2.new(1, -28, 0, 46)
+		summaryRewardsRow.BackgroundTransparency = 1
+		summaryRewardsRow.ZIndex = 17
+		summaryRewardsRow.Parent = summaryCard
+
+		local summaryRewardsLayout = Instance.new("UIListLayout")
+		summaryRewardsLayout.FillDirection = Enum.FillDirection.Horizontal
+		summaryRewardsLayout.Padding = UDim.new(0, 8)
+		summaryRewardsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		summaryRewardsLayout.Parent = summaryRewardsRow
+
+		local function makeSummaryRewardPill(order: number, iconId: string, labelName: string, borderCol: Color3): TextLabel
+			local pill = Instance.new("Frame")
+			pill.Name = labelName .. "Pill"
+			pill.LayoutOrder = order
+			pill.Size = UDim2.new(1 / 3, -6, 1, 0)
+			pill.ZIndex = 17
+			pill.Parent = summaryRewardsRow
+			RetroTheme.StylePanel(pill, borderCol, C.Track, 0.08)
+
+			local icon = makePixelIcon(pill, iconId, 28, UDim2.new(0, 8, 0.5, 0), 18)
+			icon.AnchorPoint = Vector2.new(0, 0.5)
+
+			local valLbl = Instance.new("TextLabel")
+			valLbl.Name = labelName
+			valLbl.Position = UDim2.fromOffset(42, 3)
+			valLbl.Size = UDim2.new(1, -48, 1, -6)
+			valLbl.BackgroundTransparency = 1
+			valLbl.Font = RetroTheme.Fonts.Pixel
+			valLbl.TextSize = 13
+			valLbl.TextWrapped = true
+			valLbl.TextXAlignment = Enum.TextXAlignment.Left
+			valLbl.TextColor3 = borderCol
+			valLbl.Text = ""
+			valLbl.ZIndex = 18
+			valLbl.Parent = pill
+			return valLbl
+		end
+
+		summaryCashPillLbl = makeSummaryRewardPill(1, RetroTheme.Icons.Cash, "CashReward", C.Cash)
+		summaryScrapPillLbl = makeSummaryRewardPill(2, RetroTheme.Icons.Scrap, "LobbyScrapReward", C.Amber)
+		summaryCubePillLbl = makeSummaryRewardPill(3, RetroTheme.Icons.Cube, "CubesSummary", C.Cube)
+	end
+
 	local summaryBoardHolder = Instance.new("ScrollingFrame")
 	summaryBoardHolder.Name = "SummaryLeaderboard"
-	summaryBoardHolder.Position = UDim2.fromOffset(14, 86)
-	summaryBoardHolder.Size = UDim2.new(1, -28, 1, -152)
+	summaryBoardHolder.Position = UDim2.fromOffset(14, 116)
+	summaryBoardHolder.Size = UDim2.new(1, -28, 1, -182)
 	summaryBoardHolder.BackgroundTransparency = 1
 	summaryBoardHolder.BorderSizePixel = 0
 	summaryBoardHolder.CanvasSize = UDim2.new()
@@ -835,22 +1085,26 @@ function HUDController.Init()
 			nameLbl.ZIndex = 18
 			nameLbl.Parent = row
 
+			local cubeRowIcon = makePixelIcon(row, RetroTheme.Icons.Cube, 16, UDim2.fromOffset(144, 37), 18)
 			local metricsLbl = Instance.new("TextLabel")
-			metricsLbl.Position = UDim2.fromOffset(144, 34)
-			metricsLbl.Size = UDim2.new(1, -248, 0, 22)
+			metricsLbl.Position = UDim2.fromOffset(164, 34)
+			metricsLbl.Size = UDim2.new(1, -276, 0, 22)
 			metricsLbl.BackgroundTransparency = 1
 			metricsLbl.Font = RetroTheme.Fonts.Mono
 			metricsLbl.TextSize = 13
 			metricsLbl.TextXAlignment = Enum.TextXAlignment.Left
 			metricsLbl.TextColor3 = C.Bright
-			metricsLbl.Text = string.format("BREAKS: %d  |  CUBES: %d", breaks, cubes)
+			metricsLbl.Text = string.format("CUBES: %d  |  BREAKS: %d", cubes, breaks)
 			metricsLbl.ZIndex = 18
 			metricsLbl.Parent = row
+
+			local bonusIcon = makePixelIcon(row, RetroTheme.Icons.Cash, 18, UDim2.new(1, -104, 0.5, 0), 18)
+			bonusIcon.AnchorPoint = Vector2.new(1, 0.5)
 
 			local bonusLbl = Instance.new("TextLabel")
 			bonusLbl.AnchorPoint = Vector2.new(1, 0.5)
 			bonusLbl.Position = UDim2.new(1, -12, 0.5, 0)
-			bonusLbl.Size = UDim2.fromOffset(92, 32)
+			bonusLbl.Size = UDim2.fromOffset(88, 32)
 			bonusLbl.BackgroundTransparency = 1
 			bonusLbl.Font = RetroTheme.Fonts.Pixel
 			bonusLbl.TextSize = 15
@@ -920,7 +1174,7 @@ function HUDController.Init()
 	local tabBarLayout = Instance.new("UIListLayout")
 	tabBarLayout.FillDirection = Enum.FillDirection.Horizontal
 	tabBarLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	tabBarLayout.Padding = UDim.new(0, 6)
+	tabBarLayout.Padding = UDim.new(0, 5)
 	tabBarLayout.Parent = tabBar
 
 	type TabButtonRefs = {
@@ -960,12 +1214,13 @@ function HUDController.Init()
 		return { Btn = btn, Icon = icon, Label = lbl, Stroke = stroke }
 	end
 
-	local statusTab = makeShopTab(1, "TabStatus", "PLAYER", RetroTheme.Icons.Power, 110)
-	local compactorTab = makeShopTab(2, "TabCompactor", "CRUSHER", RetroTheme.Icons.Compactor, 114)
-	local abilityTab = makeShopTab(3, "TabAbility", "BOTS", RetroTheme.Icons.Scrap, 96)
-	local fistTab = makeShopTab(4, "TabFists", "FISTS", RetroTheme.Icons.Turbo, 100)
-	local classTab = makeShopTab(5, "TabClasses", "CLASS", RetroTheme.Icons.Magnet, 104)
-	local dexTab = makeShopTab(6, "TabScrapdex", "SCRAPDEX", RetroTheme.Icons.Cube, 116)
+	local statusTab = makeShopTab(1, "TabStatus", "PLAYER", RetroTheme.Icons.Power, 94)
+	local compactorTab = makeShopTab(2, "TabCompactor", "CRUSHER", RetroTheme.Icons.Compactor, 100)
+	local abilityTab = makeShopTab(3, "TabAbility", "BOTS", RetroTheme.Icons.Scrap, 82)
+	local fistTab = makeShopTab(4, "TabFists", "FISTS", RetroTheme.Icons.Turbo, 86)
+	local classTab = makeShopTab(5, "TabClasses", "CLASS", RetroTheme.Icons.Magnet, 88)
+	local dexTab = makeShopTab(6, "TabScrapdex", "SCRAPDEX", RetroTheme.Icons.Cube, 104)
+	local passesTab = makeShopTab(7, "TabPasses", "PASSES", RetroTheme.Icons.Cash, 94)
 
 	local statusGridHolder = Instance.new("ScrollingFrame")
 	statusGridHolder.Name = "StatusGridHolder"
@@ -1005,46 +1260,48 @@ function HUDController.Init()
 	compactorGridHolder.ZIndex = 13
 	compactorGridHolder.Parent = compactorPanel
 
-	local compactorGridLayout = Instance.new("UIGridLayout")
-	compactorGridLayout.CellSize = UDim2.fromOffset(332, 126)
-	compactorGridLayout.CellPadding = UDim2.fromOffset(14, 12)
-	compactorGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	compactorGridLayout.Parent = compactorGridHolder
+	do
+		local compactorGridLayout = Instance.new("UIGridLayout")
+		compactorGridLayout.CellSize = UDim2.fromOffset(332, 126)
+		compactorGridLayout.CellPadding = UDim2.fromOffset(14, 12)
+		compactorGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		compactorGridLayout.Parent = compactorGridHolder
 
-	local compactorBanner = Instance.new("Frame")
-	compactorBanner.Name = "CompactorInfoBanner"
-	compactorBanner.AnchorPoint = Vector2.new(0, 1)
-	compactorBanner.Position = UDim2.fromScale(0, 1)
-	compactorBanner.Size = UDim2.new(1, 0, 0, 76)
-	compactorBanner.ZIndex = 14
-	compactorBanner.Parent = compactorPanel
-	RetroTheme.StylePanel(compactorBanner, C.Dim, C.Bezel, 0.14)
+		local compactorBanner = Instance.new("Frame")
+		compactorBanner.Name = "CompactorInfoBanner"
+		compactorBanner.AnchorPoint = Vector2.new(0, 1)
+		compactorBanner.Position = UDim2.fromScale(0, 1)
+		compactorBanner.Size = UDim2.new(1, 0, 0, 76)
+		compactorBanner.ZIndex = 14
+		compactorBanner.Parent = compactorPanel
+		RetroTheme.StylePanel(compactorBanner, C.Dim, C.Bezel, 0.14)
 
-	local compactorBannerTitle = Instance.new("TextLabel")
-	compactorBannerTitle.Position = UDim2.fromOffset(12, 8)
-	compactorBannerTitle.Size = UDim2.new(1, -24, 0, 20)
-	compactorBannerTitle.BackgroundTransparency = 1
-	compactorBannerTitle.Font = RetroTheme.Fonts.Pixel
-	compactorBannerTitle.TextSize = 14
-	compactorBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
-	compactorBannerTitle.TextColor3 = C.Amber
-	compactorBannerTitle.Text = "> COMPACTOR // FAST BULK + AUTO-FEED + TWIN CUBES"
-	compactorBannerTitle.ZIndex = 15
-	compactorBannerTitle.Parent = compactorBanner
+		local compactorBannerTitle = Instance.new("TextLabel")
+		compactorBannerTitle.Position = UDim2.fromOffset(12, 8)
+		compactorBannerTitle.Size = UDim2.new(1, -24, 0, 20)
+		compactorBannerTitle.BackgroundTransparency = 1
+		compactorBannerTitle.Font = RetroTheme.Fonts.Pixel
+		compactorBannerTitle.TextSize = 14
+		compactorBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
+		compactorBannerTitle.TextColor3 = C.Amber
+		compactorBannerTitle.Text = "> COMPACTOR // FAST BULK + AUTO-FEED + TWIN CUBES"
+		compactorBannerTitle.ZIndex = 15
+		compactorBannerTitle.Parent = compactorBanner
 
-	local compactorBannerDesc = Instance.new("TextLabel")
-	compactorBannerDesc.Position = UDim2.fromOffset(12, 30)
-	compactorBannerDesc.Size = UDim2.new(1, -24, 0, 38)
-	compactorBannerDesc.BackgroundTransparency = 1
-	compactorBannerDesc.Font = RetroTheme.Fonts.Mono
-	compactorBannerDesc.TextSize = 13
-	compactorBannerDesc.TextWrapped = true
-	compactorBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
-	compactorBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
-	compactorBannerDesc.TextColor3 = C.Bright
-	compactorBannerDesc.Text = "Base feed starts at 5x scrap! Upgrade BULK LOADER Lv.2+ for Auto-Feed when standing at the Compactor."
-	compactorBannerDesc.ZIndex = 15
-	compactorBannerDesc.Parent = compactorBanner
+		local compactorBannerDesc = Instance.new("TextLabel")
+		compactorBannerDesc.Position = UDim2.fromOffset(12, 30)
+		compactorBannerDesc.Size = UDim2.new(1, -24, 0, 38)
+		compactorBannerDesc.BackgroundTransparency = 1
+		compactorBannerDesc.Font = RetroTheme.Fonts.Mono
+		compactorBannerDesc.TextSize = 13
+		compactorBannerDesc.TextWrapped = true
+		compactorBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
+		compactorBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
+		compactorBannerDesc.TextColor3 = C.Bright
+		compactorBannerDesc.Text = "Base feed starts at 5x scrap! Upgrade BULK LOADER Lv.2+ for Auto-Feed when standing at the Compactor."
+		compactorBannerDesc.ZIndex = 15
+		compactorBannerDesc.Parent = compactorBanner
+	end
 
 	local abilityPanel = Instance.new("Frame")
 	abilityPanel.Name = "AbilityPanel"
@@ -1063,46 +1320,49 @@ function HUDController.Init()
 	abilityGridHolder.ZIndex = 13
 	abilityGridHolder.Parent = abilityPanel
 
-	local abilityGridLayout = Instance.new("UIGridLayout")
-	abilityGridLayout.CellSize = UDim2.fromOffset(332, 126)
-	abilityGridLayout.CellPadding = UDim2.fromOffset(14, 12)
-	abilityGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	abilityGridLayout.Parent = abilityGridHolder
+	local botBannerTitle: TextLabel
+	do
+		local abilityGridLayout = Instance.new("UIGridLayout")
+		abilityGridLayout.CellSize = UDim2.fromOffset(332, 126)
+		abilityGridLayout.CellPadding = UDim2.fromOffset(14, 12)
+		abilityGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		abilityGridLayout.Parent = abilityGridHolder
 
-	local botInfoBanner = Instance.new("Frame")
-	botInfoBanner.Name = "BotInfoBanner"
-	botInfoBanner.AnchorPoint = Vector2.new(0, 1)
-	botInfoBanner.Position = UDim2.fromScale(0, 1)
-	botInfoBanner.Size = UDim2.new(1, 0, 0, 82)
-	botInfoBanner.ZIndex = 14
-	botInfoBanner.Parent = abilityPanel
-	RetroTheme.StylePanel(botInfoBanner, C.Dim, C.Bezel, 0.14)
+		local botInfoBanner = Instance.new("Frame")
+		botInfoBanner.Name = "BotInfoBanner"
+		botInfoBanner.AnchorPoint = Vector2.new(0, 1)
+		botInfoBanner.Position = UDim2.fromScale(0, 1)
+		botInfoBanner.Size = UDim2.new(1, 0, 0, 82)
+		botInfoBanner.ZIndex = 14
+		botInfoBanner.Parent = abilityPanel
+		RetroTheme.StylePanel(botInfoBanner, C.Dim, C.Bezel, 0.14)
 
-	local botBannerTitle = Instance.new("TextLabel")
-	botBannerTitle.Position = UDim2.fromOffset(12, 8)
-	botBannerTitle.Size = UDim2.new(1, -24, 0, 22)
-	botBannerTitle.BackgroundTransparency = 1
-	botBannerTitle.Font = RetroTheme.Fonts.Pixel
-	botBannerTitle.TextSize = 15
-	botBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
-	botBannerTitle.TextColor3 = C.Amber
-	botBannerTitle.Text = "> SCRAPBOT SQUAD // UP TO 3 BOTS PER PLAYER"
-	botBannerTitle.ZIndex = 15
-	botBannerTitle.Parent = botInfoBanner
+		botBannerTitle = Instance.new("TextLabel")
+		botBannerTitle.Position = UDim2.fromOffset(12, 8)
+		botBannerTitle.Size = UDim2.new(1, -24, 0, 22)
+		botBannerTitle.BackgroundTransparency = 1
+		botBannerTitle.Font = RetroTheme.Fonts.Pixel
+		botBannerTitle.TextSize = 15
+		botBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
+		botBannerTitle.TextColor3 = C.Amber
+		botBannerTitle.Text = "> SCRAPBOT SQUAD // UP TO 3 BOTS PER PLAYER"
+		botBannerTitle.ZIndex = 15
+		botBannerTitle.Parent = botInfoBanner
 
-	local botBannerDesc = Instance.new("TextLabel")
-	botBannerDesc.Position = UDim2.fromOffset(12, 32)
-	botBannerDesc.Size = UDim2.new(1, -24, 0, 42)
-	botBannerDesc.BackgroundTransparency = 1
-	botBannerDesc.Font = RetroTheme.Fonts.Mono
-	botBannerDesc.TextSize = 13
-	botBannerDesc.TextWrapped = true
-	botBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
-	botBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
-	botBannerDesc.TextColor3 = C.Bright
-	botBannerDesc.Text = "Sweeps scrap (8-80 cargo), mines junk piles, and feeds 5x per drop into the Compactor! Shows live cargo above each bot."
-	botBannerDesc.ZIndex = 15
-	botBannerDesc.Parent = botInfoBanner
+		local botBannerDesc = Instance.new("TextLabel")
+		botBannerDesc.Position = UDim2.fromOffset(12, 32)
+		botBannerDesc.Size = UDim2.new(1, -24, 0, 42)
+		botBannerDesc.BackgroundTransparency = 1
+		botBannerDesc.Font = RetroTheme.Fonts.Mono
+		botBannerDesc.TextSize = 13
+		botBannerDesc.TextWrapped = true
+		botBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
+		botBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
+		botBannerDesc.TextColor3 = C.Bright
+		botBannerDesc.Text = "Sweeps scrap (8-80 cargo), mines junk piles, and feeds 5x per drop into the Compactor! Shows live cargo above each bot."
+		botBannerDesc.ZIndex = 15
+		botBannerDesc.Parent = botInfoBanner
+	end
 
 	-- Tab 3: Fist Gear Holder
 	local fistGridHolder = Instance.new("ScrollingFrame")
@@ -1228,8 +1488,10 @@ function HUDController.Init()
 	classBannerDesc.ZIndex = 15
 	classBannerDesc.Parent = classBanner
 
-	local activeTab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Class" = "Status"
-	local function setShopTab(tab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Class")
+	local passesPanel, refreshPasses = buildPassesPanel(shopModal)
+
+	local activeTab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Class" | "Passes" = "Status"
+	local function setShopTab(tab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Class" | "Passes")
 		activeTab = tab
 		statusGridHolder.Visible = (tab == "Status")
 		compactorPanel.Visible = (tab == "Compactor")
@@ -1237,6 +1499,7 @@ function HUDController.Init()
 		fistGridHolder.Visible = (tab == "Fists")
 		dexPanel.Visible = (tab == "Scrapdex")
 		classPanel.Visible = (tab == "Class")
+		passesPanel.Visible = (tab == "Passes")
 
 		local function styleTab(refs: TabButtonRefs, active: boolean)
 			refs.Btn.BackgroundColor3 = if active then C.Amber else C.Track
@@ -1250,6 +1513,7 @@ function HUDController.Init()
 		styleTab(fistTab, tab == "Fists")
 		styleTab(classTab, tab == "Class")
 		styleTab(dexTab, tab == "Scrapdex")
+		styleTab(passesTab, tab == "Passes")
 	end
 	statusTab.Btn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
@@ -1274,6 +1538,10 @@ function HUDController.Init()
 	dexTab.Btn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
 		setShopTab("Scrapdex")
+	end)
+	passesTab.Btn.Activated:Connect(function()
+		SfxPlayer.Play("UiClick")
+		setShopTab("Passes")
 	end)
 	setShopTab("Status")
 
@@ -1418,17 +1686,19 @@ function HUDController.Init()
 		card.Parent = fistGridHolder
 		RetroTheme.StylePanel(card, C.Dim, C.Bezel, 0.14)
 
-		local swatch = Instance.new("Frame")
-		swatch.Position = UDim2.fromOffset(10, 12)
-		swatch.Size = UDim2.fromOffset(32, 32)
-		swatch.BackgroundColor3 = Color3.fromRGB(def.GloveColorRGB[1], def.GloveColorRGB[2], def.GloveColorRGB[3])
-		swatch.BorderSizePixel = 0
-		swatch.ZIndex = 15
-		swatch.Parent = card
+		local fistBadge = Instance.new("Frame")
+		fistBadge.Position = UDim2.fromOffset(10, 10)
+		fistBadge.Size = UDim2.fromOffset(36, 36)
+		fistBadge.ZIndex = 15
+		fistBadge.Parent = card
+		RetroTheme.StylePanel(fistBadge, Color3.fromRGB(def.GloveColorRGB[1], def.GloveColorRGB[2], def.GloveColorRGB[3]), C.Track, 0.08)
+		local fistIcon = makePixelIcon(fistBadge, RetroTheme.Icons.Power, 26, UDim2.fromScale(0.5, 0.5), 16)
+		fistIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		fistIcon.ImageColor3 = Color3.fromRGB(def.GloveColorRGB[1], def.GloveColorRGB[2], def.GloveColorRGB[3])
 
 		local title = Instance.new("TextLabel")
-		title.Position = UDim2.fromOffset(50, 8)
-		title.Size = UDim2.new(1, -120, 0, 22)
+		title.Position = UDim2.fromOffset(54, 8)
+		title.Size = UDim2.new(1, -124, 0, 22)
 		title.BackgroundTransparency = 1
 		title.Font = RetroTheme.Fonts.Pixel
 		title.TextSize = 15
@@ -1527,17 +1797,43 @@ function HUDController.Init()
 		card.Parent = fistGridHolder
 		RetroTheme.StylePanel(card, rCol, C.Bezel, 0.14)
 
-		local swatch = Instance.new("Frame")
-		swatch.Position = UDim2.fromOffset(10, 12)
-		swatch.Size = UDim2.fromOffset(32, 32)
-		swatch.BackgroundColor3 = Color3.fromRGB(def.AccentRGB[1], def.AccentRGB[2], def.AccentRGB[3])
-		swatch.BorderSizePixel = 0
-		swatch.ZIndex = 15
-		swatch.Parent = card
+		local skinBadge = Instance.new("Frame")
+		skinBadge.Position = UDim2.fromOffset(10, 10)
+		skinBadge.Size = UDim2.fromOffset(36, 36)
+		skinBadge.ZIndex = 15
+		skinBadge.Parent = card
+		RetroTheme.StylePanel(skinBadge, rCol, C.Track, 0.08)
+
+		local skinModelsFolder = ReplicatedStorage:FindFirstChild("FistSkinModels")
+		local skinTmpl = if skinModelsFolder then skinModelsFolder:FindFirstChild(sid) else nil
+		if skinTmpl and skinTmpl:IsA("Model") then
+			local vp = Instance.new("ViewportFrame")
+			vp.Size = UDim2.fromScale(1, 1)
+			vp.BackgroundTransparency = 1
+			vp.Ambient = Color3.fromRGB(190, 200, 225)
+			vp.LightColor = Color3.fromRGB(255, 244, 220)
+			vp.LightDirection = Vector3.new(-1, -1.4, -1)
+			vp.ZIndex = 16
+			vp.Parent = skinBadge
+
+			local wm = Instance.new("WorldModel")
+			wm.Parent = vp
+
+			local cam = Instance.new("Camera")
+			cam.FieldOfView = 42
+			cam.Parent = vp
+			vp.CurrentCamera = cam
+
+			centerAndFrameViewportModel(skinTmpl, wm, cam)
+		else
+			local sIcon = makePixelIcon(skinBadge, RetroTheme.Icons.Power, 26, UDim2.fromScale(0.5, 0.5), 16)
+			sIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+			sIcon.ImageColor3 = Color3.fromRGB(def.AccentRGB[1], def.AccentRGB[2], def.AccentRGB[3])
+		end
 
 		local title = Instance.new("TextLabel")
-		title.Position = UDim2.fromOffset(50, 8)
-		title.Size = UDim2.new(1, -140, 0, 22)
+		title.Position = UDim2.fromOffset(54, 8)
+		title.Size = UDim2.new(1, -144, 0, 22)
 		title.BackgroundTransparency = 1
 		title.Font = RetroTheme.Fonts.Pixel
 		title.TextSize = 15
@@ -2649,6 +2945,7 @@ function HUDController.Init()
 	end
 
 	local function refreshUpgradeUI()
+		refreshPasses()
 		local cash = (localPlayer:GetAttribute("Cash") :: number?) or 0
 		shopCashLabel.Text = string.format("$%d", cash)
 
@@ -2963,6 +3260,9 @@ function HUDController.Init()
 		localPlayer:GetAttributeChangedSignal("DexMut_" .. rec.Id):Connect(refreshUpgradeUI)
 	end
 	localPlayer:GetAttributeChangedSignal("Bot_Cargo"):Connect(refreshUpgradeUI)
+	for _, passKey in GamePassConfig.PASS_ORDER do
+		localPlayer:GetAttributeChangedSignal(GamePassConfig.AttrName(passKey)):Connect(refreshUpgradeUI)
+	end
 	refreshStats()
 
 	local toastLabel = Instance.new("TextLabel")
@@ -3432,15 +3732,18 @@ function HUDController.Init()
 				elseif quotaMet then "> RUN COMPLETE // QUOTA MET!"
 				else "> RUN ENDED // TIME UP"
 			summaryStatsLbl.Text = string.format(
-				"YARD: %d%% CLEARED  |  CUBES: %d (TOWER L%d)  |  MVP: %s (%d)\nYOUR REWARD: +$%d CASH  |  +%d LOBBY SCRAP",
+				"YARD: %d%% CLEARED  |  MVP: %s (%d BREAKS)",
 				pct,
-				roundCubes,
-				layers,
 				mvpName,
-				mvpBreaks,
-				myBonus,
-				lobbyGain
+				mvpBreaks
 			)
+			local myScrapMult = (if GamePassConfig.IsOwned(localPlayer, "DoubleCash") then 1.5 else 1.0)
+				* (if GamePassConfig.IsOwned(localPlayer, "VipScrapper") then 1.25 else 1.0)
+			local myScrapGain = math.max(0, math.round(lobbyGain * myScrapMult))
+
+			summaryCashPillLbl.Text = string.format("+$%d\nCASH", myBonus)
+			summaryScrapPillLbl.Text = string.format("+%d\nLOBBY SCRAP", myScrapGain)
+			summaryCubePillLbl.Text = string.format("%d CUBES\nTOWER L%d", roundCubes, layers)
 
 			local rawPlayers = if typeof(data.Players) == "table" then (data.Players :: { { [string]: any } }) else {}
 			if #rawPlayers == 0 then
@@ -3470,8 +3773,8 @@ function HUDController.Init()
 			RetroTheme.PlayGlitchIn(summaryCard, summaryPos, 0.06, if isWin then C.Cash else C.Alert)
 			showToast(
 				if isWin
-					then string.format("RUN COMPLETE! +$%d & +%d LOBBY SCRAP!", myBonus, lobbyGain)
-					else string.format("TIME UP! +$%d & +%d LOBBY SCRAP!", myBonus, lobbyGain),
+					then string.format("RUN COMPLETE! +$%d & +%d LOBBY SCRAP!", myBonus, myScrapGain)
+					else string.format("TIME UP! +$%d & +%d LOBBY SCRAP!", myBonus, myScrapGain),
 				if isWin then C.Cash else C.Alert
 			)
 		end

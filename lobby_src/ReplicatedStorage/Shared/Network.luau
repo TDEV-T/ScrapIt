@@ -28,6 +28,7 @@ return ByteNet.defineNamespace("ScrapItLobby", function()
 			BuyFistSkin = ByteNet.definePacket({ value = ByteNet.string }),
 			SellFistSkin = ByteNet.definePacket({ value = ByteNet.string }),
 			BuyShopItem = ByteNet.definePacket({ value = ByteNet.string }),
+			PromptGamePass = ByteNet.definePacket({ value = ByteNet.string }),
 			FistSkinRolled = ByteNet.definePacket({ value = ByteNet.struct({
 				SkinId = ByteNet.string,
 				IsNew = ByteNet.bool,

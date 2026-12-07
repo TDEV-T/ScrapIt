@@ -749,8 +749,8 @@ function FirstPersonView.PlayCastPulse(isHeavy: boolean?)
 		activeTrack = "GojoCast"
 		trackElapsed = 0.03
 		punchRightTimer = PUNCH_ANIM_DURATION * 0.85
-		camLungeVel += if isHeavy then 3.2 else 1.4
-		impactTremor = math.max(impactTremor, if isHeavy then 0.55 else 0.18)
+		camLungeVel += if isHeavy then 1.8 else 0.8
+		impactTremor = math.max(impactTremor, if isHeavy then 0.45 else 0.14)
 		nextSide = "Left"
 		return
 	end
