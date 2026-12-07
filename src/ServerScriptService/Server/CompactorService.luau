@@ -8,7 +8,8 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -120,7 +121,11 @@ local function updateDisplay()
 		compactorModel:SetAttribute("CompactorCapacity", Config.COMPACTOR_CAPACITY)
 	end
 
-	Remotes.Get("CompactorUpdated"):FireAllClients(storedScrap, Config.COMPACTOR_CAPACITY, state)
+	Network.CompactorUpdated.sendToList({
+		stored = storedScrap,
+		capacity = Config.COMPACTOR_CAPACITY,
+		state = state,
+	}, NetworkAudience.GetPlayers())
 end
 
 local function getCurrentLayer(): number
@@ -131,13 +136,18 @@ local function getCurrentLayer(): number
 	return math.floor((totalStackedCubes - 1) / perLayer) + 1
 end
 
+function CompactorService.SendState(player: Player)
+	Network.CompactorUpdated.sendTo({ stored = storedScrap, capacity = Config.COMPACTOR_CAPACITY, state = state }, player)
+	Network.GridUpdated.sendTo({ placed = totalStackedCubes, layer = getCurrentLayer() }, player)
+end
+
 local function updateGridDisplay()
 	local layer = getCurrentLayer()
 	if gridStatusLabel then
 		gridStatusLabel.Text = string.format("( $ v $ ) L%d\nSTACKED: %d", layer, totalStackedCubes)
 	end
 
-	Remotes.Get("GridUpdated"):FireAllClients(totalStackedCubes, layer)
+	Network.GridUpdated.sendToList({ placed = totalStackedCubes, layer = layer }, NetworkAudience.GetPlayers())
 end
 
 local function computeGridSlotCFrame(indexOneBased: number): CFrame?
@@ -577,8 +587,10 @@ local function setupGridStation()
 		end
 	end
 
-	local placeCubeRemote = Remotes.Get("PlaceCubeOnGrid")
-	placeCubeRemote.OnServerEvent:Connect(function(player: Player)
+	Network.PlaceCubeOnGrid.listen(function(_, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
 		if not gridStation or not gridBasePart then
 			return
 		end
@@ -669,7 +681,7 @@ local function setupGridStation()
 				then string.format("%s CUBE!", string.upper(lastMutKind))
 				elseif isGolden then "GOLDEN CUBE!"
 				else "Sold & Stacked!"
-			Remotes.Get("CubeSold"):FireAllClients(endCF.Position, reward, label)
+			Network.CubeSold.sendToList({ position = endCF.Position, amount = reward, label = label }, NetworkAudience.GetPlayers())
 		end
 
 		local cash = (player:GetAttribute("Cash") :: number?) or 0

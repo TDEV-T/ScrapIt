@@ -5,7 +5,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 
 local QuestService = {}
@@ -32,10 +33,10 @@ end
 
 local function sendQuests(player: Player, completedTitle: string?, completedCash: number?)
 	local list = playerQuests[player]
-	if not list or not player.Parent then
+	if not list or not NetworkAudience.IsReady(player) then
 		return
 	end
-	Remotes.Get("QuestUpdated"):FireClient(player, list, completedTitle, completedCash)
+	Network.QuestUpdated.sendTo({ quests = list, completedTitle = completedTitle, completedCash = completedCash }, player)
 end
 
 local function initPlayer(player: Player)
@@ -43,9 +44,13 @@ local function initPlayer(player: Player)
 		player:SetAttribute("QuestsCompleted", 0)
 	end
 	playerQuests[player] = cloneQuests(currentRound)
-	task.defer(function()
-		sendQuests(player, nil, nil)
-	end)
+end
+
+function QuestService.SendState(player: Player)
+	if not playerQuests[player] then
+		initPlayer(player)
+	end
+	sendQuests(player, nil, nil)
 end
 
 function QuestService.ResetForRound(roundNum: number)

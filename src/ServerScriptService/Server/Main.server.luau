@@ -6,10 +6,7 @@ if ReplicatedStorage:GetAttribute("DayCycleStart") == nil then
 	ReplicatedStorage:SetAttribute("DayCycleStart", workspace:GetServerTimeNow())
 end
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Remotes"))
-
-Remotes.InitServer()
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local QuestService = require(script.Parent:WaitForChild("QuestService"))
@@ -36,5 +33,11 @@ MatchService.Init()
 PowerService.Init()
 ClassSkillService.Init()
 AbilityService.Init()
+
+NetworkAudience.Init(function(player)
+	QuestService.SendState(player)
+	CompactorService.SendState(player)
+	MatchService.SendState(player)
+end)
 
 print("[Scrap It] Server systems initialized")

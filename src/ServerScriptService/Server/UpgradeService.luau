@@ -4,7 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -70,10 +70,11 @@ function UpgradeService.Init()
 		lastPurchaseTime[player] = nil
 	end)
 
-	local buyRemote = Remotes.Get("BuyUpgrade")
-	local boughtRemote = Remotes.Get("UpgradePurchased")
-
-	buyRemote.OnServerEvent:Connect(function(player: Player, rawId: unknown)
+	Network.BuyUpgrade.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local rawId = data.id
 		if typeof(rawId) ~= "string" then
 			return
 		end
@@ -119,13 +120,14 @@ function UpgradeService.Init()
 		end
 		applyPlayerSpeed(player)
 
-		boughtRemote:FireClient(player, def.Id, nextLevel)
+		Network.UpgradePurchased.sendTo({ id = def.Id, level = nextLevel }, player)
 	end)
 
-	local buyFistRemote = Remotes.Get("BuyFist")
-	local fistUpdatedRemote = Remotes.Get("FistUpdated")
-
-	buyFistRemote.OnServerEvent:Connect(function(player: Player, rawFistId: unknown)
+	Network.BuyFist.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local rawFistId = data.id
 		if typeof(rawFistId) ~= "string" then
 			return
 		end
@@ -137,7 +139,7 @@ function UpgradeService.Init()
 
 		if UpgradeConfig.IsFistOwned(player, fistId) then
 			player:SetAttribute("EquippedFist", fistId)
-			fistUpdatedRemote:FireClient(player, fistId, "Equipped")
+			Network.FistUpdated.sendTo({ id = fistId, action = "Equipped" }, player)
 			return
 		end
 
@@ -153,13 +155,14 @@ function UpgradeService.Init()
 		player:SetAttribute("Cash", cash - def.Cost)
 		player:SetAttribute("Fist_" .. fistId, true)
 		player:SetAttribute("EquippedFist", fistId)
-		fistUpdatedRemote:FireClient(player, fistId, "Purchased")
+		Network.FistUpdated.sendTo({ id = fistId, action = "Purchased" }, player)
 	end)
 
-	local selectClassRemote = Remotes.Get("SelectClass")
-	local classUpdatedRemote = Remotes.Get("ClassUpdated")
-
-	selectClassRemote.OnServerEvent:Connect(function(player: Player, rawClassId: unknown)
+	Network.SelectClass.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local rawClassId = data.id
 		if typeof(rawClassId) ~= "string" then
 			return
 		end
@@ -172,7 +175,7 @@ function UpgradeService.Init()
 		if UpgradeConfig.IsClassOwned(player, classId) then
 			player:SetAttribute("EquippedClass", classId)
 			applyPlayerSpeed(player)
-			classUpdatedRemote:FireClient(player, classId, "Equipped")
+			Network.ClassUpdated.sendTo({ id = classId, action = "Equipped" }, player)
 			return
 		end
 
@@ -189,13 +192,14 @@ function UpgradeService.Init()
 		player:SetAttribute("Class_" .. classId, true)
 		player:SetAttribute("EquippedClass", classId)
 		applyPlayerSpeed(player)
-		classUpdatedRemote:FireClient(player, classId, "Purchased")
+		Network.ClassUpdated.sendTo({ id = classId, action = "Purchased" }, player)
 	end)
 
-	local upgradeSkillRemote = Remotes.Get("UpgradeClassSkill")
-	local skillUpdatedRemote = Remotes.Get("ClassSkillUpdated")
-
-	upgradeSkillRemote.OnServerEvent:Connect(function(player: Player, rawClassId: unknown)
+	Network.UpgradeClassSkill.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local rawClassId = data.id
 		if typeof(rawClassId) ~= "string" then
 			return
 		end
@@ -225,7 +229,7 @@ function UpgradeService.Init()
 		local nextLevel = currentLevel + 1
 		player:SetAttribute("Cash", cash - cost)
 		player:SetAttribute("ClassSkill_" .. classId, nextLevel)
-		skillUpdatedRemote:FireClient(player, classId, nextLevel)
+		Network.ClassSkillUpdated.sendTo({ id = classId, level = nextLevel }, player)
 	end)
 end
 

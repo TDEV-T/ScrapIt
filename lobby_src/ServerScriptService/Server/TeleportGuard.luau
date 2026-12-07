@@ -7,7 +7,7 @@ local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 
@@ -21,10 +21,9 @@ local teleportingPlayers: { [Player]: boolean } = {}
 local TeleportGuard = {}
 
 local function notifyPlayers(group: { Player }, msg: string, isError: boolean)
-	local re = Remotes.Get("LobbyNotify")
 	for _, plr in group do
 		if plr.Parent then
-			re:FireClient(plr, msg, isError)
+			Network.LobbyNotify.sendTo({ message = msg, isError = isError }, plr)
 		end
 	end
 end
@@ -81,6 +80,17 @@ function TeleportGuard.Send(placeId: number, group: { Player }, options: Telepor
 	end
 	if #validGroup == 0 then
 		return false
+	end
+
+	-- The source holds the profile lock until PlayerRemoving. The destination waits for the final save.
+	for _, plr in validGroup do
+		if not PlayerDataService.SavePlayer(plr) then
+			for _, member in validGroup do
+				teleportingPlayers[member] = nil
+			end
+			notifyPlayers(validGroup, "A squad member's profile is still loading. Try again shortly.", true)
+			return false
+		end
 	end
 
 	if RunService:IsStudio() then

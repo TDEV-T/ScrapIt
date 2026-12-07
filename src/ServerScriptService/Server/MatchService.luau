@@ -5,7 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 
 local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
@@ -53,7 +54,12 @@ function MatchService.GetPhase(): MatchPhase
 end
 
 local function hasPlayers(): boolean
-	return #Players:GetPlayers() > 0
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("DataLoaded") == true then
+			return true
+		end
+	end
+	return false
 end
 
 local function getMvp(): (string, number)
@@ -89,6 +95,9 @@ local function awardEndBonuses(
 	local lobbyScrapGain = ScrapLoopMath.ComputeEndLobbyScrap(currentRound, cleared, quotaMet, clearedRatio)
 
 	for _, plr in Players:GetPlayers() do
+		if plr:GetAttribute("DataLoaded") ~= true then
+			continue
+		end
 		local contrib = matchBreaks[plr] or 0
 		local share = if totalBreaks > 0 then (contrib / totalBreaks) else 0
 		local bonus = base + math.round(roundSpec.ClearBonusCash * 0.5 * share)
@@ -113,8 +122,21 @@ local function awardEndBonuses(
 	return bonuses, lobbyScrapGain
 end
 
+type MatchUpdate = { kind: string, data: { [string]: any } }
+local lastMatchUpdate: MatchUpdate? = nil
+
+local function publishMatch(update: MatchUpdate)
+	lastMatchUpdate = update
+	Network.MatchUpdated.sendToList(update, NetworkAudience.GetPlayers())
+end
+
+function MatchService.SendState(player: Player)
+	if lastMatchUpdate then
+		Network.MatchUpdated.sendTo(lastMatchUpdate, player)
+	end
+end
+
 local function runLoop()
-	local matchRemote = Remotes.Get("MatchUpdated")
 
 	while true do
 		restartRequested = false
@@ -122,6 +144,7 @@ local function runLoop()
 
 		-- 1. Wait for at least 1 player to enter
 		if not hasPlayers() then
+			lastMatchUpdate = nil
 			currentRound = 1
 			TrashService.ClearYard()
 			CompactorService.ResetRoundCubes()
@@ -140,12 +163,15 @@ local function runLoop()
 		-- 2. Spawning phase: drop scaled trash mountains across the yard
 		local totalPieces = TrashService.SpawnFullYardMountains(currentRound)
 		setMatchAttrs("Spawning", Config.MATCH_SPAWN_TIME, Config.MATCH_SPAWN_TIME, totalPieces, totalPieces, roundSpec)
-		matchRemote:FireAllClients("Spawning", {
-			TotalPieces = totalPieces,
-			Duration = Config.MATCH_SPAWN_TIME,
-			Round = currentRound,
-			QuotaCubes = roundSpec.QuotaCubes,
-			ValueMult = roundSpec.ValueMultiplier,
+		publishMatch({
+			kind = "Spawning",
+			data = {
+				TotalPieces = totalPieces,
+				Duration = Config.MATCH_SPAWN_TIME,
+				Round = currentRound,
+				QuotaCubes = roundSpec.QuotaCubes,
+				ValueMult = roundSpec.ValueMultiplier,
+			},
 		})
 
 		local spawnLeft = Config.MATCH_SPAWN_TIME
@@ -164,13 +190,16 @@ local function runLoop()
 		local timeLeft = roundSpec.DurationSeconds
 		local rem, tot = TrashService.GetCounts()
 		setMatchAttrs("Active", timeLeft, roundSpec.DurationSeconds, rem, tot, roundSpec)
-		matchRemote:FireAllClients("MatchStart", {
-			TotalPieces = tot,
-			Duration = roundSpec.DurationSeconds,
-			ClearBonus = roundSpec.ClearBonusCash,
-			Round = currentRound,
-			QuotaCubes = roundSpec.QuotaCubes,
-			ValueMult = roundSpec.ValueMultiplier,
+		publishMatch({
+			kind = "MatchStart",
+			data = {
+				TotalPieces = tot,
+				Duration = roundSpec.DurationSeconds,
+				ClearBonus = roundSpec.ClearBonusCash,
+				Round = currentRound,
+				QuotaCubes = roundSpec.QuotaCubes,
+				ValueMult = roundSpec.ValueMultiplier,
+			},
 		})
 
 		while timeLeft > 0 and hasPlayers() do
@@ -206,22 +235,25 @@ local function runLoop()
 		local finalPhase: MatchPhase = if cleared then "Cleared" else "TimeUp"
 		setMatchAttrs(finalPhase, 0, roundSpec.DurationSeconds, endRem, endTot, roundSpec)
 
-		matchRemote:FireAllClients(finalPhase, {
-			Cleared = cleared,
-			QuotaMet = quotaMet,
-			QuotaCubes = roundSpec.QuotaCubes,
-			RoundCubes = roundStacked,
-			Round = currentRound,
-			ClearedRatio = clearedRatio,
-			Remaining = endRem,
-			Total = endTot,
-			TimeRemaining = math.ceil(timeLeft),
-			StackedCubes = CompactorService.GetStackedCount(),
-			StackedLayers = CompactorService.GetStackedLayers(),
-			Bonuses = bonuses,
-			LobbyScrapGain = lobbyScrapGain,
-			MvpName = mvpName,
-			MvpBreaks = mvpBreaks,
+		publishMatch({
+			kind = finalPhase,
+			data = {
+				Cleared = cleared,
+				QuotaMet = quotaMet,
+				QuotaCubes = roundSpec.QuotaCubes,
+				RoundCubes = roundStacked,
+				Round = currentRound,
+				ClearedRatio = clearedRatio,
+				Remaining = endRem,
+				Total = endTot,
+				TimeRemaining = math.ceil(timeLeft),
+				StackedCubes = CompactorService.GetStackedCount(),
+				StackedLayers = CompactorService.GetStackedLayers(),
+				Bonuses = bonuses,
+				LobbyScrapGain = lobbyScrapGain,
+				MvpName = mvpName,
+				MvpBreaks = mvpBreaks,
+			},
 		})
 
 		while hasPlayers() and not restartRequested and not nextShiftRequested do
@@ -243,13 +275,19 @@ function MatchService.Init()
 		ReplicatedStorage:SetAttribute("TrashTotal", total)
 	end)
 
-	Remotes.Get("RequestRestartMatch").OnServerEvent:Connect(function(_player: Player)
+	Network.RequestRestartMatch.listen(function(_, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
 		if currentPhase == "Cleared" or currentPhase == "TimeUp" then
 			restartRequested = true
 		end
 	end)
 
-	Remotes.Get("RequestNextShift").OnServerEvent:Connect(function(_player: Player)
+	Network.RequestNextShift.listen(function(_, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
 		if currentPhase == "Cleared" or currentPhase == "TimeUp" then
 			local spec = ScrapLoopMath.GetRoundSpec(currentRound)
 			local rem, tot = TrashService.GetCounts()

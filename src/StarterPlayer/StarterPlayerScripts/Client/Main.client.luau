@@ -1,5 +1,9 @@
 --!strict
 
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Network = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Network"))
+
 local FirstPersonView = require(script.Parent:WaitForChild("FirstPersonView"))
 local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 local PunchController = require(script.Parent:WaitForChild("PunchController"))
@@ -27,5 +31,14 @@ ShiftHudController.Init()
 MutationVfxController.Init()
 ClassVfxController.Init()
 VoidController.Init()
+
+while ReplicatedStorage:GetAttribute("IngameNetworkReady") ~= true do
+	ReplicatedStorage:GetAttributeChangedSignal("IngameNetworkReady"):Wait()
+end
+local player = Players.LocalPlayer
+while player:GetAttribute("DataLoaded") ~= true do
+	player:GetAttributeChangedSignal("DataLoaded"):Wait()
+end
+Network.ClientReady.send(nil)
 
 print("[Scrap It] Client initialized")

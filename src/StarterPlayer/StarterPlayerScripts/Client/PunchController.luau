@@ -12,10 +12,11 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local TrashTypes = require(Shared:WaitForChild("TrashTypes"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
+local ObjectCache = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("ObjectCache"))
 
 local FirstPersonView = require(script.Parent:WaitForChild("FirstPersonView"))
 local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
@@ -72,6 +73,7 @@ local isBarrageActive = false -- mirrors the server-owned "AbilityActive" attrib
 
 local vfxPool: { HitFXSlot } = {}
 local vfxPoolIdx = 1
+local debrisCache: typeof(ObjectCache.new(Instance.new("Part")))? = nil
 local activeDebrisCount = 0
 local activePopupCount = 0
 local lastPopupAt = 0
@@ -493,6 +495,18 @@ local function spawnBreakDebris(position: Vector3, trashType: string?, hitDir: V
 	if not folder then
 		return
 	end
+	if not debrisCache then
+		local template = Instance.new("Part")
+		template.Name = "BreakShard"
+		template.Anchored = true
+		template.Transparency = 1
+		template.CanCollide = false
+		template.CanQuery = false
+		template.CanTouch = false
+		template.CastShadow = false
+		debrisCache = ObjectCache.new(template, MAX_ACTIVE_DEBRIS, folder)
+	end
+	local cache = debrisCache
 	local def = if trashType then TrashTypes[trashType] else nil
 	local safeDef = if typeof(def) == "table" then def else nil
 	local baseColor = if safeDef then safeDef.Color else Color3.fromRGB(110, 96, 82)
@@ -528,30 +542,35 @@ local function spawnBreakDebris(position: Vector3, trashType: string?, hitDir: V
 		end
 		activeDebrisCount += 1
 
-		local shard = Instance.new("Part")
-		shard.Name = "BreakShard"
-		shard.Size = Vector3.new(
+		local size = Vector3.new(
 			0.45 + math.random() * 0.45,
 			0.14 + math.random() * 0.12,
 			0.45 + math.random() * 0.55
 		)
+		local spawnCFrame = CFrame.new(position + Vector3.new((math.random() - 0.5) * 1.4, math.random() * 0.9, (math.random() - 0.5) * 1.4))
+			* CFrame.Angles(math.random() * 3, math.random() * 3, math.random() * 3)
+		local shard = cache:GetPart(spawnCFrame)
+		shard.Size = size
 		shard.Material = mat
 		shard.Color = if i % 2 == 0 then baseColor else accentColor
-		shard.CanCollide = true
-		shard.CanQuery = false
-		shard.CanTouch = false
-		shard.CastShadow = false
-		shard.CFrame = CFrame.new(position + Vector3.new((math.random() - 0.5) * 1.4, math.random() * 0.9, (math.random() - 0.5) * 1.4))
-			* CFrame.Angles(math.random() * 3, math.random() * 3, math.random() * 3)
-		shard.Parent = folder
 
 		local spread = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 16
-		shard.AssemblyLinearVelocity = forward * (10 + math.random() * 10) + Vector3.new(0, 12 + math.random() * 8, 0) + spread
-		shard.AssemblyAngularVelocity = Vector3.new(
+		local linearVelocity = forward * (10 + math.random() * 10) + Vector3.new(0, 12 + math.random() * 8, 0) + spread
+		local angularVelocity = Vector3.new(
 			(math.random() - 0.5) * 20,
 			(math.random() - 0.5) * 20,
 			(math.random() - 0.5) * 20
 		)
+		-- ObjectCache defers placement. Enable physics after that movement runs.
+		task.defer(function()
+			if shard.Parent then
+				shard.Anchored = false
+				shard.AssemblyLinearVelocity = linearVelocity
+				shard.AssemblyAngularVelocity = angularVelocity
+				shard.CanCollide = true
+				shard.Transparency = 0
+			end
+		end)
 
 		task.delay(0.75, function()
 			if not shard.Parent then
@@ -563,13 +582,18 @@ local function spawnBreakDebris(position: Vector3, trashType: string?, hitDir: V
 				TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 				{ Size = Vector3.new(0.05, 0.05, 0.05), Transparency = 1 }
 			)
-			tw:Play()
-			tw.Completed:Connect(function()
+			tw.Completed:Once(function()
 				if shard.Parent then
-					shard:Destroy()
+					shard.Transparency = 1
+					shard.CanCollide = false
+					shard.AssemblyLinearVelocity = Vector3.zero
+					shard.AssemblyAngularVelocity = Vector3.zero
+					shard.Anchored = true
+					cache:ReturnPart(shard)
 				end
 				activeDebrisCount = math.max(0, activeDebrisCount - 1)
 			end)
+			tw:Play()
 		end)
 	end
 end
@@ -824,13 +848,13 @@ function PunchController.ResetPunchHold() end
 function PunchController.TriggerAbility()
 	if not isBarrageActive and not localPlayer:GetAttribute("ShopOpen") then
 		local cam = workspace.CurrentCamera
-		Remotes.Get("AbilityRequest"):FireServer(true, if cam then cam.CFrame.LookVector else nil) -- Void aims with it
+		Network.AbilityRequest.send({ active = true, direction = if cam then cam.CFrame.LookVector else nil }) -- Void aims with it
 	end
 end
 
 local function stopAbility() -- only for opening the shop mid-barrage
 	if isBarrageActive then
-		Remotes.Get("AbilityRequest"):FireServer(false)
+		Network.AbilityRequest.send({ active = false })
 	end
 end
 
@@ -1212,7 +1236,7 @@ function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3
 			end
 			if not willBarrage or (now - lastServerPunchTime >= stats.BarrageCooldown) then
 				lastServerPunchTime = now
-				Remotes.Get("PunchHit"):FireServer(target, result.Position, willBarrage)
+				Network.PunchHit.send({ target = target, position = result.Position, barrage = willBarrage })
 			end
 		else
 			-- punched another player: knockback only (server checks range + cooldown, no damage)
@@ -1222,7 +1246,7 @@ function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3
 				FirstPersonView.AddImpactThud(punchSide, true)
 				SfxPlayer.Play("HitPunchSub", 0.9, 1.0)
 				spawnImpactBurst(result.Position, cam)
-				Remotes.Get("PunchPlayer"):FireServer(victim)
+				Network.PunchPlayer.send(victim)
 			end
 		end
 	end
@@ -1260,7 +1284,8 @@ function PunchController.Init()
 		end
 	end)
 
-	Remotes.Get("Knockback").OnClientEvent:Connect(function(velocity: unknown)
+	Network.Knockback.listen(function(data)
+		local velocity = data.velocity
 		if typeof(velocity) == "Vector3" and velocity.Magnitude < 200 then
 			SfxPlayer.Play("HitPunchSub", 0.85, 1.0)
 			PunchController.ApplyKnockback(velocity)
@@ -1328,8 +1353,12 @@ function PunchController.Init()
 		end)
 	end)
 
-	local damagedRemote = Remotes.Get("TrashDamaged")
-	damagedRemote.OnClientEvent:Connect(function(target: unknown, hp: unknown, _maxHp: unknown, hitPos: unknown, trashType: unknown, punchDir: unknown)
+	Network.TrashDamaged.listen(function(data)
+		local target = data.target
+		local hp = data.hp
+		local hitPos = data.position
+		local trashType = data.trashType
+		local punchDir = data.direction
 		local resolvedType: string? = if typeof(trashType) == "string" then trashType else nil
 		if not resolvedType and typeof(target) == "Instance" then
 			local attrType = target:GetAttribute("TrashType")
@@ -1407,15 +1436,12 @@ function PunchController.Init()
 		end
 	end)
 
-	local batchRemote = Remotes.Get("TrashBatchDamaged")
-	batchRemote.OnClientEvent:Connect(function(
-		center: unknown,
-		brokenParts: unknown,
-		damagedParts: unknown,
-		samplePositions: unknown,
-		brokenCount: unknown,
-		_hitCount: unknown
-	)
+	Network.TrashBatchDamaged.listen(function(data)
+		local center = data.center
+		local brokenParts = data.brokenParts
+		local damagedParts = data.damagedParts
+		local samplePositions = data.samplePositions
+		local brokenCount = data.brokenCount
 		local bCount = if typeof(brokenCount) == "number" then brokenCount else 0
 		if bCount > 0 then
 			SfxPlayer.Play("BreakMetal", 0.96, 1.0)

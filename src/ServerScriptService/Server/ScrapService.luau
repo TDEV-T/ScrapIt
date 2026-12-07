@@ -10,7 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -419,8 +419,10 @@ function ScrapService.Init()
 	end
 
 	-- Collect Scrap into player inventory
-	local pickupRemote = Remotes.Get("PickupScrap")
-	pickupRemote.OnServerEvent:Connect(function(player: Player, scrapId: unknown)
+	Network.PickupScrap.listen(function(scrapId: unknown, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
 		if typeof(scrapId) ~= "string" then
 			return
 		end
@@ -505,15 +507,17 @@ function ScrapService.Init()
 			end
 			local batGain = if spec.BatteryRestore > 0 then PowerService.RestorePower(player, spec.BatteryRestore) else 0
 			QuestService.RecordProgress(player, "CollectRare", 1)
-			Remotes.Get("SpecialScrapPicked"):FireClient(player, kind, partPos, cashGain, batGain)
+			Network.SpecialScrapPicked.sendTo({ kind = kind, position = partPos, cash = cashGain, battery = batGain }, player)
 		elseif gainedUnits > 0 and (mut == "Molten" or mut == "Void") then
 			QuestService.RecordProgress(player, "CollectRare", 1)
 		end
 	end)
 
 	-- Collect compressed TrashCube into player inventory
-	local pickupCubeRemote = Remotes.Get("PickupCube")
-	pickupCubeRemote.OnServerEvent:Connect(function(player: Player, cubeInst: unknown)
+	Network.PickupCube.listen(function(cubeInst: unknown, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
 		if typeof(cubeInst) ~= "Instance" or not cubeInst:IsA("BasePart") or not cubeInst.Parent then
 			return
 		end
@@ -558,9 +562,13 @@ function ScrapService.Init()
 	end)
 
 	-- Feed Scrap into Compactor
-	local throwRemote = Remotes.Get("ThrowScrap")
-	throwRemote.OnServerEvent:Connect(function(player: Player, targetPoint: unknown, assistHopper: unknown)
-		if typeof(targetPoint) ~= "Vector3" then
+	Network.ThrowScrap.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local targetPoint = data.position
+		local assistHopper = data.assistHopper
+		if typeof(targetPoint) ~= "Vector3" or not (targetPoint.Magnitude < math.huge) then
 			return
 		end
 

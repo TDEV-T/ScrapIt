@@ -6,7 +6,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 
 local TeleportGuard = require(script.Parent:WaitForChild("TeleportGuard"))
 
@@ -49,12 +49,13 @@ type PodEntry = {
 }
 
 local pods: { PodEntry } = {}
+local snapshotPlayers: { Player } = {}
 local lastQuickPlay: { [Player]: number } = {}
 local friendCache: { [string]: { ok: boolean, at: number } } = {}
 
 local function notify(player: Player, msg: string, isError: boolean)
-	if player.Parent then
-		Remotes.Get("LobbyNotify"):FireClient(player, msg, isError)
+	if table.find(snapshotPlayers, player) then
+		Network.LobbyNotify.sendTo({ message = msg, isError = isError }, player)
 	end
 end
 
@@ -208,8 +209,8 @@ local function updatePodVisuals(pod: PodEntry)
 	end
 end
 
-local function buildSnapshot(): { any }
-	local snap = {}
+local function buildSnapshot(): { Network.PodSnapshot }
+	local snap: { Network.PodSnapshot } = {}
 	for _, pod in pods do
 		local names: { string } = {}
 		local userIds: { number } = {}
@@ -236,7 +237,9 @@ local function buildSnapshot(): { any }
 end
 
 local function broadcastPods()
-	Remotes.Get("PodsSnapshot"):FireAllClients(buildSnapshot())
+	if #snapshotPlayers > 0 then
+		Network.PodsSnapshot.sendToList(buildSnapshot(), snapshotPlayers)
+	end
 end
 
 local function resetPod(pod: PodEntry)
@@ -366,12 +369,17 @@ local function getPodById(podId: number): PodEntry?
 end
 
 function LobbyPortalService.Init()
+<<<<<<< HEAD
 	local quickPlayRemote = Remotes.Get("QuickPlayTeleport")
 	local podActionRemote = Remotes.Get("PodAction")
 	local snapshotRemote = Remotes.Get("PodsSnapshot")
 
 	quickPlayRemote.OnServerEvent:Connect(function(player: Player)
 		if TeleportGuard.IsTeleporting(player) then
+=======
+	Network.QuickPlayTeleport.listen(function(_, player: Player)
+		if not table.find(snapshotPlayers, player) then
+>>>>>>> 414b8d9fb4597f718d96d0f7f2f4064237cab791
 			return
 		end
 		local now = os.clock()
@@ -458,15 +466,16 @@ function LobbyPortalService.Init()
 		end
 	end
 
-	podActionRemote.OnServerEvent:Connect(function(player: Player, action: unknown, argPodId: unknown)
-		if typeof(action) ~= "string" then
+	Network.PodAction.listen(function(data, player: Player)
+		if not table.find(snapshotPlayers, player) then
 			return
 		end
+		local action = data.action
 		if action == "Create" then
-			if typeof(argPodId) ~= "number" then
+			if data.podId == nil then
 				return
 			end
-			local pod = getPodById(argPodId)
+			local pod = getPodById(data.podId)
 			if pod then
 				createRoom(player, pod)
 			end
@@ -509,15 +518,19 @@ function LobbyPortalService.Init()
 		end
 	end)
 
-	Players.PlayerAdded:Connect(function(player: Player)
-		task.defer(function()
-			if player.Parent then
-				snapshotRemote:FireClient(player, buildSnapshot())
-			end
-		end)
+	Network.ClientReady.listen(function(_, player: Player)
+		if player.Parent ~= Players or table.find(snapshotPlayers, player) then
+			return
+		end
+		table.insert(snapshotPlayers, player)
+		Network.PodsSnapshot.sendTo(buildSnapshot(), player)
 	end)
 
 	Players.PlayerRemoving:Connect(function(player: Player)
+		local subscriber = table.find(snapshotPlayers, player)
+		if subscriber then
+			table.remove(snapshotPlayers, subscriber)
+		end
 		lastQuickPlay[player] = nil
 		local pod = findPlayerPod(player)
 		if pod then
@@ -604,8 +617,6 @@ function LobbyPortalService.Init()
 			end
 		end
 	end)
-
-	broadcastPods()
 end
 
 return LobbyPortalService

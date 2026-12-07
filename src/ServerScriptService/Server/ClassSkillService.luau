@@ -6,7 +6,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -59,7 +60,9 @@ local function resolveTrashPart(inst: Instance?): (BasePart?, string?)
 end
 
 local function sanitizeOriginAndDir(player: Player, rawOrigin: unknown, rawDir: unknown): (Model?, BasePart?, Vector3?, Vector3?)
-	if typeof(rawOrigin) ~= "Vector3" or typeof(rawDir) ~= "Vector3" then
+	if typeof(rawOrigin) ~= "Vector3" or typeof(rawDir) ~= "Vector3"
+		or not (rawOrigin.Magnitude < math.huge and rawDir.Magnitude < math.huge)
+	then
 		return nil, nil, nil, nil
 	end
 	local char = player.Character
@@ -81,11 +84,6 @@ local function sanitizeOriginAndDir(player: Player, rawOrigin: unknown, rawDir: 
 end
 
 function ClassSkillService.Init()
-	local shootProjRemote = Remotes.Get("ShootClassProjectile")
-	local projFiredRemote = Remotes.Get("ClassProjectileFired")
-	local useSkillRemote = Remotes.Get("UseClassSkill")
-	local skillCastRemote = Remotes.Get("ClassSkillCast")
-	local damagedRemote = Remotes.Get("TrashDamaged")
 
 	Players.PlayerAdded:Connect(function(player)
 		player:SetAttribute("ClassSkillReadyAt", 0)
@@ -99,7 +97,12 @@ function ClassSkillService.Init()
 		lastSkillAt[player] = nil
 	end)
 
-	shootProjRemote.OnServerEvent:Connect(function(player: Player, rawOrigin: unknown, rawDir: unknown)
+	Network.ShootClassProjectile.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local rawOrigin = data.origin
+		local rawDir = data.direction
 		local stats = UpgradeConfig.GetPlayerStats(player)
 		if stats.PrimaryMode ~= "Projectile" then
 			return
@@ -136,7 +139,14 @@ function ClassSkillService.Init()
 					hitPart:SetNetworkOwner(nil)
 				end)
 				hitPart.AssemblyLinearVelocity = pushDir * Config.CUBE_PUNCH_IMPULSE + Vector3.new(0, 14, 0)
-				damagedRemote:FireAllClients(hitPart, 1, 1, hitPos, "TrashCube", pushDir)
+				Network.TrashDamaged.sendToList({
+					target = hitPart,
+					hp = 1,
+					maxHp = 1,
+					position = hitPos,
+					trashType = "TrashCube",
+					direction = pushDir,
+				}, NetworkAudience.GetPlayers())
 			elseif hitPart and kind == "Trash" then
 				didHit = true
 				TrashService.HitTrashPiece(
@@ -153,10 +163,20 @@ function ClassSkillService.Init()
 		end
 
 		local muzzleOrigin = origin + dir * 2.2 + Vector3.new(0, -0.25, 0)
-		projFiredRemote:FireAllClients(player, muzzleOrigin, hitPos, didHit)
+		Network.ClassProjectileFired.sendToList({
+			caster = player,
+			origin = muzzleOrigin,
+			position = hitPos,
+			didHit = didHit,
+		}, NetworkAudience.GetPlayers())
 	end)
 
-	useSkillRemote.OnServerEvent:Connect(function(player: Player, rawOrigin: unknown, rawDir: unknown)
+	Network.UseClassSkill.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local rawOrigin = data.origin
+		local rawDir = data.direction
 		local stats = UpgradeConfig.GetPlayerStats(player)
 		if stats.EquippedClass == "Void" then
 			return
@@ -178,7 +198,15 @@ function ClassSkillService.Init()
 
 		if spec.ClassId == "Fighter" then
 			local previewEnd = origin + dir * spec.Range
-			skillCastRemote:FireAllClients(player, "Fighter", spec.SkillLevel, origin, dir, previewEnd, spec.Duration)
+			Network.ClassSkillCast.sendToList({
+				caster = player,
+				classId = "Fighter",
+				level = spec.SkillLevel,
+				origin = origin,
+				direction = dir,
+				targetPosition = previewEnd,
+				duration = spec.Duration,
+			}, NetworkAudience.GetPlayers())
 
 			task.spawn(function()
 				local tickInterval = spec.Duration / math.max(1, spec.TickCount)
@@ -204,7 +232,15 @@ function ClassSkillService.Init()
 			local params = buildServerCastParams(char)
 			local hit = workspace:Raycast(origin, dir * spec.Range, params)
 			local targetPos = if hit then hit.Position + Vector3.new(0, 3.2, 0) else origin + dir * (spec.Range * 0.65)
-			skillCastRemote:FireAllClients(player, "Blackhole", spec.SkillLevel, origin, dir, targetPos, spec.Duration)
+			Network.ClassSkillCast.sendToList({
+				caster = player,
+				classId = "Blackhole",
+				level = spec.SkillLevel,
+				origin = origin,
+				direction = dir,
+				targetPosition = targetPos,
+				duration = spec.Duration,
+			}, NetworkAudience.GetPlayers())
 
 			task.spawn(function()
 				local pullElapsed = 0
@@ -231,7 +267,15 @@ function ClassSkillService.Init()
 			end)
 		elseif spec.ClassId == "Gojo" then
 			local endPos = origin + dir * spec.Range
-			skillCastRemote:FireAllClients(player, "Gojo", spec.SkillLevel, origin, dir, endPos, spec.Duration)
+			Network.ClassSkillCast.sendToList({
+				caster = player,
+				classId = "Gojo",
+				level = spec.SkillLevel,
+				origin = origin,
+				direction = dir,
+				targetPosition = endPos,
+				duration = spec.Duration,
+			}, NetworkAudience.GetPlayers())
 
 			task.spawn(function()
 				task.wait(0.24)
