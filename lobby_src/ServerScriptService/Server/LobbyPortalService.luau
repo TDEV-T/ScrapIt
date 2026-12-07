@@ -369,17 +369,12 @@ local function getPodById(podId: number): PodEntry?
 end
 
 function LobbyPortalService.Init()
-<<<<<<< HEAD
 	local quickPlayRemote = Remotes.Get("QuickPlayTeleport")
 	local podActionRemote = Remotes.Get("PodAction")
 	local snapshotRemote = Remotes.Get("PodsSnapshot")
 
 	quickPlayRemote.OnServerEvent:Connect(function(player: Player)
 		if TeleportGuard.IsTeleporting(player) then
-=======
-	Network.QuickPlayTeleport.listen(function(_, player: Player)
-		if not table.find(snapshotPlayers, player) then
->>>>>>> 414b8d9fb4597f718d96d0f7f2f4064237cab791
 			return
 		end
 		local now = os.clock()
