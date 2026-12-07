@@ -7,6 +7,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
 local Network = require(Shared:WaitForChild("Network"))
@@ -75,6 +76,10 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
+local hudCleanup = Janitor.new()
+gui.Destroying:Once(function()
+	hudCleanup:Destroy()
+end)
 
 -- 1. Top-Center DISPATCH / SOLO DROP terminal card
 local playCard = Instance.new("Frame")
@@ -177,10 +182,10 @@ toastLbl.ZIndex = 20
 toastLbl.Parent = gui
 ToyTheme.StylePanel(toastLbl, C.Mint, C.Bg, 0.04)
 
-local toastToken = 0
 local function showToast(msg: string, isError: boolean)
-	toastToken += 1
-	local myToken = toastToken
+	if not gui.Parent then
+		return
+	end
 	toastLbl.Text = msg
 	toastLbl.TextColor3 = if isError then C.Alert else C.Cream
 	local stroke = toastLbl:FindFirstChildOfClass("UIStroke")
@@ -188,11 +193,10 @@ local function showToast(msg: string, isError: boolean)
 		stroke.Color = if isError then C.Alert else C.Mint
 	end
 	toastLbl.Visible = true
-	task.delay(3.5, function()
-		if toastToken == myToken then
-			toastLbl.Visible = false
-		end
-	end)
+	hudCleanup:Add(task.delay(3.5, function()
+		hudCleanup:RemoveNoClean("ToastTimeout")
+		toastLbl.Visible = false
+	end), true, "ToastTimeout")
 end
 
 -- 5. Class Gacha & Shop Terminal Modal
@@ -496,7 +500,7 @@ local function refreshProfileUI()
 end
 
 for _, attr in { "LobbyScrap", "EquippedClass", "ClassPity", "Class_Fighter", "Class_Blackhole", "Class_Gojo", "ClassSkill_Fighter", "ClassSkill_Blackhole", "ClassSkill_Gojo" } do
-	player:GetAttributeChangedSignal(attr):Connect(refreshProfileUI)
+	hudCleanup:Add(player:GetAttributeChangedSignal(attr):Connect(refreshProfileUI))
 end
 refreshProfileUI()
 
@@ -516,7 +520,7 @@ closeModalBtn.Activated:Connect(function()
 	setModalOpen(false)
 end)
 
-UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
+hudCleanup:Add(UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
 	if gp then
 		return
 	end
@@ -531,7 +535,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
 			setModalOpen(true)
 		end
 	end
-end)
+end))
 
 rollBtn.Activated:Connect(function()
 	if isRolling then
@@ -551,14 +555,15 @@ rollBtn.Activated:Connect(function()
 	playUiSound("rbxassetid://9114057128", 0.22, 1.0)
 	Network.RollClass.send(nil)
 	-- Safety fallback unlock if server rejects/timeouts
-	task.delay(3.5, function()
+	hudCleanup:Add(task.delay(3.5, function()
+		hudCleanup:RemoveNoClean("RollTimeout")
 		if isRolling and resultBanner.Text == "> INITIALIZING CAPSULE ROULETTE..." then
 			isRolling = false
 			rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
 			rollBtn.BackgroundColor3 = C.Mint
 			refreshProfileUI()
 		end
-	end)
+	end), true, "RollTimeout")
 end)
 
 playBtn.Activated:Connect(function()
@@ -566,18 +571,26 @@ playBtn.Activated:Connect(function()
 end)
 
 -- Connect ClassStation ProximityPrompt
-task.spawn(function()
+hudCleanup:Add(task.defer(function()
 	local lw = workspace:WaitForChild("LobbyWorld", 10)
 	local cs = lw and lw:WaitForChild("ClassStation", 10)
+	if not gui.Parent then
+		return
+	end
+	hudCleanup:RemoveNoClean("ClassPromptWait")
 	local prompt = cs and cs:FindFirstChildWhichIsA("ProximityPrompt", true)
 	if prompt then
-		prompt.Triggered:Connect(function()
+		hudCleanup:Add(prompt.Triggered:Connect(function()
 			setModalOpen(true)
-		end)
+		end))
 	end
-end)
+end), true, "ClassPromptWait")
 
-Network.ClassRolled.listen(function(data)
+hudCleanup:Add(Network.ClassRolled.listen(function(data)
+	if not gui.Parent then
+		return
+	end
+	hudCleanup:Remove("RollTimeout")
 	local targetId = data.ClassId :: LobbyConfig.ClassId
 	local winDef = LobbyConfig.CLASSES[targetId]
 	local targetIdx = table.find(LobbyConfig.CLASS_ORDER, targetId)
@@ -625,6 +638,9 @@ Network.ClassRolled.listen(function(data)
 
 		playUiSound("rbxassetid://9114057128", 0.16, 0.9 + step * 0.025)
 		task.wait(intervals[step] or 0.32)
+		if not gui.Parent then
+			return
+		end
 	end
 
 	-- Reset card backgrounds and highlight winner
@@ -661,7 +677,7 @@ Network.ClassRolled.listen(function(data)
 		end
 		-- Pulse highlight border briefly before settling
 		task.delay(0.45, function()
-			if winCard.Parent and stroke then
+			if gui.Parent and winCard.Parent and stroke then
 				stroke.Color = col
 				stroke.Thickness = 3
 			end
@@ -672,7 +688,7 @@ Network.ClassRolled.listen(function(data)
 	rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
 	rollBtn.BackgroundColor3 = C.Mint
 	refreshProfileUI()
-end)
+end), true)
 
 -- 6. Salvage Bay Dispatch Terminal (bottom-center)
 local podPanel = Instance.new("Frame")
@@ -855,11 +871,20 @@ podLeaveBtn.Activated:Connect(function()
 end)
 
 -- Detect if local player steps onto an Empty pod pad
-task.spawn(function()
+hudCleanup:Add(task.defer(function()
 	local lw = workspace:WaitForChild("LobbyWorld", 10)
 	local podsFolder = lw and lw:WaitForChild("PartyPods", 10)
-	while podsFolder do
+	if not podsFolder then
+		if gui.Parent then
+			hudCleanup:RemoveNoClean("PodScanner")
+		end
+		return
+	end
+	while gui.Parent do
 		task.wait(0.25)
+		if not gui.Parent then
+			return
+		end
 		local foundId: number? = nil
 		local char = player.Character
 		local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -890,20 +915,25 @@ task.spawn(function()
 			refreshPodUI()
 		end
 	end
-end)
+end), true, "PodScanner")
 
-Network.PodsSnapshot.listen(function(snapshot)
+hudCleanup:Add(Network.PodsSnapshot.listen(function(snapshot)
+	if not gui.Parent then
+		return
+	end
 	latestPods = snapshot
 	refreshPodUI()
-end)
+end), true)
 
-Network.LobbyNotify.listen(function(data)
+hudCleanup:Add(Network.LobbyNotify.listen(function(data)
 	showToast(data.message, data.isError)
-end)
+end), true)
 
 modal:GetPropertyChangedSignal("Visible"):Connect(refreshPodUI)
 
 while ReplicatedStorage:GetAttribute("LobbyNetworkReady") ~= true do
 	ReplicatedStorage:GetAttributeChangedSignal("LobbyNetworkReady"):Wait()
 end
-Network.ClientReady.send(nil)
+if gui.Parent then
+	Network.ClientReady.send(nil)
+end

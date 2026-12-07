@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
@@ -226,6 +227,7 @@ end
 
 local function playBlackholeVfx(caster: Player, targetPos: Vector3, duration: number, skillLevel: number)
 	local folder = getVfxFolder()
+	local effectCleanup = Janitor.new()
 	local isLocal = (caster == localPlayer)
 	if isLocal then
 		FirstPersonView.PlayCastPulse(true)
@@ -238,14 +240,17 @@ local function playBlackholeVfx(caster: Player, targetPos: Vector3, duration: nu
 	local core = makeVfxPart("BlackholeCore", Enum.PartType.Ball, Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2), Color3.fromRGB(8, 6, 16), Enum.Material.SmoothPlastic, 0.05)
 	core.CFrame = CFrame.new(targetPos)
 	core.Parent = folder
+	effectCleanup:Add(core, "Destroy")
 
 	local halo = makeVfxPart("BlackholeHalo", Enum.PartType.Ball, Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55), Color3.fromRGB(158, 84, 255), Enum.Material.Neon, 0.52)
 	halo.CFrame = CFrame.new(targetPos)
 	halo.Parent = folder
+	effectCleanup:Add(halo, "Destroy")
 
 	local disk = makeVfxPart("BlackholeDisk", Enum.PartType.Cylinder, Vector3.new(0.24, ringRadius * 1.5, ringRadius * 1.5), Color3.fromRGB(84, 224, 255), Enum.Material.Neon, 0.38)
 	disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
 	disk.Parent = folder
+	effectCleanup:Add(disk, "Destroy")
 
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(168, 96, 255)
@@ -255,51 +260,45 @@ local function playBlackholeVfx(caster: Player, targetPos: Vector3, duration: nu
 
 	spawnStandPopup(targetPos + Vector3.new(0, 2.5, 0), "SINGULARITY!", Color3.fromRGB(184, 128, 255), 1.35)
 
-	task.spawn(function()
-		local elapsed = 0
-		local nextPulse = 0
-		while elapsed < duration do
-			local dt = RunService.RenderStepped:Wait()
-			elapsed += dt
-			local pulse = 1 + math.sin(elapsed * 14) * 0.09
-			core.Size = Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2) * pulse
-			halo.Size = Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55) * (1.06 - math.sin(elapsed * 14) * 0.08)
-			disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(math.sin(elapsed * 2.2) * 0.25, elapsed * 5.2, math.rad(90))
+	local elapsed = 0
+	local nextPulse = 0
+	effectCleanup:Add(RunService.RenderStepped:Connect(function(dt: number)
+		if not core.Parent or not folder.Parent then
+			effectCleanup:Destroy()
+			return
+		end
+		elapsed += dt
+		local pulse = 1 + math.sin(elapsed * 14) * 0.09
+		core.Size = Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2) * pulse
+		halo.Size = Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55) * (1.06 - math.sin(elapsed * 14) * 0.08)
+		disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(math.sin(elapsed * 2.2) * 0.25, elapsed * 5.2, math.rad(90))
 
-			if elapsed >= nextPulse then
-				nextPulse = elapsed + 0.36
-				-- Inward suction ring
-				local inRing = makeVfxPart("BlackholeSuction", Enum.PartType.Cylinder, Vector3.new(0.16, ringRadius * 2, ringRadius * 2), Color3.fromRGB(168, 108, 255), Enum.Material.Neon, 0.55)
-				inRing.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
-				inRing.Parent = folder
-				local twIn = TweenService:Create(
-					inRing,
-					TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-					{ Size = Vector3.new(0.12, coreRadius * 1.4, coreRadius * 1.4), Transparency = 0.95 }
-				)
-				twIn:Play()
-				twIn.Completed:Connect(function()
-					if inRing.Parent then
-						inRing:Destroy()
-					end
-				end)
+		if elapsed >= nextPulse then
+			nextPulse = elapsed + 0.36
+			local inRing = makeVfxPart("BlackholeSuction", Enum.PartType.Cylinder, Vector3.new(0.16, ringRadius * 2, ringRadius * 2), Color3.fromRGB(168, 108, 255), Enum.Material.Neon, 0.55)
+			inRing.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
+			inRing.Parent = folder
+			local twIn = TweenService:Create(
+				inRing,
+				TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+				{ Size = Vector3.new(0.12, coreRadius * 1.4, coreRadius * 1.4), Transparency = 0.95 }
+			)
+			twIn.Completed:Once(function()
+				if inRing.Parent then
+					inRing:Destroy()
+				end
+			end)
+			twIn:Play()
+		end
+
+		if elapsed >= duration then
+			effectCleanup:Destroy()
+			spawnShockRing(targetPos, Color3.fromRGB(172, 102, 255), 2.5, ringRadius * 1.3, 0.34)
+			if isLocal then
+				SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
 			end
 		end
-
-		if core.Parent then
-			core:Destroy()
-		end
-		if halo.Parent then
-			halo:Destroy()
-		end
-		if disk.Parent then
-			disk:Destroy()
-		end
-		spawnShockRing(targetPos, Color3.fromRGB(172, 102, 255), 2.5, ringRadius * 1.3, 0.34)
-		if isLocal then
-			SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
-		end
-	end)
+	end))
 end
 
 local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3, endPos: Vector3, skillLevel: number)

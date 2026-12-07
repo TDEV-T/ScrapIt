@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -37,6 +38,7 @@ type GloveVisual = {
 }
 
 local viewModel: Model? = nil
+local viewModelCleanup = Janitor.new()
 local rootPart: BasePart? = nil
 local rigBones: RigBones? = nil
 local usingMechRig = false
@@ -337,9 +339,12 @@ local function ensureViewModel(camera: Camera)
 	if viewModel and viewModel.Parent == camera then
 		return
 	end
-	if viewModel then
-		viewModel:Destroy()
-	end
+	viewModelCleanup:Cleanup()
+	rootPart = nil
+	rigBones = nil
+	leftArmPivot = nil
+	rightArmPivot = nil
+	rightHandAttachment = nil
 	fallbackGloveL = nil
 	fallbackGloveR = nil
 	swingTrailL = nil
@@ -351,7 +356,7 @@ local function ensureViewModel(camera: Camera)
 
 	if mechTemplate and mechTemplate:IsA("Model") then
 		local hasNativeBoxingGloves = boxingTemplate ~= nil
-		local model = mechTemplate:Clone()
+		local model = viewModelCleanup:Add(mechTemplate:Clone(), "Destroy")
 		model.Name = "FPSViewModel"
 
 		for _, desc in model:GetDescendants() do
@@ -414,10 +419,9 @@ local function ensureViewModel(camera: Camera)
 			swingTrailL = attachGloveTrail(model, "SwingTrail_L")
 			swingTrailR = attachGloveTrail(model, "SwingTrail_R")
 			applyPowerTrailTheme()
-			localPlayer:GetAttributeChangedSignal(UpgradeConfig.AttrName("Power")):Connect(applyPowerTrailTheme)
-			localPlayer:GetAttributeChangedSignal("EquippedFist"):Connect(applyPowerTrailTheme)
-			localPlayer:GetAttributeChangedSignal("EquippedClass"):Connect(applyPowerTrailTheme)
-			localPlayer:GetAttributeChangedSignal("OverdriveUntil"):Connect(applyPowerTrailTheme)
+			for _, attr in { UpgradeConfig.AttrName("Power"), "EquippedFist", "EquippedClass", "OverdriveUntil" } do
+				viewModelCleanup:Add(localPlayer:GetAttributeChangedSignal(attr):Connect(applyPowerTrailTheme))
+			end
 
 			local handR = model:FindFirstChild("BoxingGlove_R") or model:FindFirstChild("MechHand_R")
 			local attParent: Instance = handR or rp
@@ -432,17 +436,20 @@ local function ensureViewModel(camera: Camera)
 		model.Parent = camera
 		viewModel = model
 
-		task.spawn(function()
+		viewModelCleanup:Add(task.defer(function()
 			pcall(function()
 				ContentProvider:PreloadAsync({ model })
 			end)
-		end)
+			if viewModel == model then
+				viewModelCleanup:RemoveNoClean("Preload")
+			end
+		end), true, "Preload")
 		return
 	end
 
 	-- Fallback procedural arms
 	usingMechRig = false
-	local model = Instance.new("Model")
+	local model = viewModelCleanup:Add(Instance.new("Model"), "Destroy")
 	model.Name = "FPSViewModel"
 	leftArmPivot = createFallbackArmAssembly("Left", model)
 	local rPivot, rAttach = createFallbackArmAssembly("Right", model)

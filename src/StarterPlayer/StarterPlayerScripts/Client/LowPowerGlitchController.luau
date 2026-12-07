@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local LowPowerGlitchMath = require(Shared:WaitForChild("LowPowerGlitchMath"))
@@ -187,7 +188,8 @@ function LowPowerGlitchController.Init()
 	local nextBurstIn = 0.6
 	local lastBurstAt = -10
 	local currentHumanoid: Humanoid? = nil
-	local humConns: { RBXScriptConnection } = {}
+	local boundCharacter: Model? = nil
+	local characterCleanup = Janitor.new()
 
 	local function hideBurstSlices()
 		for _, sl in ipairs(tearSlices) do
@@ -243,10 +245,11 @@ function LowPowerGlitchController.Init()
 	end
 
 	local function hookCharacter(character: Model?)
-		for _, conn in ipairs(humConns) do
-			conn:Disconnect()
+		if character == boundCharacter or (character ~= nil and character ~= player.Character) then
+			return
 		end
-		table.clear(humConns)
+		boundCharacter = character
+		characterCleanup:Cleanup()
 		currentHumanoid = nil
 
 		if not character then
@@ -256,24 +259,24 @@ function LowPowerGlitchController.Init()
 
 		local hum = character:FindFirstChildOfClass("Humanoid")
 			or character:WaitForChild("Humanoid", 3) :: Humanoid?
+		if boundCharacter ~= character then
+			return
+		end
 		if not hum or not character.Parent then
 			resetVisualsImmediate()
 			return
 		end
 		currentHumanoid = hum
-		table.insert(humConns, hum.HealthChanged:Connect(recomputeSeverity))
-		table.insert(
-			humConns,
-			hum.Died:Connect(function()
-				resetVisualsImmediate()
-			end)
-		)
+		characterCleanup:Add(hum.HealthChanged:Connect(recomputeSeverity))
+		characterCleanup:Add(hum.Died:Connect(resetVisualsImmediate))
 		recomputeSeverity()
 	end
 
 	player.CharacterAdded:Connect(hookCharacter)
-	player.CharacterRemoving:Connect(function()
-		hookCharacter(nil)
+	player.CharacterRemoving:Connect(function(character)
+		if boundCharacter == character then
+			hookCharacter(nil)
+		end
 	end)
 	if player.Character then
 		task.spawn(hookCharacter, player.Character)
