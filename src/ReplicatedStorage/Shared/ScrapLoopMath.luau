@@ -4,7 +4,7 @@
 export type SpecialScrapKind = "Standard" | "Copper" | "TechCore" | "BatteryCell" | "GoldenRelic"
 export type MutationId = "None" | "Rusted" | "Volt" | "Toxic" | "Molten" | "Void"
 export type FistId = "Boxing" | "ShockKnuckle" | "MagnetClaw" | "PlasmaHammer"
-export type ClassId = "Fighter" | "Blackhole" | "Gojo" | "Void"
+export type ClassId = "Fighter" | "Blackhole" | "Gojo" | "Void" | "Barrier"
 export type PrimaryMode = "Melee" | "Projectile"
 export type QuestKind = "BreakPieces" | "StackCubes" | "CollectRare" | "MaxCombo" | "BreakHeavy"
 
@@ -371,6 +371,7 @@ ScrapLoopMath.CLASS_ORDER = {
 	"Blackhole",
 	"Gojo",
 	"Void",
+	"Barrier",
 } :: { ClassId }
 
 ScrapLoopMath.CLASS_DEFS = {
@@ -457,6 +458,22 @@ ScrapLoopMath.CLASS_DEFS = {
 		SkillValuesText = { "AIM TO THROW THE BLACK HOLE" },
 		Description = "Throws a tiny black hole that swallows whole junk piles.",
 		PerkSummary = "PRESS [F] -> BLACK HOLE EATS JUNK, BURSTS INTO SCRAP!",
+	},
+	Barrier = {
+		Id = "Barrier",
+		Name = "BARRIER",
+		Tag = "BAR",
+		Cost = 1800, -- placeholder: unlock price not decided yet
+		RequiredCubes = 0,
+		PrimaryMode = "Melee",
+		ProjectileRange = 0,
+		AccentColorRGB = { 120, 214, 255 },
+		SecondaryColorRGB = { 236, 250, 255 },
+		SkillName = "NULL FIELD",
+		SkillUpgradeCosts = {},
+		SkillValuesText = { "[F] REPULSE 20m  |  [R] NULL FIELD 8m" },
+		Description = "Endless force field. Falling junk slows to a stop before it can touch you.",
+		PerkSummary = "[F] REPULSE (BLAST TRASH INTO SCRAP)  |  [R] NULL FIELD (HOLDS FALLING TRASH)",
 	},
 } :: { [ClassId]: ClassDef }
 
@@ -583,6 +600,83 @@ end
 -- Void: throw distance the server allows along the aim ray
 function ScrapLoopMath.VoidThrowDistance(hitDist: number?, maxRange: number): number
 	return math.clamp(hitDist or maxRange, 0, maxRange)
+end
+
+-- Barrier: where a piece falling inside the field's column must stop (bottom Y), or nil if the field
+-- doesn't catch it. Field = sphere (cx, cy, cz, radius); a piece below the sphere or that lands above it is free.
+function ScrapLoopMath.BarrierFallStopY(
+	pieceX: number,
+	pieceZ: number,
+	halfXZ: number,
+	startBottomY: number,
+	targetBottomY: number,
+	cx: number,
+	cy: number,
+	cz: number,
+	radius: number
+): number?
+	local dx, dz = pieceX - cx, pieceZ - cz
+	local d = math.max(0, math.sqrt(dx * dx + dz * dz) - halfXZ)
+	if d >= radius then
+		return nil
+	end
+	local h = math.sqrt(radius * radius - d * d)
+	local top, bottom = cy + h, cy - h
+	if startBottomY < bottom or targetBottomY >= top then
+		return nil
+	end
+	return math.min(startBottomY, top)
+end
+
+-- Collapse damage for a piece that fell fallDist studs (0 below the minimum drop)
+function ScrapLoopMath.CollapseDamage(fallDist: number, minFall: number, base: number, perStud: number, maxDamage: number): number
+	if fallDist < minFall then
+		return 0
+	end
+	return math.min(maxDamage, base + (fallDist - minFall) * perStud)
+end
+
+-- Collapse hit: player (feet..head) overlaps the piece's fall column, from its start bottom down to where it lands
+function ScrapLoopMath.CollapseHitsPlayer(
+	flatDist: number,
+	reach: number,
+	feetY: number,
+	headY: number,
+	startBottomY: number,
+	landBottomY: number
+): boolean
+	return flatDist <= reach and feetY <= startBottomY and headY >= landBottomY
+end
+
+-- Barrier REPULSE charge (0..1) from how long [F] was held; server measures the time
+function ScrapLoopMath.BarrierRepulseCharge(heldSec: number, chargeTime: number): number
+	return math.clamp(heldSec / math.max(0.01, chargeTime), 0, 1)
+end
+
+-- Barrier REPULSE radius and piece cap for a charge (linear between tap and full)
+function ScrapLoopMath.BarrierRepulseSpec(charge: number, rMin: number, rMax: number, pMin: number, pMax: number): (number, number)
+	local c = math.clamp(charge, 0, 1)
+	return rMin + (rMax - rMin) * c, math.floor(pMin + (pMax - pMin) * c + 0.5)
+end
+
+-- Barrier: a held piece is crushed once it has been held long enough
+function ScrapLoopMath.BarrierShouldCrush(heldAt: number, now: number, crushTime: number): boolean
+	return now - heldAt >= crushTime
+end
+
+-- Junk rain: does this roll drop junk on a player standing flatDist from the hub?
+function ScrapLoopMath.JunkRainHits(flatDist: number, minDist: number, roll: number, chance: number): boolean
+	return flatDist >= minDist and roll < chance
+end
+
+-- Barrier: field may switch on only with power left
+function ScrapLoopMath.BarrierCanOpenField(power: number, minPower: number): boolean
+	return power >= minPower
+end
+
+-- Barrier: REPULSE needs cooldown done and the full power cost
+function ScrapLoopMath.BarrierCanRepulse(now: number, readyAt: number, power: number, cost: number): boolean
+	return now >= readyAt and power >= cost
 end
 
 export type VoidCandidate = { Dist: number, IsCube: boolean, RecentlyHit: boolean }

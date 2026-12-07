@@ -23,6 +23,28 @@ local Config = {
 	VOID_FX_THROW_TIME = 0.4,
 	VOID_FX_NEAR_RADIUS = 40,
 
+	-- Barrier NULL FIELD ([R] toggle): falling/collapsing trash stops at the field shell
+	BARRIER_FIELD_RADIUS = 8,
+	BARRIER_FIELD_DRAIN = 1.5, -- power per second while on
+	BARRIER_FIELD_MIN_POWER = 1, -- can't switch on below this
+	BARRIER_FIELD_RECHECK_MOVE = 2, -- studs moved before held trash is re-checked (lets it fall when you walk away)
+	BARRIER_FIELD_TOGGLE_GAP = 0.3, -- seconds between toggles (anti-spam)
+	BARRIER_HOLD_MAX = 14, -- pieces one field can hold; more fall through (caster is still immune)
+	BARRIER_HOLD_CRUSH_TIME = 4, -- seconds held before a piece is crushed into scrap
+	BARRIER_RELEASE_DAMAGE = 1e6, -- switching the field off blasts every held piece into scrap
+	-- Barrier REPULSE ([F], the class skill key): breaks trash around you into scrap, never pushes players
+	BARRIER_REPULSE_CHARGE_TIME = 1.5, -- hold [F] this long for a full charge
+	BARRIER_REPULSE_RADIUS_MIN = 12, -- tap
+	BARRIER_REPULSE_RADIUS_MAX = 28, -- full charge
+	BARRIER_REPULSE_PIECES_MIN = 20,
+	BARRIER_REPULSE_PIECES_MAX = 60,
+	BARRIER_SHRAPNEL_RADIUS = 7, -- full charge: every held piece explodes and breaks junk around it
+	BARRIER_SHRAPNEL_MAX = 10, -- held pieces that get a shrapnel blast (server cost cap)
+	BARRIER_REPULSE_COOLDOWN = 12,
+	BARRIER_REPULSE_POWER_COST = 12,
+	BARRIER_REPULSE_DAMAGE = 1e6, -- breaks every piece it reaches
+	BARRIER_FX_NEAR_RADIUS = 60, -- clients farther than this skip the blast sound
+
 	-- Player vs player punch: knockback only, never damage
 	PVP_KNOCKBACK = 38,
 	PVP_KNOCKBACK_UP = 22,
@@ -31,6 +53,7 @@ local Config = {
 	-- DEV flags: only honoured inside Studio (RunService:IsStudio), so a forgotten flag can't reach live players
 	DEV_ABILITY_ALWAYS_ON = true, -- ability unlocked without upgrades / purchase
 	DEV_FORCE_CLASS = nil :: string?, -- Set a class ID in Studio to override the equipped class.
+	DEV_CLASS_CYCLE_KEY = Enum.KeyCode.RightBracket, -- Studio only: press "]" to equip the next class
 	DEV_ABILITY_COOLDOWN = 3.0, -- nil = each class's real cooldown
 	BARRAGE_DAMAGE_MULT = 0.35,
 	BARRAGE_WALK_MULT = 0.5,
@@ -83,6 +106,10 @@ local Config = {
 	YARD_MIN_Z = -203,
 	YARD_MAX_Z = 185,
 	YARD_GRID_CELL_SIZE = 20,
+	YARD_EXTRA_PEAK_LAYERS = 12, -- more stacked layers, only where the pile is still below its target height (peaks)
+	YARD_PEAK_LAYER_MIN_TARGET = 30, -- extra layers only where the target height is at least this (peak cores, not the flats)
+	YARD_PEAK_LAYER_SINK = 1.0, -- 1 = extra peak pieces rest on top (taller, looser, collapses more); 0.5 = half buried
+	YARD_FULL_HEIGHT_ROUND1 = false, -- true: round 1 also gets the dense base layers (about 2x pieces)
 	YARD_COLLAPSE_MAX_CHECKS_PER_STEP = 55,
 	YARD_MAX_BATCH_SCRAP_PARTS = 24,
 	YARD_MAX_BATCH_VFX_SAMPLES = 10,
@@ -91,6 +118,22 @@ local Config = {
 	MATCH_AUTO_HIGHLIGHT_REMAINING = 8,
 	COLLAPSE_GRAVITY_DURATION_MIN = 0.16,
 	COLLAPSE_GRAVITY_DURATION_MAX = 0.44,
+	COLLAPSE_SUPPORT_WIDTH = 0.3, -- fraction of a piece's width that must have support under it (was 0.58: almost nothing ever fell)
+	-- Falling/collapsing trash hurts players under it (server-checked; an open Barrier NULL FIELD blocks it)
+	COLLAPSE_DAMAGE_MIN_FALL = 3, -- studs; shorter drops do nothing
+	COLLAPSE_DAMAGE_BASE = 8,
+	COLLAPSE_DAMAGE_PER_STUD = 1.5, -- extra damage per stud fallen past the minimum
+	COLLAPSE_DAMAGE_MAX = 40,
+	COLLAPSE_DAMAGE_COOLDOWN = 0.6, -- seconds a player is safe after a hit (one pile = one hit)
+	COLLAPSE_HIT_PADDING = 1.5, -- studs added around the piece footprint
+	-- Junk rain: during an active shift, junk falls on players deep in the yard (warning ring first)
+	JUNK_RAIN_INTERVAL = 5, -- seconds between rolls
+	JUNK_RAIN_CHANCE = 0.55, -- chance per roll, per player in the deep yard
+	JUNK_RAIN_MIN_DIST = 70, -- studs from the yard centre (hub) before junk can fall on you
+	JUNK_RAIN_SPREAD = 4, -- studs around the player where it lands
+	JUNK_RAIN_HEIGHT = 30, -- studs above the pile it drops from
+	JUNK_RAIN_WARN_TIME = 1.1, -- seconds the warning ring shows before the drop
+	JUNK_RAIN_WARN_RADIUS = 4,
 
 	-- Sunny WALL-E Toy-Box Atmosphere (Starts in crisp sunny daylight, cycles gently through sunset & cobalt twilight)
 	DAY_CYCLE_SECONDS = 360,

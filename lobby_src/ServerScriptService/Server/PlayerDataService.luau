@@ -106,14 +106,17 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 				end
 			end
 		end
-		if typeof(data.OwnedClasses) == "table" and data.OwnedClasses.Void == true then
-			player:SetAttribute("Class_Void", true)
-			local voidSkill = if typeof(rawSkills) == "table" then rawSkills.Void else nil
-			if typeof(voidSkill) == "number" then
-				player:SetAttribute("ClassSkill_Void", math.clamp(math.floor(voidSkill), 1, LobbyConfig.MAX_CLASS_SKILL_LEVEL))
-			end
-			if data.EquippedClass == "Void" then
-				player:SetAttribute("EquippedClass", "Void")
+		-- ingame-only classes: keep them owned/equipped through the lobby
+		for _, cid in { "Void", "Barrier" } do
+			if typeof(data.OwnedClasses) == "table" and data.OwnedClasses[cid] == true then
+				player:SetAttribute("Class_" .. cid, true)
+				local skill = if typeof(rawSkills) == "table" then rawSkills[cid] else nil
+				if typeof(skill) == "number" then
+					player:SetAttribute("ClassSkill_" .. cid, math.clamp(math.floor(skill), 1, LobbyConfig.MAX_CLASS_SKILL_LEVEL))
+				end
+				if data.EquippedClass == cid then
+					player:SetAttribute("EquippedClass", cid)
+				end
 			end
 		end
 		if typeof(data.EquippedClass) == "string" and LobbyConfig.CLASSES[data.EquippedClass :: LobbyConfig.ClassId] then

@@ -1314,13 +1314,24 @@ function PunchController.Init()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.F then
-			if UpgradeConfig.GetEquippedClass(localPlayer) == "Void" then
+			local cls = UpgradeConfig.GetEquippedClass(localPlayer)
+			if cls == "Void" then
 				PunchController.TriggerAbility()
+			elseif cls == "Barrier" then
+				return -- BarrierController handles [F] (REPULSE)
 			else
 				ClassVfxController.TryUseSkill()
 			end
 		elseif input.KeyCode == Enum.KeyCode.G and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter" then
 			PunchController.TriggerAbility()
+		elseif input.KeyCode == Config.DEV_CLASS_CYCLE_KEY and RunService:IsStudio() then
+			-- dev: equip the next class (Studio owns every class via DEV_ABILITY_ALWAYS_ON)
+			local order = ScrapLoopMath.CLASS_ORDER
+			local idx = table.find(order, UpgradeConfig.GetEquippedClass(localPlayer)) or 0
+			local nextId = order[idx % #order + 1]
+			Network.SelectClass.send({ id = nextId })
+			localPlayer:SetAttribute("BagFullWarn", "DEV CLASS -> " .. ScrapLoopMath.CLASS_DEFS[nextId].Name)
+			localPlayer:SetAttribute("BagFullWarnAt", os.clock())
 		end
 	end)
 

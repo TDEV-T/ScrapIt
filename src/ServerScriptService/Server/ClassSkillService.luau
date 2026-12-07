@@ -178,7 +178,7 @@ function ClassSkillService.Init()
 		local rawOrigin = data.origin
 		local rawDir = data.direction
 		local stats = UpgradeConfig.GetPlayerStats(player)
-		if stats.EquippedClass == "Void" then
+		if stats.EquippedClass == "Void" or stats.EquippedClass == "Barrier" then -- these use their own keys
 			return
 		end
 		local spec = ScrapLoopMath.GetClassSkillSpec(stats.EquippedClass, stats.ClassSkillLevel, stats.PunchDamage)

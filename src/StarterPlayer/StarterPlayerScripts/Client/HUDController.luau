@@ -3425,7 +3425,21 @@ function HUDController.Init()
 		local readyAt = (localPlayer:GetAttribute("ClassSkillReadyAt") :: number?) or 0
 		local cdLeft = math.max(0, readyAt - workspace:GetServerTimeNow())
 		local accentCol = Color3.fromRGB(cDef.AccentColorRGB[1], cDef.AccentColorRGB[2], cDef.AccentColorRGB[3])
-		if cdLeft <= 0.05 then
+		if pStats.EquippedClass == "Barrier" then
+			-- Barrier: [F] REPULSE cooldown + [R] field state
+			local repLeft = math.max(0, ((localPlayer:GetAttribute("BarrierRepulseReadyAt") :: number?) or 0) - workspace:GetServerTimeNow())
+			local fieldTxt = if localPlayer:GetAttribute("BarrierField") == true then "ON" else "OFF"
+			local chargeAt = (localPlayer:GetAttribute("BarrierChargeStartAt") :: number?) or 0
+			local repTxt = if chargeAt > 0
+				then string.format("CHARGE %d%%", math.floor(100 * ScrapLoopMath.BarrierRepulseCharge(workspace:GetServerTimeNow() - chargeAt, Config.BARRIER_REPULSE_CHARGE_TIME)))
+				elseif repLeft <= 0.05 then "READY (HOLD)"
+				else string.format("%.1fs", repLeft)
+			skillHudLbl.Text = string.format("> [F] REPULSE %s  |  [R] NULL FIELD %s", repTxt, fieldTxt)
+			skillHudLbl.TextColor3 = if repLeft <= 0.05 then C.Bright else C.Amber
+			skillPillStroke.Color = accentCol
+			skillCdFill.Size = UDim2.fromScale(math.clamp(1 - repLeft / Config.BARRIER_REPULSE_COOLDOWN, 0, 1), 1)
+			skillCdFill.BackgroundColor3 = if repLeft <= 0.05 then C.Cash else accentCol
+		elseif cdLeft <= 0.05 then
 			skillHudLbl.Text = string.format("> [F] %s // %s [LV %d READY]", cDef.Name, cDef.SkillName, pStats.ClassSkillLevel)
 			skillHudLbl.TextColor3 = C.Bright
 			skillPillStroke.Color = accentCol
