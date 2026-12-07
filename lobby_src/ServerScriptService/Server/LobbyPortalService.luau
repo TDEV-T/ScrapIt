@@ -1,6 +1,5 @@
 --!strict
 
-local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -299,12 +298,25 @@ local function launchPod(pod: PodEntry)
 	broadcastPods()
 
 	local opt = Instance.new("TeleportOptions")
-	opt.ReservedServerId = HttpService:GenerateGUID(false)
-	TeleportGuard.Send(LobbyConfig.INGAME_PLACE_ID, group, opt)
+	opt.ShouldReserveServer = true
+	local members = pod.Members
+	if not TeleportGuard.Send(LobbyConfig.INGAME_PLACE_ID, group, opt) then
+		if pod.State == "Launching" and pod.Members == members then
+			pod.State = "Open"
+			pod.TimeLeft = LobbyConfig.POD_COUNTDOWN_SEC
+			pod.LastWholeSec = LobbyConfig.POD_COUNTDOWN_SEC
+			pod.Paused = true
+			updatePodVisuals(pod)
+			broadcastPods()
+		end
+		return
+	end
 
 	task.delay(2.2, function()
-		resetPod(pod)
-		broadcastPods()
+		if pod.State == "Launching" and pod.Members == members then
+			resetPod(pod)
+			broadcastPods()
+		end
 	end)
 end
 
@@ -359,6 +371,9 @@ function LobbyPortalService.Init()
 	local snapshotRemote = Remotes.Get("PodsSnapshot")
 
 	quickPlayRemote.OnServerEvent:Connect(function(player: Player)
+		if TeleportGuard.IsTeleporting(player) then
+			return
+		end
 		local now = os.clock()
 		if lastQuickPlay[player] and now - lastQuickPlay[player] < 2.0 then
 			return
@@ -572,7 +587,7 @@ function LobbyPortalService.Init()
 								dirty = true
 							end
 							if pod.TimeLeft <= 0 then
-								launchPod(pod)
+								task.spawn(launchPod, pod)
 								continue
 							end
 						end

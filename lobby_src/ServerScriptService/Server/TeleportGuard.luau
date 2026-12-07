@@ -13,7 +13,7 @@ local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"
 
 local MAX_CALL_TRIES = 4
 local MAX_LATE_RETRIES = 2
-local BACKOFF = { 1, 2, 4, 8 }
+local BACKOFF = { 1, 2, 4 }
 
 local lateRetries: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
@@ -33,6 +33,40 @@ function TeleportGuard.IsTeleporting(player: Player): boolean
 	return teleportingPlayers[player] == true
 end
 
+local function release(group: { Player })
+	for _, player in group do
+		teleportingPlayers[player] = nil
+		lateRetries[player] = nil
+	end
+end
+
+local function teleport(placeId: number, group: { Player }, options: TeleportOptions?): boolean
+	for attempt = 1, MAX_CALL_TRIES do
+		local present: { Player } = {}
+		for _, player in group do
+			if player.Parent == Players and teleportingPlayers[player] then
+				table.insert(present, player)
+			end
+		end
+		if #present == 0 then
+			break
+		end
+
+		local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, placeId, present, options)
+		if ok then
+			return true
+		end
+		warn(string.format("[TeleportGuard] TeleportAsync try %d failed: %s", attempt, tostring(err)))
+		if attempt < MAX_CALL_TRIES then
+			task.wait(BACKOFF[attempt])
+		end
+	end
+
+	release(group)
+	notifyPlayers(group, "Teleport failed — please try again in a moment!", true)
+	return false
+end
+
 function TeleportGuard.Send(placeId: number, group: { Player }, options: TeleportOptions?): boolean
 	if #group == 0 then
 		return false
@@ -49,37 +83,22 @@ function TeleportGuard.Send(placeId: number, group: { Player }, options: Telepor
 		return false
 	end
 
-	-- Flush DataStore saves before leaving source server to prevent save/load race
-	for _, plr in validGroup do
-		PlayerDataService.SavePlayer(plr)
-	end
-
 	if RunService:IsStudio() then
 		notifyPlayers(validGroup, "Studio Mode: Publish & play in Roblox Client to teleport to Ingame!", false)
-		task.delay(2.5, function()
-			for _, plr in validGroup do
-				teleportingPlayers[plr] = nil
-			end
-		end)
+		task.delay(2.5, release, validGroup)
 		return true
 	end
 
-	notifyPlayers(validGroup, "Teleporting to Scrap Yard...", false)
-
-	for try = 1, MAX_CALL_TRIES do
-		local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, placeId, validGroup, options)
-		if ok then
-			return true
-		end
-		warn(string.format("[TeleportGuard] TeleportAsync try %d failed: %s", try, tostring(err)))
-		task.wait(BACKOFF[try] or 8)
-	end
-
 	for _, plr in validGroup do
-		teleportingPlayers[plr] = nil
+		if plr.Parent == Players and not PlayerDataService.SavePlayer(plr) then
+			release(validGroup)
+			notifyPlayers(validGroup, "Could not save player data. Please try again!", true)
+			return false
+		end
 	end
-	notifyPlayers(validGroup, "Teleport failed — please try again in a moment!", true)
-	return false
+
+	notifyPlayers(validGroup, "Teleporting to Scrap Yard...", false)
+	return teleport(placeId, validGroup, options)
 end
 
 local function shouldRetry(result: Enum.TeleportResult): boolean
@@ -88,21 +107,29 @@ end
 
 function TeleportGuard.Init()
 	TeleportService.TeleportInitFailed:Connect(function(player, result, message, placeId, retryOptions)
+		if not teleportingPlayers[player] then
+			return
+		end
 		local used = lateRetries[player] or 0
 		if not shouldRetry(result) or used >= MAX_LATE_RETRIES then
-			lateRetries[player] = nil
-			teleportingPlayers[player] = nil
-			warn(string.format("[TeleportGuard] %s stayed in Lobby: %s (%s)", player.Name, result.Name, tostring(message)))
+			release({ player })
+			warn(
+				string.format(
+					"[TeleportGuard] %s stayed in Lobby: %s (%s)",
+					player.Name,
+					result.Name,
+					tostring(message)
+				)
+			)
 			notifyPlayers({ player }, "Could not join Ingame (" .. result.Name .. "). Try again!", true)
 			return
 		end
 
 		lateRetries[player] = used + 1
-		teleportingPlayers[player] = nil
 		notifyPlayers({ player }, "Server busy, retrying teleport...", false)
 		task.wait(if result == Enum.TeleportResult.Flooded then 8 else 2)
-		if player.Parent then
-			TeleportGuard.Send(placeId, { player }, retryOptions)
+		if player.Parent == Players and lateRetries[player] == used + 1 then
+			teleport(placeId, { player }, retryOptions)
 		end
 	end)
 
