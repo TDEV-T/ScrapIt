@@ -9,7 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -300,7 +300,8 @@ function HUDController.Init()
 	end
 
 	local hitMarkerTimer = 0
-	Remotes.Get("TrashDamaged").OnClientEvent:Connect(function(_t: unknown, _hp: unknown, _m: unknown, hitPos: unknown)
+	Network.TrashDamaged.listen(function(data)
+		local hitPos = data.position
 		local cam = workspace.CurrentCamera
 		local stats = UpgradeConfig.GetPlayerStats(localPlayer)
 		local maxDist = if stats.PrimaryMode == "Projectile" then stats.ProjectileRange + 6 else Config.PUNCH_RANGE + 5
@@ -806,12 +807,12 @@ function HUDController.Init()
 	nextShiftBtn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
 		summaryCard.Visible = false
-		Remotes.Get("RequestNextShift"):FireServer()
+		Network.RequestNextShift.send(nil)
 	end)
 	replayBtn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
 		summaryCard.Visible = false
-		Remotes.Get("RequestRestartMatch"):FireServer()
+		Network.RequestRestartMatch.send(nil)
 	end)
 	hideSummaryBtn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
@@ -1376,7 +1377,7 @@ function HUDController.Init()
 				RetroTheme.PlayGlitchPulse(buyBtn, C.Alert)
 				return
 			end
-			Remotes.Get("BuyUpgrade"):FireServer(id)
+			Network.BuyUpgrade.send({ id = id })
 		end)
 
 		upgradeCards[id] = {
@@ -1490,7 +1491,7 @@ function HUDController.Init()
 		actionStroke.Parent = actionBtn
 
 		actionBtn.Activated:Connect(function()
-			Remotes.Get("BuyFist"):FireServer(fid)
+			Network.BuyFist.send({ id = fid })
 		end)
 
 		fistCards[fid] = {
@@ -1658,10 +1659,10 @@ function HUDController.Init()
 		upgradeStroke.Parent = upgradeBtn
 
 		actionBtn.Activated:Connect(function()
-			Remotes.Get("SelectClass"):FireServer(cid)
+			Network.SelectClass.send({ id = cid })
 		end)
 		upgradeBtn.Activated:Connect(function()
-			Remotes.Get("UpgradeClassSkill"):FireServer(cid)
+			Network.UpgradeClassSkill.send({ id = cid })
 		end)
 
 		classCards[cid] = {
@@ -2954,7 +2955,9 @@ function HUDController.Init()
 		prevNotifiedScrap = scrapNow
 	end)
 
-	Remotes.Get("UpgradePurchased").OnClientEvent:Connect(function(id: unknown, newLevel: unknown)
+	Network.UpgradePurchased.listen(function(data)
+		local id = data.id
+		local newLevel = data.level
 		SfxPlayer.Play("UpgradeBuy")
 		if shopModal.Visible then
 			RetroTheme.PlayGlitchPulse(shopModal, C.Amber)
@@ -2970,7 +2973,9 @@ function HUDController.Init()
 		refreshStats()
 	end)
 
-	Remotes.Get("ClassUpdated").OnClientEvent:Connect(function(classId: unknown, action: unknown)
+	Network.ClassUpdated.listen(function(data)
+		local classId = data.id
+		local action = data.action
 		SfxPlayer.Play("UpgradeBuy", 1.08, 0.95)
 		if shopModal.Visible then
 			RetroTheme.PlayGlitchPulse(shopModal, C.Cash)
@@ -2983,7 +2988,9 @@ function HUDController.Init()
 		refreshStats()
 	end)
 
-	Remotes.Get("ClassSkillUpdated").OnClientEvent:Connect(function(classId: unknown, newLevel: unknown)
+	Network.ClassSkillUpdated.listen(function(data)
+		local classId = data.id
+		local newLevel = data.level
 		SfxPlayer.Play("UpgradeBuy", 1.12, 0.95)
 		if shopModal.Visible then
 			RetroTheme.PlayGlitchPulse(shopModal, C.Cash)
@@ -2995,7 +3002,9 @@ function HUDController.Init()
 		refreshStats()
 	end)
 
-	Remotes.Get("FistUpdated").OnClientEvent:Connect(function(fistId: unknown, action: unknown)
+	Network.FistUpdated.listen(function(data)
+		local fistId = data.id
+		local action = data.action
 		SfxPlayer.Play("UpgradeBuy", 1.05, 0.95)
 		if shopModal.Visible then
 			RetroTheme.PlayGlitchPulse(shopModal, C.Cash)
@@ -3016,7 +3025,9 @@ function HUDController.Init()
 		end
 	end)
 
-	Remotes.Get("CubeSold").OnClientEvent:Connect(function(_pos: unknown, amount: unknown, customText: unknown)
+	Network.CubeSold.listen(function(data)
+		local amount = data.amount
+		local customText = data.label
 		local label = if typeof(customText) == "string" then customText else "PLACED!"
 		showToast(string.format("%s +$%s", label, tostring(amount)), C.Cash)
 	end)
@@ -3125,7 +3136,10 @@ function HUDController.Init()
 		updateCompactorProgressAudio(compactorStored, compactorCapacity, compactorState)
 	end)
 
-	Remotes.Get("CompactorUpdated").OnClientEvent:Connect(function(stored: unknown, cap: unknown, state: unknown)
+	Network.CompactorUpdated.listen(function(data)
+		local stored = data.stored
+		local cap = data.capacity
+		local state = data.state
 		local nextStored = if typeof(stored) == "number" then stored else compactorStored
 		local nextState = if typeof(state) == "string" then state else compactorState
 
@@ -3185,7 +3199,9 @@ function HUDController.Init()
 		prevCompactorState = nextState
 	end)
 
-	Remotes.Get("GridUpdated").OnClientEvent:Connect(function(placed: unknown, layer: unknown)
+	Network.GridUpdated.listen(function(data)
+		local placed = data.placed
+		local layer = data.layer
 		if typeof(placed) == "number" then
 			gridPlaced = placed
 		end
@@ -3289,11 +3305,13 @@ function HUDController.Init()
 	end
 	refreshMatchHUD()
 
-	Remotes.Get("GridUpdated").OnClientEvent:Connect(function()
+	Network.GridUpdated.listen(function()
 		refreshMatchHUD()
 	end)
 
-	Remotes.Get("MatchUpdated").OnClientEvent:Connect(function(kind: unknown, payload: unknown)
+	Network.MatchUpdated.listen(function(data)
+		local kind = data.kind
+		local payload = data.data
 		local data = if typeof(payload) == "table" then (payload :: { [string]: any }) else {}
 		if kind == "Spawning" then
 			summaryCard.Visible = false

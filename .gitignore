@@ -8,6 +8,7 @@
 
 # Artifacts
 /*.lock
+!/wally.lock
 /*.rbxl
 /*.rbxlx
 /*.rbxm

@@ -9,7 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local ToyTheme = require(Shared:WaitForChild("ToyTheme"))
 
 local player = Players.LocalPlayer
@@ -441,7 +441,7 @@ for idx, cid in LobbyConfig.CLASS_ORDER do
 			showToast("Locked! Roll the Class Capsule to unlock " .. def.Name .. "!", true)
 			return
 		end
-		Remotes.Get("BuyOrEquipClass"):FireServer(cid)
+		Network.BuyOrEquipClass.send(cid)
 	end)
 end
 
@@ -549,7 +549,7 @@ rollBtn.Activated:Connect(function()
 	resultBanner.TextColor3 = C.Amber
 	resultBanner.Text = "> INITIALIZING CAPSULE ROULETTE..."
 	playUiSound("rbxassetid://9114057128", 0.22, 1.0)
-	Remotes.Get("RollClass"):FireServer()
+	Network.RollClass.send(nil)
 	-- Safety fallback unlock if server rejects/timeouts
 	task.delay(3.5, function()
 		if isRolling and resultBanner.Text == "> INITIALIZING CAPSULE ROULETTE..." then
@@ -562,7 +562,7 @@ rollBtn.Activated:Connect(function()
 end)
 
 playBtn.Activated:Connect(function()
-	Remotes.Get("QuickPlayTeleport"):FireServer()
+	Network.QuickPlayTeleport.send(nil)
 end)
 
 -- Connect ClassStation ProximityPrompt
@@ -577,8 +577,11 @@ task.spawn(function()
 	end
 end)
 
-Remotes.Get("ClassRolled").OnClientEvent:Connect(function(data: any)
-	if typeof(data) ~= "table" then
+Network.ClassRolled.listen(function(data)
+	local targetId = data.ClassId :: LobbyConfig.ClassId
+	local winDef = LobbyConfig.CLASSES[targetId]
+	local targetIdx = table.find(LobbyConfig.CLASS_ORDER, targetId)
+	if not winDef or not targetIdx then
 		isRolling = false
 		rollBtn.Text = string.format("ROLL CLASS (%d SCRAP)", LobbyConfig.ROLL_COST)
 		rollBtn.BackgroundColor3 = C.Mint
@@ -587,8 +590,6 @@ Remotes.Get("ClassRolled").OnClientEvent:Connect(function(data: any)
 
 	isRolling = true
 	rollBtn.Text = "SYNTHESIZING..."
-	local targetId = tostring(data.ClassId or "Fighter")
-	local targetIdx = table.find(LobbyConfig.CLASS_ORDER, targetId :: any) or 1
 
 	-- Roulette step reel across the 3 class cards, ending strictly on targetIdx
 	local totalSteps = 12 + targetIdx
@@ -634,25 +635,20 @@ Remotes.Get("ClassRolled").OnClientEvent:Connect(function(data: any)
 		end
 	end
 
-	local col = if typeof(data.ColorRGB) == "table"
-		then Color3.fromRGB(data.ColorRGB[1], data.ColorRGB[2], data.ColorRGB[3])
-		else C.Gold
-	local winDef = LobbyConfig.CLASSES[targetId :: any]
-	if winDef then
-		rollPreviewImg.Image = winDef.PortraitImage
-		local pStroke = rollPreviewBox:FindFirstChild("RetroBorder") :: UIStroke?
-		if pStroke then
-			pStroke.Color = col
-		end
+	local col = Color3.fromRGB(winDef.ColorRGB[1], winDef.ColorRGB[2], winDef.ColorRGB[3])
+	rollPreviewImg.Image = winDef.PortraitImage
+	local pStroke = rollPreviewBox:FindFirstChild("RetroBorder") :: UIStroke?
+	if pStroke then
+		pStroke.Color = col
 	end
 	resultBanner.TextColor3 = col
 	if data.IsNew then
-		resultBanner.Text = string.format("UNLOCKED [%s] %s! (AUTO-EQUIPPED)", string.upper(tostring(data.Rarity)), tostring(data.Name))
-		showToast("NEW CLASS UNLOCKED: " .. tostring(data.Name) .. "!", false)
+		resultBanner.Text = string.format("UNLOCKED [%s] %s! (AUTO-EQUIPPED)", string.upper(winDef.Rarity), winDef.Name)
+		showToast("NEW CLASS UNLOCKED: " .. winDef.Name .. "!", false)
 		playUiSound("rbxassetid://6586979979", 0.28, 1.05)
 	else
-		resultBanner.Text = string.format("%s DUPE -> SKILL LV.%d (+%d SCRAP REFUND)", tostring(data.Name), tonumber(data.SkillLevel) or 1, tonumber(data.RefundScrap) or 0)
-		showToast(string.format("DUPLICATE %s -> +%d SCRAP!", tostring(data.Name), tonumber(data.RefundScrap) or 0), false)
+		resultBanner.Text = string.format("%s DUPE -> SKILL LV.%d (+%d SCRAP REFUND)", winDef.Name, data.SkillLevel, data.RefundScrap)
+		showToast(string.format("DUPLICATE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap), false)
 		playUiSound("rbxassetid://134602992766192", 0.25, 1.0)
 	end
 
@@ -742,7 +738,7 @@ local podLeaveBtn = makePodBtn("LeaveBtn", 6, 70, C.Alert, "LEAVE")
 podPauseBtn.TextColor3 = C.Cream
 podLeaveBtn.TextColor3 = C.Cream
 
-local latestPods: { any } = {}
+local latestPods: { Network.PodSnapshot } = {}
 local nearEmptyPodId: number? = nil
 
 local function getMyPod(): any?
@@ -839,23 +835,23 @@ end
 
 podCreateBtn.Activated:Connect(function()
 	if nearEmptyPodId ~= nil then
-		Remotes.Get("PodAction"):FireServer("Create", nearEmptyPodId)
+		Network.PodAction.send({ action = "Create", podId = nearEmptyPodId })
 	end
 end)
 podLaunchBtn.Activated:Connect(function()
-	Remotes.Get("PodAction"):FireServer("Launch")
+		Network.PodAction.send({ action = "Launch" })
 end)
 podMaxBtn.Activated:Connect(function()
-	Remotes.Get("PodAction"):FireServer("CycleMaxPlayers")
+	Network.PodAction.send({ action = "CycleMaxPlayers" })
 end)
 podAccessBtn.Activated:Connect(function()
-	Remotes.Get("PodAction"):FireServer("ToggleFriendsOnly")
+	Network.PodAction.send({ action = "ToggleFriendsOnly" })
 end)
 podPauseBtn.Activated:Connect(function()
-	Remotes.Get("PodAction"):FireServer("TogglePaused")
+	Network.PodAction.send({ action = "TogglePaused" })
 end)
 podLeaveBtn.Activated:Connect(function()
-	Remotes.Get("PodAction"):FireServer("Leave")
+	Network.PodAction.send({ action = "Leave" })
 end)
 
 -- Detect if local player steps onto an Empty pod pad
@@ -896,17 +892,18 @@ task.spawn(function()
 	end
 end)
 
-Remotes.Get("PodsSnapshot").OnClientEvent:Connect(function(snap: unknown)
-	if typeof(snap) == "table" then
-		latestPods = snap :: { any }
-		refreshPodUI()
-	end
+Network.PodsSnapshot.listen(function(snapshot)
+	latestPods = snapshot
+	refreshPodUI()
 end)
 
-Remotes.Get("LobbyNotify").OnClientEvent:Connect(function(msg: unknown, isError: unknown)
-	if typeof(msg) == "string" then
-		showToast(msg, isError == true)
-	end
+Network.LobbyNotify.listen(function(data)
+	showToast(data.message, data.isError)
 end)
 
 modal:GetPropertyChangedSignal("Visible"):Connect(refreshPodUI)
+
+while ReplicatedStorage:GetAttribute("LobbyNetworkReady") ~= true do
+	ReplicatedStorage:GetAttributeChangedSignal("LobbyNetworkReady"):Wait()
+end
+Network.ClientReady.send(nil)

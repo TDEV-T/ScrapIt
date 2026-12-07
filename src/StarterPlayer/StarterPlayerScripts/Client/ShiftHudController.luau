@@ -7,7 +7,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 
@@ -184,8 +184,10 @@ function ShiftHudController.Init()
 		questHeader.Text = string.format("> CONTRACTS (%d/3) [J]", doneCount)
 	end
 
-	Remotes.Get("QuestUpdated").OnClientEvent
-		:Connect(function(list: unknown, completedTitle: unknown, completedCash: unknown)
+	Network.QuestUpdated.listen(function(data)
+		local list = data.quests
+		local completedTitle = data.completedTitle
+		local completedCash = data.completedCash
 			if typeof(list) == "table" then
 				renderQuests(list :: { any })
 			end
@@ -199,7 +201,9 @@ function ShiftHudController.Init()
 	local overdriveUntil = 0
 	local lastComboTime = 0
 
-	Remotes.Get("OverdriveUpdated").OnClientEvent:Connect(function(combo: unknown, untilTime: unknown)
+	Network.OverdriveUpdated.listen(function(data)
+		local combo = data.combo
+		local untilTime = data.untilTime
 		if typeof(combo) == "number" then
 			currentCombo = combo
 			lastComboTime = workspace:GetServerTimeNow()

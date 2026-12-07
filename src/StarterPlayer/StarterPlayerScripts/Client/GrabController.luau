@@ -9,7 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local RetroTheme = require(Shared:WaitForChild("RetroTheme"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -401,7 +401,7 @@ function GrabController.TryFeedCompactor()
 	local result = workspace:Raycast(origin, dir, params)
 	local targetPoint = if result then result.Position else (origin + dir)
 
-	Remotes.Get("ThrowScrap"):FireServer(targetPoint, assistHopper)
+	Network.ThrowScrap.send({ position = targetPoint, assistHopper = assistHopper })
 	if not assistHopper then
 		SfxPlayer.Play("ThrowScrap", 0.92 + math.random() * 0.08, 0.72)
 	end
@@ -442,7 +442,7 @@ local function collectScrapPart(part: BasePart, silentFull: boolean?)
 		SfxPlayer.Play("PickupSparkle", pitch, 0.92)
 	end
 
-	Remotes.Get("PickupScrap"):FireServer(scrapId)
+	Network.PickupScrap.send(scrapId)
 end
 
 local function collectCubePart(cube: BasePart)
@@ -461,7 +461,7 @@ local function collectCubePart(cube: BasePart)
 	animateMagnetPickup(cube)
 	SfxPlayer.Play("PickupCube", 0.94 + math.random() * 0.06, 1.0)
 	SfxPlayer.Play("PickupSparkle", 0.92, 1.15)
-	Remotes.Get("PickupCube"):FireServer(cube)
+	Network.PickupCube.send(cube)
 end
 
 local function placeCubeOnGrid()
@@ -470,7 +470,7 @@ local function placeCubeOnGrid()
 		return
 	end
 	SfxPlayer.Play("GridPlace", 0.96 + math.random() * 0.10, 0.88)
-	Remotes.Get("PlaceCubeOnGrid"):FireServer()
+	Network.PlaceCubeOnGrid.send(nil)
 end
 
 function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir: Vector3?)
@@ -853,7 +853,11 @@ function GrabController.Init()
 		end
 	end)
 
-	Remotes.Get("SpecialScrapPicked").OnClientEvent:Connect(function(kindRaw: unknown, pos: unknown, cashGain: unknown, batGain: unknown)
+	Network.SpecialScrapPicked.listen(function(data)
+		local kindRaw = data.kind
+		local pos = data.position
+		local cashGain = data.cash
+		local batGain = data.battery
 		if typeof(kindRaw) ~= "string" then
 			return
 		end
@@ -887,7 +891,9 @@ function GrabController.Init()
 		end
 	end)
 
-	Remotes.Get("CubeSold").OnClientEvent:Connect(function(pos: unknown, amount: unknown)
+	Network.CubeSold.listen(function(data)
+		local pos = data.position
+		local amount = data.amount
 		SfxPlayer.Play("CashEarned", 0.96 + math.random() * 0.06, 0.90)
 		if typeof(pos) == "Vector3" then
 			if typeof(amount) == "number" and amount > 0 then

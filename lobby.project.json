@@ -4,14 +4,15 @@
   "syncback": {
     "ignoreGlobs": [
       "**/.gitkeep",
-      "sourcemap.json"
+      "sourcemap.json",
+      "Packages/**",
+      "ServerPackages/**"
     ],
     "ignoreNames": [
       "Camera",
       "CurrentCamera",
       "Terrain",
-      "LobbyWorld",
-      "LobbyRemotes"
+      "LobbyWorld"
     ],
     "ignoreClasses": ["Camera", "Terrain"],
     "ignoreProperties": ["CFrame", "Position", "Size"]
@@ -20,11 +21,20 @@
     "$className": "DataModel",
     "ReplicatedStorage": {
       "$path": "lobby_src/ReplicatedStorage",
-      "$ignoreUnknownInstances": true
+      "$ignoreUnknownInstances": true,
+      "Packages": {
+        "$path": "Packages"
+      }
     },
     "ServerScriptService": {
       "$path": "lobby_src/ServerScriptService",
-      "$ignoreUnknownInstances": true
+      "$ignoreUnknownInstances": true,
+      "PlayerProfiles": {
+        "$path": "src/ServerScriptService/PlayerProfiles"
+      },
+      "ServerPackages": {
+        "$path": "ServerPackages"
+      }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {

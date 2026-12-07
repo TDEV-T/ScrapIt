@@ -12,7 +12,8 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -184,7 +185,9 @@ local function startVoid(player: Player, lookDir: unknown)
 		return
 	end
 	-- trust only the direction from the client; origin, range and landing spot are decided here
-	local dir = if typeof(lookDir) == "Vector3" and lookDir.Magnitude > 0.01 then lookDir.Unit else root.CFrame.LookVector
+	local dir = if typeof(lookDir) == "Vector3" and lookDir.Magnitude > 0.01 and lookDir.Magnitude < math.huge
+		then lookDir.Unit
+		else root.CFrame.LookVector
 	local origin = root.Position + Vector3.new(0, 1.5, 0)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -210,9 +213,11 @@ function AbilityService.Init()
 
 	-- Player vs player punch: no damage, the target's own client applies a small knockback
 	local lastPvp: { [Player]: number } = {}
-	local knockRemote = Remotes.Get("Knockback")
-	Remotes.Get("PunchPlayer").OnServerEvent:Connect(function(player: Player, target: unknown)
-		if typeof(target) ~= "Instance" or not target:IsA("Player") or target == player then
+	Network.PunchPlayer.listen(function(target: unknown, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		if typeof(target) ~= "Instance" or not target:IsA("Player") or target == player or not NetworkAudience.IsReady(target) then
 			return
 		end
 		local now = os.clock()
@@ -227,13 +232,21 @@ function AbilityService.Init()
 		lastPvp[player] = now
 		local flat = Vector3.new(b.Position.X - a.Position.X, 0, b.Position.Z - a.Position.Z)
 		local dir = if flat.Magnitude > 0.01 then flat.Unit else a.CFrame.LookVector
-		knockRemote:FireClient(target, dir * Config.PVP_KNOCKBACK + Vector3.new(0, Config.PVP_KNOCKBACK_UP, 0), player)
+		Network.Knockback.sendTo({
+			velocity = dir * Config.PVP_KNOCKBACK + Vector3.new(0, Config.PVP_KNOCKBACK_UP, 0),
+			attacker = player,
+		}, target)
 	end)
 	Players.PlayerRemoving:Connect(function(p: Player)
 		lastPvp[p] = nil
 	end)
 
-	Remotes.Get("AbilityRequest").OnServerEvent:Connect(function(player: Player, wantOn: unknown, lookDir: unknown)
+	Network.AbilityRequest.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local wantOn = data.active
+		local lookDir = data.direction
 		local classId = UpgradeConfig.GetEquippedClass(player)
 		if classId == "Void" then
 			if wantOn == true then

@@ -5,7 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 
@@ -24,34 +24,26 @@ local function isRateLimited(player: Player): boolean
 end
 
 function ClassService.Init()
-	local rollRemote = Remotes.Get("RollClass")
-	local buyRemote = Remotes.Get("BuyOrEquipClass")
-	local rolledEvent = Remotes.Get("ClassRolled")
-	local notifyEvent = Remotes.Get("LobbyNotify")
-
-	rollRemote.OnServerEvent:Connect(function(player: Player)
+	Network.RollClass.listen(function(_, player: Player)
 		if isRateLimited(player) then
 			return
 		end
 		if not player:GetAttribute("DataLoaded") then
-			notifyEvent:FireClient(player, "Loading profile...", false)
+			Network.LobbyNotify.sendTo({ message = "Loading profile...", isError = false }, player)
 			return
 		end
 
 		local scrap = (player:GetAttribute("LobbyScrap") :: number?) or 0
 		if scrap < LobbyConfig.ROLL_COST then
-			notifyEvent:FireClient(
-				player,
-				string.format("Need %d Scrap to roll! (Play Ingame to earn Scrap)", LobbyConfig.ROLL_COST),
-				true
-			)
+			Network.LobbyNotify.sendTo({
+				message = string.format("Need %d Scrap to roll! (Play Ingame to earn Scrap)", LobbyConfig.ROLL_COST),
+				isError = true,
+			}, player)
 			return
 		end
 
 		local curPity = (player:GetAttribute("ClassPity") :: number?) or 0
 		local pickedId, nextPity = LobbyConfig.RollClass(rng, curPity)
-		local def = LobbyConfig.CLASSES[pickedId]
-
 		local remainingScrap = scrap - LobbyConfig.ROLL_COST
 		local alreadyOwned = (pickedId == "Fighter") or (player:GetAttribute("Class_" .. pickedId) == true)
 		local skillAttr = "ClassSkill_" .. pickedId
@@ -79,19 +71,15 @@ function ClassService.Init()
 		player:SetAttribute("ClassPity", nextPity)
 
 		task.spawn(PlayerDataService.SavePlayer, player)
-		rolledEvent:FireClient(player, {
+		Network.ClassRolled.sendTo({
 			ClassId = pickedId,
-			Name = def.Name,
-			Rarity = def.Rarity,
 			IsNew = not alreadyOwned,
 			SkillLevel = nextSkill,
 			RefundScrap = refund,
-			Pity = nextPity,
-			ColorRGB = def.ColorRGB,
-		})
+		}, player)
 	end)
 
-	buyRemote.OnServerEvent:Connect(function(player: Player, rawId: unknown)
+	Network.BuyOrEquipClass.listen(function(rawId: unknown, player: Player)
 		if typeof(rawId) ~= "string" or isRateLimited(player) then
 			return
 		end
@@ -108,12 +96,12 @@ function ClassService.Init()
 		local owned = (classId == "Fighter") or (player:GetAttribute("Class_" .. classId) == true)
 		if owned then
 			player:SetAttribute("EquippedClass", classId)
-			notifyEvent:FireClient(player, "Equipped " .. def.Name .. "!", false)
+			Network.LobbyNotify.sendTo({ message = "Equipped " .. def.Name .. "!", isError = false }, player)
 			task.spawn(PlayerDataService.SavePlayer, player)
 			return
 		end
 
-		notifyEvent:FireClient(player, "Roll the Class Capsule to unlock " .. def.Name .. "!", true)
+		Network.LobbyNotify.sendTo({ message = "Roll the Class Capsule to unlock " .. def.Name .. "!", isError = true }, player)
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)

@@ -9,7 +9,8 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
+local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local TrashTypes = require(Shared:WaitForChild("TrashTypes"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -647,7 +648,6 @@ local function applyDamageBatch(
 	local dropPoints: { Vector3 } = {}
 	local totalBatchScrap = 0
 
-	local damagedRemote = Remotes.Get("TrashDamaged")
 
 	for _, rec in targets do
 		local piece = rec.Part
@@ -670,7 +670,14 @@ local function applyDamageBatch(
 		local punchDir = if flat.Magnitude > 0.01 then flat.Unit else Vector3.new(0, 0, -1)
 
 		if not useBatchRemote then
-			damagedRemote:FireAllClients(piece, newHP, maxHP, fxPos, typeId, punchDir)
+			Network.TrashDamaged.sendToList({
+				target = piece,
+				hp = newHP,
+				maxHp = maxHP,
+				position = fxPos,
+				trashType = if typeof(typeId) == "string" then typeId else nil,
+				direction = punchDir,
+			}, NetworkAudience.GetPlayers())
 		end
 
 		if newHP <= 0 then
@@ -705,7 +712,10 @@ local function applyDamageBatch(
 					isOverdrive = true
 				end
 				breaker:SetAttribute("BreakCombo", bState.Combo)
-				Remotes.Get("OverdriveUpdated"):FireClient(breaker, bState.Combo, (breaker:GetAttribute("OverdriveUntil") :: number?) or 0)
+				Network.OverdriveUpdated.sendTo({
+					combo = bState.Combo,
+					untilTime = (breaker:GetAttribute("OverdriveUntil") :: number?) or 0,
+				}, breaker)
 
 				local totalBreaks = (breaker:GetAttribute("TotalBreaks") :: number?) or 0
 				breaker:SetAttribute("TotalBreaks", totalBreaks + 1)
@@ -775,14 +785,14 @@ local function applyDamageBatch(
 		end
 
 		local center = fxCenter or sourcePos
-		Remotes.Get("TrashBatchDamaged"):FireAllClients(
-			center,
-			brokenParts,
-			damagedParts,
-			samplePositions,
-			brokenCount,
-			hitCount
-		)
+		Network.TrashBatchDamaged.sendToList({
+			center = center,
+			brokenParts = brokenParts,
+			damagedParts = damagedParts,
+			samplePositions = samplePositions,
+			brokenCount = brokenCount,
+			hitCount = hitCount,
+		}, NetworkAudience.GetPlayers())
 
 		if totalBatchScrap > 0 and #dropPoints > 0 then
 			local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
@@ -1532,10 +1542,13 @@ function TrashService.Init()
 
 	hideLegacySpawnPads()
 
-	local punchRemote = Remotes.Get("PunchHit")
-	local damagedRemote = Remotes.Get("TrashDamaged")
-
-	punchRemote.OnServerEvent:Connect(function(player: Player, targetInstance: unknown, hitPos: unknown, rawIsBarrage: unknown)
+	Network.PunchHit.listen(function(data, player: Player)
+		if player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local targetInstance = data.target
+		local hitPos = data.position
+		local rawIsBarrage = data.barrage
 		if typeof(targetInstance) ~= "Instance" then
 			return
 		end
@@ -1576,7 +1589,14 @@ function TrashService.Init()
 			end)
 			targetInstance.AssemblyLinearVelocity = pushDir * Config.CUBE_PUNCH_IMPULSE + Vector3.new(0, 14, 0)
 			targetInstance.AssemblyAngularVelocity = root.CFrame.RightVector * 9 + Vector3.new(0, math.random(-5, 5), 0)
-			damagedRemote:FireAllClients(targetInstance, 1, 1, targetInstance.Position, "TrashCube", pushDir)
+			Network.TrashDamaged.sendToList({
+				target = targetInstance,
+				hp = 1,
+				maxHp = 1,
+				position = targetInstance.Position,
+				trashType = "TrashCube",
+				direction = pushDir,
+			}, NetworkAudience.GetPlayers())
 			return
 		end
 

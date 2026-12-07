@@ -6,7 +6,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Remotes = require(Shared:WaitForChild("Remotes"))
+local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -438,7 +438,7 @@ function ClassVfxController.TryUseSkill()
 	if not cam then
 		return
 	end
-	Remotes.Get("UseClassSkill"):FireServer(cam.CFrame.Position, cam.CFrame.LookVector)
+	Network.UseClassSkill.send({ origin = cam.CFrame.Position, direction = cam.CFrame.LookVector })
 end
 
 function ClassVfxController.ShootProjectile(customOrigin: Vector3?, customDir: Vector3?)
@@ -450,19 +450,18 @@ function ClassVfxController.ShootProjectile(customOrigin: Vector3?, customDir: V
 	local dir = customDir or cam.CFrame.LookVector
 	FirstPersonView.PlayCastPulse(false)
 	SfxPlayer.Play("PunchWhoosh", 1.24 + math.random() * 0.14, 0.78)
-	Remotes.Get("ShootClassProjectile"):FireServer(origin, dir)
+	Network.ShootClassProjectile.send({ origin = origin, direction = dir })
 end
 
 function ClassVfxController.Init()
-	Remotes.Get("ClassSkillCast").OnClientEvent:Connect(function(
-		caster: unknown,
-		classId: unknown,
-		skillLevel: unknown,
-		origin: unknown,
-		dir: unknown,
-		targetPos: unknown,
-		duration: unknown
-	)
+	Network.ClassSkillCast.listen(function(data)
+		local caster = data.caster
+		local classId = data.classId
+		local skillLevel = data.level
+		local origin = data.origin
+		local dir = data.direction
+		local targetPos = data.targetPosition
+		local duration = data.duration
 		if typeof(caster) ~= "Instance" or not caster:IsA("Player") then
 			return
 		end
@@ -481,12 +480,11 @@ function ClassVfxController.Init()
 		end
 	end)
 
-	Remotes.Get("ClassProjectileFired").OnClientEvent:Connect(function(
-		caster: unknown,
-		origin: unknown,
-		hitPos: unknown,
-		didHit: unknown
-	)
+	Network.ClassProjectileFired.listen(function(data)
+		local caster = data.caster
+		local origin = data.origin
+		local hitPos = data.position
+		local didHit = data.didHit
 		if typeof(caster) ~= "Instance" or not caster:IsA("Player") then
 			return
 		end

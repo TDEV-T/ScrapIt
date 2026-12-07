@@ -1,31 +1,15 @@
 --!strict
 
-local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local PlayerProfiles = require(ServerScriptService:WaitForChild("PlayerProfiles"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
 
 local PlayerDataService = {}
-
-local STORE_NAME = "ScrapIt_PlayerData_v1"
-local store: DataStore? = nil
-local cachedRaw: { [Player]: { [string]: any } } = {}
-
-local function getStore(): DataStore?
-	if store then
-		return store
-	end
-	local ok, ds = pcall(function()
-		return DataStoreService:GetDataStore(STORE_NAME)
-	end)
-	if ok and ds then
-		store = ds
-		return ds
-	end
-	return nil
-end
 
 local function syncLeaderstats(player: Player)
 	local ls = player:FindFirstChild("leaderstats")
@@ -65,14 +49,7 @@ local function syncLeaderstats(player: Player)
 end
 
 local function serializePlayer(player: Player): { [string]: any }
-	-- Start from loaded raw table so Ingame-only fields (Upgrades, OwnedFists, Scrapdex) are never overwritten
-	local base = table.clone(cachedRaw[player] or {})
-
 	local ownedClasses: { [string]: boolean } = {}
-	local previousOwnership = base.OwnedClasses
-	if typeof(previousOwnership) == "table" and previousOwnership.Void == true then
-		ownedClasses.Void = true -- Void is purchased in the yard, outside the lobby catalog.
-	end
 	local skillLevels: { [string]: number } = {}
 	for _, cid in LobbyConfig.CLASS_ORDER do
 		if cid == "Fighter" or player:GetAttribute("Class_" .. cid) == true then
@@ -82,14 +59,13 @@ local function serializePlayer(player: Player): { [string]: any }
 		skillLevels[cid] = math.clamp(math.floor(sl), 1, LobbyConfig.MAX_CLASS_SKILL_LEVEL)
 	end
 
-	base.LobbyScrap = math.max(0, math.floor((player:GetAttribute("LobbyScrap") :: number?) or 0))
-	base.ClassPity = math.max(0, math.floor((player:GetAttribute("ClassPity") :: number?) or 0))
-	base.EquippedClass = (player:GetAttribute("EquippedClass") :: string?) or "Fighter"
-	base.OwnedClasses = ownedClasses
-	base.ClassSkills = skillLevels
-	base.BestRound = (player:GetAttribute("BestRound") :: number?) or 1
-	base.CubesMade = (player:GetAttribute("CubesMade") :: number?) or 0
-	return base
+	return {
+		LobbyScrap = math.max(0, math.floor((player:GetAttribute("LobbyScrap") :: number?) or 0)),
+		ClassPity = math.max(0, math.floor((player:GetAttribute("ClassPity") :: number?) or 0)),
+		EquippedClass = (player:GetAttribute("EquippedClass") :: string?) or "Fighter",
+		OwnedClasses = ownedClasses,
+		ClassSkills = skillLevels,
+	}
 end
 
 local function applyPlayerData(player: Player, data: { [string]: any }?)
@@ -97,7 +73,6 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 		return
 	end
 	if data then
-		cachedRaw[player] = data
 		if typeof(data.LobbyScrap) == "number" then
 			player:SetAttribute("LobbyScrap", math.max(0, math.floor(data.LobbyScrap)))
 		else
@@ -131,6 +106,16 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 				end
 			end
 		end
+		if typeof(data.OwnedClasses) == "table" and data.OwnedClasses.Void == true then
+			player:SetAttribute("Class_Void", true)
+			local voidSkill = if typeof(rawSkills) == "table" then rawSkills.Void else nil
+			if typeof(voidSkill) == "number" then
+				player:SetAttribute("ClassSkill_Void", math.clamp(math.floor(voidSkill), 1, LobbyConfig.MAX_CLASS_SKILL_LEVEL))
+			end
+			if data.EquippedClass == "Void" then
+				player:SetAttribute("EquippedClass", "Void")
+			end
+		end
 		if typeof(data.EquippedClass) == "string" and LobbyConfig.CLASSES[data.EquippedClass :: LobbyConfig.ClassId] then
 			local eq = data.EquippedClass :: LobbyConfig.ClassId
 			if eq == "Fighter" or player:GetAttribute("Class_" .. eq) == true then
@@ -138,7 +123,6 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 			end
 		end
 	else
-		cachedRaw[player] = {}
 		player:SetAttribute("LobbyScrap", LobbyConfig.STARTER_LOBBY_SCRAP)
 	end
 
@@ -160,63 +144,18 @@ function PlayerDataService.LoadPlayer(player: Player)
 	end
 	syncLeaderstats(player)
 
-	local ds = getStore()
-	if not ds then
-		player:SetAttribute("DataLoaded", true)
-		return
-	end
-
-	task.spawn(function()
-		local key = "Player_" .. tostring(player.UserId)
-		local ok, result = pcall(function()
-			local opts = Instance.new("DataStoreGetOptions")
-			opts.UseCache = false
-			return ds:GetAsync(key, opts)
-		end)
-		if not player.Parent then
-			return
-		end
-		if ok and typeof(result) == "table" then
-			applyPlayerData(player, result :: { [string]: any })
-		else
-			applyPlayerData(player, nil)
-		end
-	end)
+	task.spawn(PlayerProfiles.Load, player, applyPlayerData, serializePlayer)
 end
 
 function PlayerDataService.SavePlayer(player: Player): boolean
-	if not player:GetAttribute("DataLoaded") then
-		return false
-	end
-	local ds = getStore()
-	if not ds then
-		return false
-	end
-	local payload = serializePlayer(player)
-	cachedRaw[player] = payload
-	local key = "Player_" .. tostring(player.UserId)
-	local ok = pcall(function()
-		ds:SetAsync(key, payload)
-	end)
-	return ok
+	return PlayerProfiles.Save(player)
 end
 
 function PlayerDataService.Init()
 	Players.PlayerAdded:Connect(PlayerDataService.LoadPlayer)
-	for _, plr in Players:GetPlayers() do
-		PlayerDataService.LoadPlayer(plr)
+	for _, player in Players:GetPlayers() do
+		PlayerDataService.LoadPlayer(player)
 	end
-
-	Players.PlayerRemoving:Connect(function(player)
-		PlayerDataService.SavePlayer(player)
-		cachedRaw[player] = nil
-	end)
-
-	game:BindToClose(function()
-		for _, plr in Players:GetPlayers() do
-			PlayerDataService.SavePlayer(plr)
-		end
-	end)
 end
 
 return PlayerDataService

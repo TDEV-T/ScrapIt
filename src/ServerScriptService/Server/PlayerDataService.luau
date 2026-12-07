@@ -1,31 +1,16 @@
 --!strict
 
-local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local PlayerProfiles = require(ServerScriptService:WaitForChild("PlayerProfiles"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PlayerDataService = {}
-
-local STORE_NAME = "ScrapIt_PlayerData_v1"
-local store: DataStore? = nil
-
-local function getStore(): DataStore?
-	if store then
-		return store
-	end
-	local ok, ds = pcall(function()
-		return DataStoreService:GetDataStore(STORE_NAME)
-	end)
-	if ok and ds then
-		store = ds
-		return ds
-	end
-	return nil
-end
 
 local function syncLeaderstats(player: Player)
 	local ls = player:FindFirstChild("leaderstats")
@@ -263,70 +248,18 @@ function PlayerDataService.LoadPlayer(player: Player)
 	player:SetAttribute("Dex_Standard", true)
 	syncLeaderstats(player)
 
-	local ds = getStore()
-	if not ds then
-		player:SetAttribute("DataLoaded", true)
-		return
-	end
-
-	task.spawn(function()
-		local key = "Player_" .. tostring(player.UserId)
-		local ok, result = pcall(function()
-			local opts = Instance.new("DataStoreGetOptions")
-			opts.UseCache = false
-			return ds:GetAsync(key, opts)
-		end)
-		if not player.Parent then
-			return
-		end
-		if ok and typeof(result) == "table" then
-			applyPlayerData(player, result :: { [string]: any })
-		else
-			player:SetAttribute("DataLoaded", true)
-		end
-	end)
+	task.spawn(PlayerProfiles.Load, player, applyPlayerData, serializePlayer)
 end
 
-function PlayerDataService.SavePlayer(player: Player)
-	if not player:GetAttribute("DataLoaded") then
-		return
-	end
-	local ds = getStore()
-	if not ds then
-		return
-	end
-
-	local payload = serializePlayer(player)
-	local key = "Player_" .. tostring(player.UserId)
-	pcall(function()
-		ds:SetAsync(key, payload)
-	end)
+function PlayerDataService.SavePlayer(player: Player): boolean
+	return PlayerProfiles.Save(player)
 end
 
 function PlayerDataService.Init()
 	Players.PlayerAdded:Connect(PlayerDataService.LoadPlayer)
-	for _, plr in Players:GetPlayers() do
-		PlayerDataService.LoadPlayer(plr)
+	for _, player in Players:GetPlayers() do
+		PlayerDataService.LoadPlayer(player)
 	end
-
-	Players.PlayerRemoving:Connect(function(player)
-		PlayerDataService.SavePlayer(player)
-	end)
-
-	task.spawn(function()
-		while true do
-			task.wait(60)
-			for _, plr in Players:GetPlayers() do
-				task.spawn(PlayerDataService.SavePlayer, plr)
-			end
-		end
-	end)
-
-	game:BindToClose(function()
-		for _, plr in Players:GetPlayers() do
-			PlayerDataService.SavePlayer(plr)
-		end
-	end)
 end
 
 return PlayerDataService
