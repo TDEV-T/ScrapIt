@@ -26,6 +26,7 @@ local state: "Idle" | "Compacting" = "Idle"
 local lastFeeder: Player? = nil
 local compactorEpoch = 0
 local roundCubesStacked = 0
+local playerCubesStacked: { [Player]: number } = {}
 
 local compactorModel: Model?
 local hopperZone: BasePart?
@@ -173,15 +174,22 @@ local function computeGridSlotCFrame(indexOneBased: number): CFrame?
 	return gridBasePart.CFrame * CFrame.new(localX, localY, localZ) * CFrame.Angles(0, slightYaw, 0)
 end
 
-local function spawnTrashCube(batchValueUnits: number, mutRes: ScrapLoopMath.CubeMutationResult)
+local function spawnTrashCube(
+	batchValueUnits: number,
+	mutRes: ScrapLoopMath.CubeMutationResult,
+	sideOffset: number?,
+	mutMultOverride: number?
+)
 	if not ejectPoint then
 		return
 	end
 
 	local hasMut = mutRes.CubeKind ~= "None"
+	local finalMutMult = mutMultOverride or mutRes.Multiplier
 	local isGolden = hasMut or (batchValueUnits / math.max(1, Config.COMPACTOR_CAPACITY)) >= 1.45
 	local cube = newCube(if mutRes.IsHybrid then 5.8 elseif isGolden then 5.5 else 5.0)
-	cube.CFrame = ejectPoint.CFrame * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
+	local lateral = sideOffset or 0
+	cube.CFrame = ejectPoint.CFrame * CFrame.new(lateral, 0, 0) * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
 	if hasMut then
 		cube.Color = Color3.fromRGB(mutRes.ColorRGB[1], mutRes.ColorRGB[2], mutRes.ColorRGB[3])
@@ -194,7 +202,7 @@ local function spawnTrashCube(batchValueUnits: number, mutRes: ScrapLoopMath.Cub
 	cube:SetAttribute("CubeMutation", mutRes.CubeKind)
 	cube:SetAttribute("Mutation", mutRes.CubeKind)
 	cube:SetAttribute("CubeMutDisplay", mutRes.DisplayName)
-	cube:SetAttribute("CubeMutMult", mutRes.Multiplier)
+	cube:SetAttribute("CubeMutMult", finalMutMult)
 	cube:SetAttribute("CubeIsHybrid", mutRes.IsHybrid)
 
 	CollectionService:AddTag(cube, "TrashCube")
@@ -210,12 +218,13 @@ local function spawnTrashCube(batchValueUnits: number, mutRes: ScrapLoopMath.Cub
 	cube.Parent = workspace
 
 	if compactorModel and hasMut then
-		compactorModel:SetAttribute("LastForgedCubeLabel", string.format("%s CUBE (x%.1f)", mutRes.DisplayName, mutRes.Multiplier))
+		compactorModel:SetAttribute("LastForgedCubeLabel", string.format("%s CUBE (x%.1f)", mutRes.DisplayName, finalMutMult))
 		compactorModel:SetAttribute("LastForgedCubeAt", os.clock())
 	end
 
 	local forward = ejectPoint.CFrame.LookVector
-	cube.AssemblyLinearVelocity = forward * Config.CUBE_EJECT_SPEED + Vector3.new(0, 10, 0)
+	local right = ejectPoint.CFrame.RightVector
+	cube.AssemblyLinearVelocity = forward * Config.CUBE_EJECT_SPEED + right * (lateral * 4) + Vector3.new(0, 10, 0)
 	cube.AssemblyAngularVelocity = Vector3.new(math.random(-2, 2), math.random(-3, 3), math.random(-2, 2))
 
 	if lastFeeder and lastFeeder.Parent then
@@ -255,9 +264,14 @@ local function runCompactCycle()
 	storedValueUnits = math.max(storedScrap, storedValueUnits - batchShare)
 	updateDisplay()
 
+	local doubleChance = 0
+	local mutBonusMult = 1.0
 	local compactDuration = Config.COMPACT_DURATION
 	if lastFeeder and lastFeeder.Parent then
-		compactDuration = math.clamp(UpgradeConfig.GetPlayerStats(lastFeeder).CompactDuration, 0.45, 2.2)
+		local feederStats = UpgradeConfig.GetPlayerStats(lastFeeder)
+		compactDuration = math.clamp(feederStats.CompactDuration, 0.35, 2.2)
+		doubleChance = feederStats.DoubleCubeChance
+		mutBonusMult = feederStats.MutationBonusMult
 	end
 
 	if crusherPlate and crusherRestCFrame then
@@ -377,7 +391,14 @@ local function runCompactCycle()
 		return
 	end
 
-	spawnTrashCube(batchShare, mutRes)
+	local finalMutMult = if mutRes.CubeKind ~= "None" then mutRes.Multiplier * mutBonusMult else mutRes.Multiplier
+	local spawnDouble = doubleChance > 0 and math.random() < doubleChance
+	if spawnDouble then
+		spawnTrashCube(batchShare, mutRes, -1.6, finalMutMult)
+		spawnTrashCube(batchShare, mutRes, 1.6, finalMutMult)
+	else
+		spawnTrashCube(batchShare, mutRes, 0, finalMutMult)
+	end
 	state = "Idle"
 	updateDisplay()
 
@@ -457,6 +478,15 @@ function CompactorService.IsBusy(): boolean
 	return state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY
 end
 
+function CompactorService.FeedFromBotBatch(
+	player: Player?,
+	count: number,
+	valueUnits: number?,
+	mutBatch: { [string]: number }?
+): number
+	return feedBatch(player, count, valueUnits or count, mutBatch)
+end
+
 function CompactorService.FeedFromBot(player: Player?, valueUnits: number?, mutId: string?): boolean
 	local batch: { [string]: number }? = nil
 	if mutId and mutId ~= "None" then
@@ -475,7 +505,12 @@ end
 
 function CompactorService.ResetRoundCubes()
 	roundCubesStacked = 0
+	table.clear(playerCubesStacked)
 	ReplicatedStorage:SetAttribute("RoundCubesStacked", 0)
+end
+
+function CompactorService.GetPlayerCubes(player: Player): number
+	return playerCubesStacked[player] or 0
 end
 
 function CompactorService.GetStackedLayers(): number
@@ -628,6 +663,7 @@ local function setupGridStation()
 
 		totalStackedCubes += 1
 		roundCubesStacked += 1
+		playerCubesStacked[player] = (playerCubesStacked[player] or 0) + 1
 		ReplicatedStorage:SetAttribute("RoundCubesStacked", roundCubesStacked)
 
 		local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
@@ -762,6 +798,9 @@ function CompactorService.Init()
 	end
 
 	setupGridStation()
+	Players.PlayerRemoving:Connect(function(player)
+		playerCubesStacked[player] = nil
+	end)
 	updateDisplay()
 end
 

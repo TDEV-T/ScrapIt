@@ -1,12 +1,14 @@
 --!strict
 
 local Players = game:GetService("Players")
+local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -51,7 +53,7 @@ local function spawnShockRing(pos: Vector3, color: Color3, startRadius: number, 
 	local folder = getVfxFolder()
 	local ring = makeVfxPart("ClassShockRing", Enum.PartType.Cylinder, Vector3.new(0.22, startRadius * 2, startRadius * 2), color, Enum.Material.Neon, 0.2)
 	ring.CFrame = if lookCF
-		then lookCF * CFrame.Angles(0, math.rad(90), 0)
+		then CFrame.new(pos) * lookCF.Rotation * CFrame.Angles(0, math.rad(90), 0)
 		else CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
 	ring.Parent = folder
 
@@ -157,11 +159,47 @@ local function spawnStandArmBurst(baseCF: CFrame, range: number, isFinisher: boo
 	end)
 end
 
+local standSpeedGui: ScreenGui? = nil
+local function spawnStandSpeedLines(count: number)
+	if not standSpeedGui then
+		local pg = localPlayer:FindFirstChild("PlayerGui")
+		if not pg then
+			return
+		end
+		local g = Instance.new("ScreenGui")
+		g.Name = "StandRushLines"
+		g.IgnoreGuiInset = true
+		g.ResetOnSpawn = false
+		g.DisplayOrder = -1
+		g.Parent = pg
+		standSpeedGui = g
+	end
+	local g = standSpeedGui :: ScreenGui
+	for _ = 1, count do
+		local ang = math.random() * math.pi * 2
+		local r = 0.34 + math.random() * 0.12
+		local line = Instance.new("Frame")
+		line.BorderSizePixel = 0
+		line.BackgroundColor3 = Color3.fromRGB(255, 224, 132)
+		line.BackgroundTransparency = 0.2
+		line.AnchorPoint = Vector2.new(0.5, 0.5)
+		line.Size = UDim2.fromOffset(math.random(110, 240), math.random(2, 4))
+		line.Position = UDim2.fromScale(0.5 + math.cos(ang) * r, 0.5 + math.sin(ang) * r * 1.35)
+		line.Rotation = math.deg(ang)
+		line.Parent = g
+		TweenService:Create(line, TweenInfo.new(0.12), { BackgroundTransparency = 1 }):Play()
+		Debris:AddItem(line, 0.13)
+	end
+end
+
 local function playFighterStandRushVfx(caster: Player, origin: Vector3, dir: Vector3, endPos: Vector3, duration: number)
 	local isLocal = (caster == localPlayer)
 	local range = (endPos - origin).Magnitude
 	if isLocal then
 		FirstPersonView.SetBarrageActive(true)
+		FirstPersonView.SetFovOffset(Config.BARRAGE_FX_FOV_KICK or 8)
+		FirstPersonView.CameraShake(0.012, 0.15)
+		SfxPlayer.Play("PunchWhooshHeavy", 0.62, 0.95)
 	end
 
 	task.spawn(function()
@@ -179,6 +217,9 @@ local function playFighterStandRushVfx(caster: Player, origin: Vector3, dir: Vec
 			if isLocal and workspace.CurrentCamera then
 				liveCF = workspace.CurrentCamera.CFrame
 				FirstPersonView.PlayPunch(true, 3.6)
+				if step % 2 == 0 then
+					spawnStandSpeedLines(3)
+				end
 			else
 				local char = caster.Character
 				local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
@@ -217,10 +258,13 @@ local function playFighterStandRushVfx(caster: Player, origin: Vector3, dir: Vec
 		spawnStandPopup(finPos, "ORAAA!!", Color3.fromRGB(255, 240, 128), 1.6)
 		spawnShockRing(finPos, Color3.fromRGB(255, 214, 92), 1.8, 12.5, 0.34)
 		if isLocal then
+			FirstPersonView.SetFovOffset(0)
+			FirstPersonView.Hitstop(Config.BARRAGE_FX_FINISH_HITSTOP or 0.08)
 			FirstPersonView.AddImpactThud("Right", true)
+			FirstPersonView.CameraShake(Config.BARRAGE_FX_FINISH_SHAKE or 0.025, Config.BARRAGE_FX_FINISH_SHAKE_TIME or 0.28)
 			FirstPersonView.SetBarrageActive(false)
-			SfxPlayer.Play("PunchWhooshHeavy", 0.92, 1.0)
-			SfxPlayer.Play("HitPunchSub", 0.85, 1.0)
+			SfxPlayer.Play("PunchWhooshHeavy", 0.85, 1.05)
+			SfxPlayer.Play("CompactorSlam", 1.15, 0.9)
 		end
 	end)
 end
@@ -301,30 +345,116 @@ local function playBlackholeVfx(caster: Player, targetPos: Vector3, duration: nu
 	end))
 end
 
-local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3, endPos: Vector3, skillLevel: number)
+local function addPurpleTrail(part: BasePart, color: Color3, width: number, lifetime: number)
+	local top = Instance.new("Attachment")
+	top.Position = Vector3.new(0, width * 0.5, 0)
+	top.Parent = part
+	local bottom = Instance.new("Attachment")
+	bottom.Position = -top.Position
+	bottom.Parent = part
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.Color = ColorSequence.new(color)
+	trail.Transparency = NumberSequence.new(0.16, 1)
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Lifetime = lifetime
+	trail.LightEmission = 0.7
+	trail.LightInfluence = 0
+	trail.FaceCamera = true
+	trail.Parent = part
+	return trail
+end
+
+local function emitPurpleLayer(rig: Model?, layerName: string, position: Vector3?)
+	local anchor = rig and rig.PrimaryPart
+	local attachment = anchor and anchor:FindFirstChild(layerName)
+	if not attachment or not attachment:IsA("Attachment") then
+		return
+	end
+	local emitter = attachment:FindFirstChildOfClass("ParticleEmitter")
+	local count = emitter and emitter:GetAttribute("EmitCount")
+	if emitter and typeof(count) == "number" then
+		if position then
+			attachment.WorldPosition = position
+		end
+		emitter:Emit(count)
+	end
+end
+
+local function spawnPurpleShockwave(
+	mesh: Instance?,
+	pos: Vector3,
+	color: Color3,
+	startRadius: number,
+	endRadius: number,
+	duration: number,
+	lookCF: CFrame
+)
+	if not mesh or not mesh:IsA("BasePart") then
+		spawnShockRing(pos, color, startRadius, endRadius, duration, lookCF)
+		return
+	end
+
+	local ring = mesh:Clone()
+	ring.Name = "HollowPurpleShockwave"
+	ring.Color = color
+	ring.Size = Vector3.new(0.44, startRadius * 2, startRadius * 2)
+	ring.CFrame = CFrame.new(pos) * lookCF.Rotation * CFrame.Angles(0, math.pi / 2, 0)
+	ring.Parent = getVfxFolder()
+	local tween = TweenService:Create(ring, TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.12, endRadius * 2, endRadius * 2),
+		Transparency = 1,
+	})
+	tween.Completed:Once(function()
+		ring:Destroy()
+	end)
+	tween:Play()
+end
+
+local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3, endPos: Vector3, skillLevel: number, duration: number)
 	local folder = getVfxFolder()
 	local isLocal = (caster == localPlayer)
 	if isLocal then
-		FirstPersonView.PlayCastPulse(true)
 		SfxPlayer.Play("PunchWhoosh", 0.85, 0.95)
 	end
 
-	local startPos = origin + dir * 2.8
+	local startOffset = Config.HOLLOW_PURPLE_START_OFFSET
+	local chargeTime = Config.HOLLOW_PURPLE_CHARGE
+	local startPos = origin + dir * startOffset
 	local lookCF = CFrame.lookAt(startPos, endPos)
+	local vfx = ReplicatedStorage:FindFirstChild("VFX")
+	local gojo = vfx and vfx:FindFirstChild("Gojo")
+	local template = gojo and gojo:FindFirstChild("HollowPurple")
+	local shockwaveMesh = gojo and gojo:FindFirstChild("ShockwaveMesh")
+	local particleRig: Model? = nil
+	if template and template:IsA("Model") then
+		particleRig = template:Clone()
+		particleRig:PivotTo(lookCF * CFrame.Angles(0, math.pi, 0))
+		particleRig.Parent = folder
+		Debris:AddItem(particleRig, duration + 1)
+		emitPurpleLayer(particleRig, "01_BlueCharge", (lookCF * CFrame.new(-2.15, 0.45, -0.9)).Position)
+		emitPurpleLayer(particleRig, "02_RedCharge", (lookCF * CFrame.new(2.15, -0.45, -0.9)).Position)
+	end
 	local right = lookCF.RightVector
 
 	-- Dramatic Red + Blue convergence before Hollow Purple launch
 	local blueOrb = makeVfxPart("LimitlessBlue", Enum.PartType.Ball, Vector3.new(1.8, 1.8, 1.8), Color3.fromRGB(78, 214, 255), Enum.Material.Neon, 0.15)
 	local redOrb = makeVfxPart("LimitlessRed", Enum.PartType.Ball, Vector3.new(1.8, 1.8, 1.8), Color3.fromRGB(255, 76, 120), Enum.Material.Neon, 0.15)
-	blueOrb.CFrame = CFrame.new(startPos - right * 2.6)
-	redOrb.CFrame = CFrame.new(startPos + right * 2.6)
+	blueOrb.CFrame = lookCF * CFrame.new(-2.15, 0.45, -0.9)
+	redOrb.CFrame = lookCF * CFrame.new(2.15, -0.45, -0.9)
+	addPurpleTrail(blueOrb, blueOrb.Color, 0.9, 0.12)
+	addPurpleTrail(redOrb, redOrb.Color, 0.9, 0.12)
 	blueOrb.Parent = folder
 	redOrb.Parent = folder
 
-	TweenService:Create(blueOrb, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Position = startPos, Size = Vector3.new(0.8, 0.8, 0.8) }):Play()
-	TweenService:Create(redOrb, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.In), { Position = startPos, Size = Vector3.new(0.8, 0.8, 0.8) }):Play()
+	local chargeTween = TweenInfo.new(chargeTime, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local convergence = { Position = startPos, Size = Vector3.new(0.8, 0.8, 0.8) }
+	TweenService:Create(blueOrb, chargeTween, convergence):Play()
+	TweenService:Create(redOrb, chargeTween, convergence):Play()
 
-	task.delay(0.23, function()
+	task.delay(chargeTime, function()
 		if blueOrb.Parent then
 			blueOrb:Destroy()
 		end
@@ -333,56 +463,84 @@ local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3
 		end
 
 		local orbDiam = 7.0 + skillLevel * 1.1
-		local purpleCore = makeVfxPart("HollowPurpleCore", Enum.PartType.Ball, Vector3.new(orbDiam, orbDiam, orbDiam), Color3.fromRGB(196, 82, 255), Enum.Material.Neon, 0.12)
+		local visualDiameter = orbDiam * 0.45
+		local purpleCore = makeVfxPart("HollowPurpleCore", Enum.PartType.Ball, Vector3.one * visualDiameter, Color3.fromRGB(155, 43, 255), Enum.Material.Neon, 0.46)
 		purpleCore.CFrame = lookCF
+		local wake = addPurpleTrail(purpleCore, Color3.fromRGB(205, 110, 255), visualDiameter * 0.65, 0.15)
 		purpleCore.Parent = folder
 
-		local innerWhite = makeVfxPart("HollowPurpleInner", Enum.PartType.Ball, Vector3.new(orbDiam * 0.62, orbDiam * 0.62, orbDiam * 0.62), Color3.fromRGB(255, 224, 255), Enum.Material.Neon, 0.05)
-		innerWhite.CFrame = lookCF
-		innerWhite.Parent = folder
+		local innerCore = makeVfxPart("HollowPurpleInner", Enum.PartType.Ball, Vector3.one * (visualDiameter * 0.68), Color3.fromRGB(31, 10, 60), Enum.Material.SmoothPlastic, 0)
+		innerCore.CFrame = lookCF
+		innerCore.Parent = folder
 
 		local light = Instance.new("PointLight")
-		light.Color = Color3.fromRGB(210, 96, 255)
-		light.Range = 28
-		light.Brightness = 3.0
+		light.Color = Color3.fromRGB(180, 63, 255)
+		light.Range = 15
+		light.Brightness = 1.5
 		light.Parent = purpleCore
 
+		emitPurpleLayer(particleRig, "03_PurpleRelease")
+		spawnPurpleShockwave(shockwaveMesh, startPos, Color3.fromRGB(237, 192, 255), 0.45, visualDiameter * 0.65, 0.17, lookCF)
 		spawnStandPopup(startPos + Vector3.new(0, 1.8, 0), "HOLLOW PURPLE!", Color3.fromRGB(224, 148, 255), 1.45)
 		if isLocal then
+			FirstPersonView.PlayCastPulse(true)
+			FirstPersonView.CameraShake(0.014, 0.1)
 			SfxPlayer.Play("PunchWhooshHeavy", 0.82, 1.0)
 			SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
 		end
 
-		local travelDur = 0.48
+		local travelDur = duration - chargeTime
 		local twCore = TweenService:Create(
 			purpleCore,
 			TweenInfo.new(travelDur, Enum.EasingStyle.Linear),
 			{ Position = endPos }
 		)
 		local twInner = TweenService:Create(
-			innerWhite,
+			innerCore,
 			TweenInfo.new(travelDur, Enum.EasingStyle.Linear),
 			{ Position = endPos }
 		)
 		twCore:Play()
 		twInner:Play()
 
-		-- Trail rings along beam corridor
-		for step = 1, 4 do
-			task.delay((step - 1) * 0.11, function()
-				local p = startPos:Lerp(endPos, step / 4)
-				spawnShockRing(p, Color3.fromRGB(206, 98, 255), orbDiam * 0.35, orbDiam * 0.95, 0.28, lookCF)
+		if shockwaveMesh and shockwaveMesh:IsA("BasePart") then
+			local orbit = shockwaveMesh:Clone()
+			orbit.Name = "HollowPurpleOrbit"
+			orbit.Size = Vector3.new(0.28, visualDiameter * 1.27, visualDiameter * 1.27)
+			orbit.Color = Color3.fromRGB(206, 124, 255)
+			orbit.CFrame = lookCF * CFrame.Angles(0.40, 0.66, -0.30)
+			orbit.Parent = folder
+			local orbitTravel = TweenService:Create(orbit, TweenInfo.new(travelDur, Enum.EasingStyle.Linear), {
+				CFrame = CFrame.new(endPos) * lookCF.Rotation * CFrame.Angles(-0.72, 1.95, 0.45),
+			})
+			orbitTravel.Completed:Once(function()
+				orbit:Destroy()
+			end)
+			orbitTravel:Play()
+		end
+
+		local ticks = ScrapLoopMath.GetClassSkillSpec("Gojo", skillLevel, 1).TickCount
+		local range = (endPos - origin).Magnitude
+		for step = 1, ticks - 1 do
+			local distance = range * step / ticks
+			local p = origin + dir * distance
+			task.delay(travelDur * (distance - startOffset) / (range - startOffset), function()
+				spawnPurpleShockwave(shockwaveMesh, p, Color3.fromRGB(206, 98, 255), orbDiam * 0.24, orbDiam * 0.75, 0.25, lookCF)
 			end)
 		end
 
-		twCore.Completed:Connect(function()
-			if purpleCore.Parent then
+		twCore.Completed:Once(function()
+			innerCore:Destroy()
+			purpleCore.Transparency = 1
+			light.Enabled = false
+			wake.Enabled = false
+			task.delay(wake.Lifetime, function()
 				purpleCore:Destroy()
-			end
-			if innerWhite.Parent then
-				innerWhite:Destroy()
-			end
-			spawnShockRing(endPos, Color3.fromRGB(224, 128, 255), 2.5, orbDiam * 1.4, 0.36)
+			end)
+			spawnPurpleShockwave(shockwaveMesh, endPos, Color3.fromRGB(243, 208, 255), 0.8, orbDiam * 0.58, 0.16, lookCF)
+			spawnPurpleShockwave(shockwaveMesh, endPos, Color3.fromRGB(177, 57, 255), 2.5, orbDiam * 1.2, 0.36, lookCF * CFrame.Angles(0.2, 0, 0))
+			emitPurpleLayer(particleRig, "04_DarkImpact", endPos)
+			emitPurpleLayer(particleRig, "05_ImpactSparks", endPos)
 		end)
 	end)
 end
@@ -475,7 +633,7 @@ function ClassVfxController.Init()
 		elseif classId == "Blackhole" then
 			playBlackholeVfx(caster, targetPos, dur, lvl)
 		elseif classId == "Gojo" then
-			playHollowPurpleVfx(caster, origin, dir, targetPos, lvl)
+			playHollowPurpleVfx(caster, origin, dir, targetPos, lvl, dur)
 		end
 	end)
 

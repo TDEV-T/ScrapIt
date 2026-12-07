@@ -79,11 +79,19 @@ local function setAnimState(bot: ActiveBot, anim: BotAnimState)
 	end
 end
 
+local function setTaskMode(bot: ActiveBot, mode: BotTaskMode)
+	if bot.TaskMode ~= mode then
+		bot.TaskMode = mode
+		bot.Model:SetAttribute("BotTask", mode)
+	end
+end
+
 local function setCargo(bot: ActiveBot, amount: number, valueUnits: number?)
 	bot.Cargo = math.max(0, amount)
 	bot.CargoValueUnits = math.max(bot.Cargo, valueUnits or bot.Cargo)
 	bot.Model:SetAttribute("BotCargo", bot.Cargo)
 	if bot.Owner and bot.Owner.Parent then
+		bot.Model:SetAttribute("BotCargoMax", UpgradeConfig.GetBotStats(bot.Owner).CargoCapacity)
 		local squad = activeBots[bot.Owner]
 		local total = 0
 		if squad then
@@ -203,7 +211,9 @@ local function spawnSingleBot(player: Player, index: number): boolean
 	clone:SetAttribute("OwnerUserId", player.UserId)
 	clone:SetAttribute("BotIndex", index)
 	clone:SetAttribute("BotState", "Idle")
+	clone:SetAttribute("BotTask", "Idle")
 	clone:SetAttribute("BotCargo", 0)
+	clone:SetAttribute("BotCargoMax", UpgradeConfig.GetBotStats(player).CargoCapacity)
 
 	for _, desc in clone:GetDescendants() do
 		if desc:IsA("BasePart") then
@@ -278,7 +288,7 @@ local function chooseNextTask(bot: ActiveBot, stats: UpgradeConfig.BotUpgradeSta
 	if bot.Cargo >= stats.CargoCapacity or (bot.Cargo > 0 and not loose) then
 		local _, frontPt = getCompactorFrontPoint()
 		if frontPt then
-			bot.TaskMode = "SeekCompactor"
+			setTaskMode(bot, "SeekCompactor")
 			bot.TargetPos = frontPt
 			bot.TargetPart = nil
 			setAnimState(bot, "HoverMove")
@@ -288,7 +298,7 @@ local function chooseNextTask(bot: ActiveBot, stats: UpgradeConfig.BotUpgradeSta
 
 	-- 2. Otherwise collect loose scrap
 	if canHarvest and loose and bot.Cargo < stats.CargoCapacity then
-		bot.TaskMode = "SeekScrap"
+		setTaskMode(bot, "SeekScrap")
 		bot.TargetPart = loose
 		bot.TargetPos = loose.Position
 		setAnimState(bot, "HoverMove")
@@ -299,7 +309,7 @@ local function chooseNextTask(bot: ActiveBot, stats: UpgradeConfig.BotUpgradeSta
 	if canHarvest and bot.Cargo < stats.CargoCapacity then
 		local piece = TrashService.FindNearestPiece(bot.Pos, 70)
 		if piece then
-			bot.TaskMode = "SeekPile"
+			setTaskMode(bot, "SeekPile")
 			bot.TargetPart = piece
 			bot.TargetPos = piece.Position
 			setAnimState(bot, "HoverMove")
@@ -307,7 +317,7 @@ local function chooseNextTask(bot: ActiveBot, stats: UpgradeConfig.BotUpgradeSta
 		end
 	end
 
-	bot.TaskMode = "Idle"
+	setTaskMode(bot, "Idle")
 	bot.TaskTimer = 0.6
 	setAnimState(bot, "Idle")
 end
@@ -333,8 +343,8 @@ local function stepBot(bot: ActiveBot, dt: number)
 			setAnimState(bot, "HoverMove")
 			local remain = moveToward(bot, target.Position, stats.MoveSpeed, dt)
 			if remain <= 2.6 then
-				bot.TaskMode = "GrabScrap"
-				bot.TaskTimer = stats.ActionCadence * 0.65
+				setTaskMode(bot, "GrabScrap")
+				bot.TaskTimer = stats.ActionCadence * 0.55
 				setAnimState(bot, "Pickup")
 			end
 		end
@@ -344,15 +354,37 @@ local function stepBot(bot: ActiveBot, dt: number)
 			facePoint(bot, target.Position, dt)
 		end
 		if bot.TaskTimer <= 0 then
-			if target and target.Parent and not target:GetAttribute("Claimed") then
-				local val = math.max(1, math.floor((target:GetAttribute("ScrapValue") :: number?) or 1))
-				local units = math.max(val, math.floor((target:GetAttribute("CubeValueUnits") :: number?) or val))
-				local mutAttr = target:GetAttribute("Mutation")
+			local picked = 0
+			local function tryConsume(part: BasePart)
+				if bot.Cargo >= stats.CargoCapacity or part:GetAttribute("Claimed") then
+					return
+				end
+				local val = math.max(1, math.floor((part:GetAttribute("ScrapValue") :: number?) or 1))
+				local units = math.max(val, math.floor((part:GetAttribute("CubeValueUnits") :: number?) or val))
+				local mutAttr = part:GetAttribute("Mutation")
 				if typeof(mutAttr) == "string" and mutAttr ~= "None" then
 					bot.CargoMutation = mutAttr
 				end
-				if ScrapService.ConsumeScrapPart(target) then
+				if ScrapService.ConsumeScrapPart(part) then
 					setCargo(bot, bot.Cargo + val, bot.CargoValueUnits + units)
+					picked += 1
+				end
+			end
+
+			if target and target.Parent and not target:GetAttribute("Claimed") then
+				tryConsume(target)
+			end
+			-- Sweep up nearby dropped scrap within 6.5 studs in the same grab
+			if bot.Cargo < stats.CargoCapacity then
+				for _, inst in CollectionService:GetTagged("ScrapItem") do
+					if picked >= 4 or bot.Cargo >= stats.CargoCapacity then
+						break
+					end
+					if inst:IsA("BasePart") and inst.Parent and not inst:GetAttribute("Claimed") then
+						if (inst.Position - bot.Pos).Magnitude <= 6.5 then
+							tryConsume(inst)
+						end
+					end
 				end
 			end
 			bot.TargetPart = nil
@@ -366,7 +398,7 @@ local function stepBot(bot: ActiveBot, dt: number)
 			setAnimState(bot, "HoverMove")
 			local remain = moveToward(bot, piece.Position, stats.MoveSpeed, dt)
 			if remain <= 4.2 then
-				bot.TaskMode = "HarvestPile"
+				setTaskMode(bot, "HarvestPile")
 				bot.TaskTimer = stats.ActionCadence
 				setAnimState(bot, "Pickup")
 			end
@@ -393,14 +425,14 @@ local function stepBot(bot: ActiveBot, dt: number)
 	elseif bot.TaskMode == "SeekCompactor" then
 		local hopper, frontPt = getCompactorFrontPoint()
 		if not hopper or not frontPt then
-			bot.TaskMode = "Idle"
+			setTaskMode(bot, "Idle")
 			bot.TaskTimer = 1.0
 		else
 			setAnimState(bot, "HoverMove")
 			local remain = moveToward(bot, frontPt, stats.MoveSpeed, dt)
 			if remain <= 1.2 then
-				bot.TaskMode = "FeedCompactor"
-				bot.TaskTimer = stats.ActionCadence * 0.5
+				setTaskMode(bot, "FeedCompactor")
+				bot.TaskTimer = stats.ActionCadence * 0.35
 			end
 		end
 	elseif bot.TaskMode == "FeedCompactor" then
@@ -410,7 +442,7 @@ local function stepBot(bot: ActiveBot, dt: number)
 		else
 			-- Ensure bot stays right in front of the hopper mouth
 			if (Vector3.new(bot.Pos.X - frontPt.X, 0, bot.Pos.Z - frontPt.Z)).Magnitude > 2.5 then
-				bot.TaskMode = "SeekCompactor"
+				setTaskMode(bot, "SeekCompactor")
 				setAnimState(bot, "HoverMove")
 			else
 				facePoint(bot, hopper.Position, dt)
@@ -419,15 +451,32 @@ local function stepBot(bot: ActiveBot, dt: number)
 				else
 					setAnimState(bot, "Pickup")
 					if bot.TaskTimer <= 0 then
-						local unitShare = math.max(1, math.round(bot.CargoValueUnits / math.max(1, bot.Cargo)))
-						if CompactorService.FeedFromBot(bot.Owner, unitShare, bot.CargoMutation) then
-							setCargo(bot, bot.Cargo - 1, bot.CargoValueUnits - unitShare)
+						local wantFeed = math.min(bot.Cargo, Config.COMPACTOR_CAPACITY)
+						local unitPerScrap = bot.CargoValueUnits / math.max(1, bot.Cargo)
+						local mutBatch: { [string]: number }? = nil
+						if bot.CargoMutation ~= "None" then
+							mutBatch = { [bot.CargoMutation] = wantFeed }
+						end
+						local fed = CompactorService.FeedFromBotBatch(
+							bot.Owner,
+							wantFeed,
+							math.max(wantFeed, math.round(wantFeed * unitPerScrap)),
+							mutBatch
+						)
+						if fed > 0 then
+							local deductedUnits = math.min(bot.CargoValueUnits, math.max(fed, math.round(fed * unitPerScrap)))
+							setCargo(bot, bot.Cargo - fed, bot.CargoValueUnits - deductedUnits)
 							if bot.Cargo <= 0 then
 								bot.CargoMutation = "None"
 							end
-							spawnBotFeedVisual(bot.Pos + Vector3.new(0, 1.8, 0), hopper.Position)
+							for vIdx = 1, math.min(2, fed) do
+								spawnBotFeedVisual(
+									bot.Pos + Vector3.new((vIdx - 1) * 0.4, 1.8, 0),
+									hopper.Position
+								)
+							end
 						end
-						bot.TaskTimer = stats.ActionCadence * 0.65
+						bot.TaskTimer = math.max(0.14, stats.ActionCadence * 0.45)
 						if bot.Cargo <= 0 then
 							chooseNextTask(bot, stats)
 						end
@@ -460,6 +509,15 @@ local function onPlayerAdded(player: Player)
 
 	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("BotUnit")):Connect(function()
 		syncBotSquad(player)
+	end)
+	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("BotPower")):Connect(function()
+		local cap = UpgradeConfig.GetBotStats(player).CargoCapacity
+		local squad = activeBots[player]
+		if squad then
+			for _, bot in squad do
+				bot.Model:SetAttribute("BotCargoMax", cap)
+			end
+		end
 	end)
 
 	if Config.BOT_PREVIEW_SPAWN_FREE or UpgradeConfig.GetBotStats(player).BotCount > 0 then

@@ -1,6 +1,7 @@
 --!strict
 -- Responsive Retro Amber CRT battery readout (Desktop Top-Right, Mobile Top-Right stacked under Inventory).
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
@@ -12,9 +13,21 @@ local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
 local PowerHud = {}
 
+local function computeIsTouch(): boolean
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	local shortSide = math.min(vp.X, vp.Y)
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		or not UserInputService.MouseEnabled
+		or shortSide < 520
+end
+
 function PowerHud.Init()
 	local player = Players.LocalPlayer
-	local isTouch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local isTouch = computeIsTouch()
 	local C = RetroTheme.Colors
 
 	local gui = Instance.new("ScreenGui")
@@ -96,26 +109,29 @@ function PowerHud.Init()
 	local refreshFn: (() -> ())? = nil
 
 	local function updateLayout()
+		isTouch = computeIsTouch()
 		local cam = workspace.CurrentCamera
 		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
 		local compact = isTouch or vp.X < 920
+		local tlInset = GuiService:GetGuiInset()
+		local topSafeY = math.max(52, tlInset.Y + 4)
 
 		local hudScaleVal = if compact
-			then math.clamp(math.min(vp.X / 980, vp.Y / 460), 0.62, 0.92)
+			then math.clamp(math.min(vp.X / 900, vp.Y / 430), 0.72, 0.94)
 			else math.clamp(math.min(vp.X / 1180, vp.Y / 640), 0.72, 1.0)
 		panelScale.Scale = hudScaleVal
 
 		if compact then
-			-- Align flush below the compact Top-Right Inventory bar (90px tall at y = 58)
-			panel.Size = UDim2.fromOffset(296, 52)
-			headerLbl.Text = "> BATT // POWER"
-			statusLbl.Position = UDim2.fromOffset(8, 23)
-			statusLbl.Size = UDim2.new(1, -16, 0, 16)
+			-- Align flush below the compact Top-Right Inventory bar (80px tall at topSafeY)
+			panel.Size = UDim2.fromOffset(256, 46)
+			headerLbl.Text = "> BATT // PWR"
+			statusLbl.Position = UDim2.fromOffset(8, 21)
+			statusLbl.Size = UDim2.new(1, -16, 0, 14)
 			statusLbl.TextSize = 12
-			barTrack.Position = UDim2.fromOffset(8, 40)
-			barTrack.Size = UDim2.new(1, -16, 0, 8)
-			local invBottomY = math.ceil(58 + 90 * hudScaleVal + 6)
-			currentPanelPos = UDim2.new(1, -12, 0, invBottomY)
+			barTrack.Position = UDim2.fromOffset(8, 36)
+			barTrack.Size = UDim2.new(1, -16, 0, 7)
+			local invBottomY = math.ceil(topSafeY + 80 * hudScaleVal + 5)
+			currentPanelPos = UDim2.new(1, -10, 0, invBottomY)
 		else
 			panel.Size = UDim2.fromOffset(252, 66)
 			headerLbl.Text = "> BATT_SYS // POWER"
@@ -149,6 +165,7 @@ function PowerHud.Init()
 	end
 	hookViewport()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookViewport)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateLayout)
 
 	local wasLow = false
 

@@ -44,8 +44,8 @@ end)
 test("round 1 starts accessible and scales smoothly", function()
 	local r1 = ScrapLoopMath.GetRoundSpec(1)
 	local r4 = ScrapLoopMath.GetRoundSpec(4)
-	assert(r1.DurationSeconds == 120)
-	assert(r1.QuotaCubes == 3)
+	assert(r1.DurationSeconds == 240)
+	assert(r1.QuotaCubes == 5)
 	assert(r1.HpScale < 1.0)
 	assert(r4.QuotaCubes > r1.QuotaCubes)
 	assert(r4.ValueMultiplier > r1.ValueMultiplier)
@@ -77,13 +77,13 @@ end)
 
 test("compactor resolves pure, hybrid fusion, and mixed cube mutations", function()
 	local pure = ScrapLoopMath.ResolveCompactorCubeMutation({ Volt = 7 }, 10)
-	assert(pure.CubeKind == "Volt" and not pure.IsHybrid and pure.Multiplier == 1.6)
+	assert(pure.CubeKind == "Volt" and not pure.IsHybrid and pure.Multiplier == 1.55)
 
 	local fusion = ScrapLoopMath.ResolveCompactorCubeMutation({ Volt = 4, Toxic = 3 }, 10)
-	assert(fusion.CubeKind == "BioPlasma" and fusion.IsHybrid and fusion.Multiplier == 3.2)
+	assert(fusion.CubeKind == "BioPlasma" and fusion.IsHybrid and fusion.Multiplier == 3.0)
 
 	local mixed = ScrapLoopMath.ResolveCompactorCubeMutation({ Rusted = 2, Volt = 2 }, 10)
-	assert(mixed.CubeKind == "Volt" and not mixed.IsHybrid and mixed.Multiplier > 1.0 and mixed.Multiplier < 1.6)
+	assert(mixed.CubeKind == "Volt" and not mixed.IsHybrid and mixed.Multiplier > 1.0 and mixed.Multiplier < 1.55)
 end)
 
 test("quests rotate and scale with round", function()
@@ -132,7 +132,7 @@ test("ComputeEndLobbyScrap awards full, quota, and partial scrap", function()
 end)
 
 test("barrage hits 12/s at base and 35% damage never drops below 1", function()
-	local base = ScrapLoopMath.GetClassBarrageSpec("Fighter", 10, 10, 1, 8, false)
+	local base = ScrapLoopMath.GetClassBarrageSpec("Fighter", 8, 8, 1, 8, false)
 	assert(math.abs(1 / base.ServerCooldown - 12) < 0.01)
 	assert(ScrapLoopMath.BarrageHitDamage(10, 0.35) == 4)
 	assert(ScrapLoopMath.BarrageHitDamage(1, 0.35) == 1)
@@ -172,6 +172,23 @@ test("barrage start/stop rules: unlock, cooldown, power, max duration", function
 	assert(not ScrapLoopMath.BarrageShouldStop(12.9, 10, 3, 5))
 	assert(ScrapLoopMath.BarrageShouldStop(13, 10, 3, 5))
 	assert(ScrapLoopMath.BarrageShouldStop(11, 10, 3, 0))
+end)
+
+test("RankMatchPlayers sorts by contribution and marks top active player as MVP", function()
+	local ranked = ScrapLoopMath.RankMatchPlayers({
+		{ UserId = 202, DisplayName = "Bob", Breaks = 40, Cubes = 1, BonusCash = 100 },
+		{ UserId = 101, DisplayName = "Alice", Breaks = 30, Cubes = 2, BonusCash = 120 },
+		{ UserId = 303, DisplayName = "Idle", Breaks = 0, Cubes = 0, BonusCash = 20 },
+	})
+	assert(#ranked == 3)
+	assert(ranked[1].UserId == 101 and ranked[1].IsMvp == true) -- 30 + 50 = 80 > 40 + 25 = 65
+	assert(ranked[2].UserId == 202 and ranked[2].IsMvp == false)
+	assert(ranked[3].UserId == 303 and ranked[3].IsMvp == false)
+
+	local allZero = ScrapLoopMath.RankMatchPlayers({
+		{ UserId = 1, DisplayName = "Zero", Breaks = 0, Cubes = 0, BonusCash = 0 },
+	})
+	assert(not allZero[1].IsMvp)
 end)
 
 print(string.format("\nLune Suite: %d passed, %d failed", passed, failed))

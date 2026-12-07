@@ -865,10 +865,10 @@ local function initPieceInstance(
 
 	local isMegaBoulder = maxDim >= 13.5 and piece.Name:sub(1, 12) == "LP_ScrapCube"
 	local isHeavy = pSpec.MaxHP >= 6 or isMegaBoulder
-	local baseHp = if isMegaBoulder then math.min(18, math.round(pSpec.MaxHP * 1.75)) else pSpec.MaxHP
+	local baseHp = if isMegaBoulder then math.min(24, math.round(pSpec.MaxHP * 2.0)) else pSpec.MaxHP
 	local hpVal = math.max(1, math.round(baseHp * (hpScale or 1)))
-	local dropMin = if isMegaBoulder then pSpec.ScrapDropMin + 1 else pSpec.ScrapDropMin
-	local dropMax = if isMegaBoulder then pSpec.ScrapDropMax + 2 else pSpec.ScrapDropMax
+	local dropMin = if isMegaBoulder then pSpec.ScrapDropMin + 2 else pSpec.ScrapDropMin
+	local dropMax = if isMegaBoulder then pSpec.ScrapDropMax + 3 else pSpec.ScrapDropMax
 
 	local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
 	local posXZ = Vector3.new(piece.Position.X, 0, piece.Position.Z)

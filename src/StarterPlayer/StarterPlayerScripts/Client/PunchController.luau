@@ -1293,20 +1293,8 @@ function PunchController.Init()
 	end)
 
 	localPlayer:GetAttributeChangedSignal("AbilityActive"):Connect(function()
-		-- barrage visuals only for Fighter; other classes render their own ability (VoidController)
-		local active = localPlayer:GetAttribute("AbilityActive") == true and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter"
-		if active == isBarrageActive then
-			return
-		end
-		isBarrageActive = active
-		FirstPersonView.SetBarrageActive(active)
-		if active then
-			playBarrageOpener()
-		else
-			-- server only grants the finisher when the barrage ran to its end time
-			local endsAt = (localPlayer:GetAttribute("AbilityEndsAt") :: number?) or 0
-			playBarrageFinisher(workspace:GetServerTimeNow() >= endsAt - 0.25)
-		end
+		-- Legacy barrage visuals disabled here; Fighter uses unified [F] ClassSkillService + ClassVfxController
+		isBarrageActive = false
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -1319,8 +1307,6 @@ function PunchController.Init()
 			else
 				ClassVfxController.TryUseSkill()
 			end
-		elseif input.KeyCode == Enum.KeyCode.G and UpgradeConfig.GetEquippedClass(localPlayer) == "Fighter" then
-			PunchController.TriggerAbility()
 		end
 	end)
 

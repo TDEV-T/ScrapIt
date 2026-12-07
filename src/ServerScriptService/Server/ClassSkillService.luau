@@ -278,20 +278,23 @@ function ClassSkillService.Init()
 			}, NetworkAudience.GetPlayers())
 
 			task.spawn(function()
-				task.wait(0.24)
-				local steps = spec.TickCount
-				for i = 1, steps do
-					if not player.Parent then
+				local travelTime = spec.Duration - Config.HOLLOW_PURPLE_CHARGE
+				local startOffset = Config.HOLLOW_PURPLE_START_OFFSET
+				local nextDelay = Config.HOLLOW_PURPLE_CHARGE
+				local prevDistance = startOffset
+				for i = 1, spec.TickCount do
+					local distance = spec.Range * i / spec.TickCount
+					nextDelay += travelTime * (distance - prevDistance) / (spec.Range - startOffset)
+					task.wait(nextDelay)
+					if not player.Parent or not char.Parent then
 						return
 					end
-					local frac = i / steps
-					local pos = origin + dir * (spec.Range * frac)
-					local dmg = if i == steps then spec.FinisherDamage else spec.DamagePerTick
-					local rad = if i == steps then spec.Radius * 1.25 else spec.Radius
+					local pos = origin + dir * distance
+					local dmg = if i == spec.TickCount then spec.FinisherDamage else spec.DamagePerTick
+					local rad = if i == spec.TickCount then spec.Radius * 1.25 else spec.Radius
 					TrashService.DamageArea(pos, rad, dmg, origin, player, 22)
-					if i < steps then
-						task.wait(0.11)
-					end
+					prevDistance = distance
+					nextDelay = 0
 				end
 			end)
 		end

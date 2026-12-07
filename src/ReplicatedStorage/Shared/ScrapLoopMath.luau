@@ -116,6 +116,23 @@ export type ShiftQuest = {
 	Completed: boolean,
 }
 
+export type MatchPlayerInput = {
+	UserId: number,
+	DisplayName: string,
+	Breaks: number,
+	Cubes: number,
+	BonusCash: number,
+}
+
+export type MatchPlayerSummary = {
+	UserId: number,
+	DisplayName: string,
+	Breaks: number,
+	Cubes: number,
+	BonusCash: number,
+	IsMvp: boolean,
+}
+
 local ScrapLoopMath = {}
 
 ScrapLoopMath.SPECIAL_ORDER = {
@@ -152,7 +169,7 @@ ScrapLoopMath.MUTATION_DEFS = {
 	Volt = {
 		Id = "Volt",
 		DisplayName = "VOLT",
-		Multiplier = 1.6,
+		Multiplier = 1.55,
 		ColorRGB = { 82, 234, 255 },
 		DarkRimRGB = { 16, 44, 68 },
 	},
@@ -166,14 +183,14 @@ ScrapLoopMath.MUTATION_DEFS = {
 	Molten = {
 		Id = "Molten",
 		DisplayName = "MOLTEN",
-		Multiplier = 2.4,
+		Multiplier = 2.3,
 		ColorRGB = { 255, 92, 54 },
 		DarkRimRGB = { 62, 16, 12 },
 	},
 	Void = {
 		Id = "Void",
 		DisplayName = "VOID",
-		Multiplier = 3.8,
+		Multiplier = 3.2,
 		ColorRGB = { 204, 118, 255 },
 		DarkRimRGB = { 36, 12, 56 },
 	},
@@ -197,7 +214,7 @@ ScrapLoopMath.FUSION_RECIPES = {
 		MutA = "Molten",
 		MutB = "Void",
 		MinEach = 3,
-		Multiplier = 5.5,
+		Multiplier = 4.5,
 		ColorRGB = { 255, 198, 92 },
 		DarkRimRGB = { 74, 16, 62 },
 	},
@@ -207,7 +224,7 @@ ScrapLoopMath.FUSION_RECIPES = {
 		MutA = "Toxic",
 		MutB = "Void",
 		MinEach = 3,
-		Multiplier = 4.5,
+		Multiplier = 3.8,
 		ColorRGB = { 186, 255, 128 },
 		DarkRimRGB = { 44, 14, 68 },
 	},
@@ -217,7 +234,7 @@ ScrapLoopMath.FUSION_RECIPES = {
 		MutA = "Volt",
 		MutB = "Toxic",
 		MinEach = 3,
-		Multiplier = 3.2,
+		Multiplier = 3.0,
 		ColorRGB = { 98, 255, 224 },
 		DarkRimRGB = { 14, 52, 48 },
 	},
@@ -227,7 +244,7 @@ ScrapLoopMath.FUSION_RECIPES = {
 		MutA = "Rusted",
 		MutB = "Molten",
 		MinEach = 3,
-		Multiplier = 2.9,
+		Multiplier = 2.6,
 		ColorRGB = { 255, 124, 58 },
 		DarkRimRGB = { 58, 20, 10 },
 	},
@@ -249,7 +266,7 @@ ScrapLoopMath.SPECIAL_DEFS = {
 		DisplayName = "COPPER COIL",
 		ScrapUnits = 1,
 		CubeValueUnits = 2,
-		InstantCash = 4,
+		InstantCash = 5,
 		BatteryRestore = 0,
 		MainColorRGB = { 255, 138, 66 },
 		AccentColorRGB = { 255, 210, 150 },
@@ -259,7 +276,7 @@ ScrapLoopMath.SPECIAL_DEFS = {
 		DisplayName = "TECH CORE",
 		ScrapUnits = 2,
 		CubeValueUnits = 3,
-		InstantCash = 10,
+		InstantCash = 12,
 		BatteryRestore = 0,
 		MainColorRGB = { 98, 240, 255 },
 		AccentColorRGB = { 198, 252, 255 },
@@ -269,8 +286,8 @@ ScrapLoopMath.SPECIAL_DEFS = {
 		DisplayName = "BATTERY CELL",
 		ScrapUnits = 1,
 		CubeValueUnits = 1,
-		InstantCash = 3,
-		BatteryRestore = 22,
+		InstantCash = 4,
+		BatteryRestore = 25,
 		MainColorRGB = { 132, 255, 146 },
 		AccentColorRGB = { 212, 255, 216 },
 	},
@@ -279,8 +296,8 @@ ScrapLoopMath.SPECIAL_DEFS = {
 		DisplayName = "GOLDEN RELIC",
 		ScrapUnits = 2,
 		CubeValueUnits = 4,
-		InstantCash = 35,
-		BatteryRestore = 10,
+		InstantCash = 40,
+		BatteryRestore = 12,
 		MainColorRGB = { 255, 224, 72 },
 		AccentColorRGB = { 255, 250, 190 },
 	},
@@ -315,52 +332,52 @@ ScrapLoopMath.FIST_DEFS = {
 		Id = "ShockKnuckle",
 		Name = "SHOCK KNUCKLE",
 		Tag = "SHK",
-		Cost = 220,
-		RequiredCubes = 4,
+		Cost = 350,
+		RequiredCubes = 6,
 		DamageBonus = 1,
 		CleaveBonus = 2,
 		CleaveRadiusBonus = 3.5,
 		PullOnBreakRadius = 0,
 		ChainEveryNHits = 0,
-		RareChanceBonus = 0.03,
+		RareChanceBonus = 0.04,
 		GloveColorRGB = { 255, 174, 34 },
 		TrailColor0RGB = { 255, 224, 106 },
 		TrailColor1RGB = { 255, 132, 42 },
-		Description = "+1 DMG, +2 AOE targets & +3.5m shockwave radius.",
+		Description = "+1 DMG, +2 AOE targets, +3.5m shockwave & +4% Rare luck.",
 	},
 	MagnetClaw = {
 		Id = "MagnetClaw",
 		Name = "MAGNET CLAW",
 		Tag = "MAG",
-		Cost = 750,
-		RequiredCubes = 12,
+		Cost = 1200,
+		RequiredCubes = 20,
 		DamageBonus = 2,
-		CleaveBonus = 1,
-		CleaveRadiusBonus = 1.5,
+		CleaveBonus = 2,
+		CleaveRadiusBonus = 2.0,
 		PullOnBreakRadius = 18,
 		ChainEveryNHits = 0,
 		RareChanceBonus = 0.08,
 		GloveColorRGB = { 92, 228, 212 },
 		TrailColor0RGB = { 142, 255, 240 },
 		TrailColor1RGB = { 98, 198, 255 },
-		Description = "Auto-snatches drops on break & +8% Rare Scrap luck.",
+		Description = "+2 DMG, +2 AOE, auto-snatches drops (18m) & +8% Rare luck.",
 	},
 	PlasmaHammer = {
 		Id = "PlasmaHammer",
 		Name = "PLASMA BREAKER",
 		Tag = "PLS",
-		Cost = 2200,
-		RequiredCubes = 28,
+		Cost = 3600,
+		RequiredCubes = 45,
 		DamageBonus = 4,
 		CleaveBonus = 3,
 		CleaveRadiusBonus = 5.0,
-		PullOnBreakRadius = 12,
+		PullOnBreakRadius = 14,
 		ChainEveryNHits = 3,
-		RareChanceBonus = 0.12,
+		RareChanceBonus = 0.14,
 		GloveColorRGB = { 255, 108, 168 },
 		TrailColor0RGB = { 255, 236, 138 },
 		TrailColor1RGB = { 255, 92, 168 },
-		Description = "+4 DMG, +3 AOE, & 3rd hit triggers Plasma Blast!",
+		Description = "+4 DMG, +3 AOE, +14% Rare & 3rd hit Plasma Blast!",
 	},
 } :: { [FistId]: FistDef }
 
@@ -388,7 +405,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		BarrageTitle = "SCRAP BARRAGE",
 		Description = "Starter JoJo brawler. Rapid boxing punches + Stand flurry.",
 		PerkSummary = "[LMB] MELEE  |  [F] ORA STAND RUSH (MULTI-ARM FLURRY + FINISHER)",
-		SkillUpgradeCosts = { 75, 190, 420, 880 },
+		SkillUpgradeCosts = { 120, 320, 780, 1800 },
 		SkillValuesText = {
 			"1.6s / 5 TICKS / 8.0s CD",
 			"1.8s / 6 TICKS / 7.2s CD",
@@ -410,7 +427,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		SkillName = "SINGULARITY",
 		Description = "Gravity manipulator. Crushes junk & vacuums scrap into one spot.",
 		PerkSummary = "[LMB] MELEE  |  [F] BLACKHOLE VORTEX (PULLS SCRAP + CRUSHES TRASH)",
-		SkillUpgradeCosts = { 110, 260, 560, 1100 },
+		SkillUpgradeCosts = { 160, 420, 1000, 2200 },
 		SkillValuesText = {
 			"11m CRUSH / 18m PULL / 10.5s CD",
 			"12.5m CRUSH / 21m PULL / 9.5s CD",
@@ -432,7 +449,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		SkillName = "HOLLOW PURPLE",
 		Description = "Limitless caster. Fires cursed bolts instead of melee punches!",
 		PerkSummary = "[LMB] CURSED BOLT (44m RANGE)  |  [F] HOLLOW PURPLE BEAM",
-		SkillUpgradeCosts = { 150, 340, 720, 1400 },
+		SkillUpgradeCosts = { 200, 520, 1250, 2700 },
 		SkillValuesText = {
 			"7m ORB / 56m PIERCE / 10.0s CD",
 			"8m ORB / 56m PIERCE / 9.0s CD",
@@ -664,14 +681,14 @@ end
 
 function ScrapLoopMath.GetRoundSpec(roundNum: number): RoundSpec
 	local r = math.max(1, math.floor(roundNum))
-	-- Round 1 starts snappy (120s, 3-cube quota, 0.75x HP) so new players get an early win, then scales up.
-	local duration = math.min(300, 120 + (r - 1) * 30)
-	local quotaCubes = if r == 1 then 3 elseif r == 2 then 5 elseif r == 3 then 8 else 8 + (r - 3) * 4
-	local hpScale = if r == 1 then 0.75 else 1.0 + (r - 2) * 0.28
+	-- 4-minute run baseline (240s, 5-cube quota, 0.85x HP) tuned for balanced 12-15 run progression.
+	local duration = math.min(300, 240 + (r - 1) * 15)
+	local quotaCubes = 5 + (r - 1) * 3
+	local hpScale = 0.85 + (r - 1) * 0.25
 	local valueMult = 1.0 + (r - 1) * 0.25
 	local rareBonus = math.min(0.20, (r - 1) * 0.03)
-	local clearBonus = 90 + (r - 1) * 75
-	local targetPieces = math.min(1150, 340 + (r - 1) * 160)
+	local clearBonus = 120 + (r - 1) * 80
+	local targetPieces = math.min(1150, 380 + (r - 1) * 160)
 
 	return {
 		Round = r,
@@ -841,11 +858,11 @@ end
 
 function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 	local r = math.max(1, math.floor(roundNum))
-	local breakTarget = 16 + (r - 1) * 10
-	local cubeTarget = math.max(2, math.min(12, 2 + (r - 1) * 2))
-	local rareTarget = 2 + math.floor((r - 1) * 1.2)
-	local comboTarget = math.min(16, 6 + (r - 1) * 2)
-	local heavyTarget = 2 + (r - 1)
+	local breakTarget = 24 + (r - 1) * 12
+	local cubeTarget = math.max(4, math.min(14, 4 + (r - 1) * 2))
+	local rareTarget = 3 + (r - 1)
+	local comboTarget = math.min(18, 6 + (r - 1) * 2)
+	local heavyTarget = 3 + (r - 1)
 
 	local pool: { ShiftQuest } = {
 		{
@@ -854,7 +871,7 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("SMASH %d JUNK PIECES", breakTarget),
 			Target = breakTarget,
 			Progress = 0,
-			RewardCash = 35 + (r - 1) * 25,
+			RewardCash = 45 + (r - 1) * 30,
 			Completed = false,
 		},
 		{
@@ -863,7 +880,7 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("DELIVER %d CUBES", cubeTarget),
 			Target = cubeTarget,
 			Progress = 0,
-			RewardCash = 45 + (r - 1) * 30,
+			RewardCash = 60 + (r - 1) * 35,
 			Completed = false,
 		},
 		{
@@ -872,7 +889,7 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("LOOT %d SPECIAL SCRAP", rareTarget),
 			Target = rareTarget,
 			Progress = 0,
-			RewardCash = 40 + (r - 1) * 25,
+			RewardCash = 50 + (r - 1) * 30,
 			Completed = false,
 		},
 		{
@@ -881,7 +898,7 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("HIT %dx BREAK COMBO", comboTarget),
 			Target = comboTarget,
 			Progress = 0,
-			RewardCash = 30 + (r - 1) * 20,
+			RewardCash = 40 + (r - 1) * 25,
 			Completed = false,
 		},
 		{
@@ -890,7 +907,7 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("CRUSH %d HEAVY JUNK", heavyTarget),
 			Target = heavyTarget,
 			Progress = 0,
-			RewardCash = 50 + (r - 1) * 35,
+			RewardCash = 65 + (r - 1) * 40,
 			Completed = false,
 		},
 	}
@@ -903,17 +920,51 @@ end
 function ScrapLoopMath.ComputeEndLobbyScrap(roundNum: number, cleared: boolean, quotaMet: boolean, clearedRatio: number): number
 	local r = math.max(1, math.floor(roundNum))
 	local ratio = math.clamp(clearedRatio, 0, 1)
-	local fullReward = 25 + r * 12
+	local fullReward = 50 + (r - 1) * 15
 	if cleared then
 		return fullReward
 	elseif quotaMet then
-		return math.max(10, math.round(fullReward * 0.65))
+		return math.max(15, math.round(fullReward * 0.72))
 	end
-	local partial = math.floor(fullReward * 0.35 * ratio)
-	if ratio >= 0.1 and partial < 5 then
-		return 5
+	local partial = math.floor(fullReward * 0.45 * ratio)
+	if ratio >= 0.1 and partial < 8 then
+		return 8
 	end
 	return partial
+end
+
+function ScrapLoopMath.RankMatchPlayers(entries: { MatchPlayerInput }): { MatchPlayerSummary }
+	local ranked: { MatchPlayerSummary } = table.create(#entries)
+	for idx, item in entries do
+		ranked[idx] = {
+			UserId = item.UserId,
+			DisplayName = item.DisplayName,
+			Breaks = math.max(0, math.floor(item.Breaks)),
+			Cubes = math.max(0, math.floor(item.Cubes)),
+			BonusCash = math.max(0, math.floor(item.BonusCash)),
+			IsMvp = false,
+		}
+	end
+
+	table.sort(ranked, function(a, b)
+		local scoreA = a.Breaks + a.Cubes * 25
+		local scoreB = b.Breaks + b.Cubes * 25
+		if scoreA ~= scoreB then
+			return scoreA > scoreB
+		end
+		if a.Breaks ~= b.Breaks then
+			return a.Breaks > b.Breaks
+		end
+		if a.Cubes ~= b.Cubes then
+			return a.Cubes > b.Cubes
+		end
+		return a.UserId < b.UserId
+	end)
+
+	if #ranked > 0 and (ranked[1].Breaks > 0 or ranked[1].Cubes > 0) then
+		ranked[1].IsMvp = true
+	end
+	return ranked
 end
 
 return ScrapLoopMath

@@ -248,14 +248,8 @@ function AbilityService.Init()
 		local wantOn = data.active
 		local lookDir = data.direction
 		local classId = UpgradeConfig.GetEquippedClass(player)
-		if classId == "Void" then
-			if wantOn == true then
-				startVoid(player, lookDir) -- a thrown hole can't be cancelled
-			end
-		elseif wantOn == true then
-			startBarrage(player)
-		elseif wantOn == false then
-			stopBarrage(player)
+		if classId == "Void" and wantOn == true then
+			startVoid(player, lookDir) -- a thrown hole can't be cancelled
 		end
 	end)
 

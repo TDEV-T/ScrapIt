@@ -22,6 +22,12 @@
     "ReplicatedStorage": {
       "$path": "lobby_src/ReplicatedStorage",
       "$ignoreUnknownInstances": true,
+      "Shared": {
+        "$path": "lobby_src/ReplicatedStorage/Shared",
+        "FistSkinConfig": {
+          "$path": "src/ReplicatedStorage/Shared/FistSkinConfig.luau"
+        }
+      },
       "Packages": {
         "$path": "Packages"
       }

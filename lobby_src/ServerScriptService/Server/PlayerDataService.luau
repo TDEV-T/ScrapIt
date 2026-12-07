@@ -7,6 +7,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local PlayerProfiles = require(ServerScriptService:WaitForChild("PlayerProfiles"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
 
 local PlayerDataService = {}
@@ -59,12 +60,23 @@ local function serializePlayer(player: Player): { [string]: any }
 		skillLevels[cid] = math.clamp(math.floor(sl), 1, LobbyConfig.MAX_CLASS_SKILL_LEVEL)
 	end
 
+	local ownedFistSkins: { [string]: boolean } = {}
+	for _, sid in FistSkinConfig.SKIN_ORDER do
+		ownedFistSkins[sid] = (sid == FistSkinConfig.DEFAULT_SKIN or player:GetAttribute("Skin_" .. sid) == true)
+	end
+
 	return {
 		LobbyScrap = math.max(0, math.floor((player:GetAttribute("LobbyScrap") :: number?) or 0)),
 		ClassPity = math.max(0, math.floor((player:GetAttribute("ClassPity") :: number?) or 0)),
 		EquippedClass = (player:GetAttribute("EquippedClass") :: string?) or "Fighter",
 		OwnedClasses = ownedClasses,
 		ClassSkills = skillLevels,
+		FistSkinPity = math.max(0, math.floor((player:GetAttribute("FistSkinPity") :: number?) or 0)),
+		EquippedFistSkin = (player:GetAttribute("EquippedFistSkin") :: string?) or FistSkinConfig.DEFAULT_SKIN,
+		OwnedFistSkins = ownedFistSkins,
+		QueuedShiftCash = math.max(0, math.floor((player:GetAttribute("QueuedShiftCash") :: number?) or 0)),
+		QueuedShiftLuck = math.max(0, math.floor((player:GetAttribute("QueuedShiftLuck") :: number?) or 0)),
+		QueuedShiftBattery = math.max(0, math.floor((player:GetAttribute("QueuedShiftBattery") :: number?) or 0)),
 	}
 end
 
@@ -122,6 +134,31 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 				player:SetAttribute("EquippedClass", eq)
 			end
 		end
+		if typeof(data.FistSkinPity) == "number" then
+			player:SetAttribute("FistSkinPity", math.max(0, math.floor(data.FistSkinPity)))
+		end
+		if typeof(data.OwnedFistSkins) == "table" then
+			for _, sid in FistSkinConfig.SKIN_ORDER do
+				if (data.OwnedFistSkins :: { [string]: unknown })[sid] == true then
+					player:SetAttribute("Skin_" .. sid, true)
+				end
+			end
+		end
+		if typeof(data.EquippedFistSkin) == "string" and FistSkinConfig.IsValidSkinId(data.EquippedFistSkin) then
+			local eqSkin = data.EquippedFistSkin :: FistSkinConfig.FistSkinId
+			if eqSkin == FistSkinConfig.DEFAULT_SKIN or player:GetAttribute("Skin_" .. eqSkin) == true then
+				player:SetAttribute("EquippedFistSkin", eqSkin)
+			end
+		end
+		if typeof(data.QueuedShiftCash) == "number" then
+			player:SetAttribute("QueuedShiftCash", math.clamp(math.floor(data.QueuedShiftCash), 0, 450))
+		end
+		if typeof(data.QueuedShiftLuck) == "number" then
+			player:SetAttribute("QueuedShiftLuck", math.clamp(math.floor(data.QueuedShiftLuck), 0, 1))
+		end
+		if typeof(data.QueuedShiftBattery) == "number" then
+			player:SetAttribute("QueuedShiftBattery", math.clamp(math.floor(data.QueuedShiftBattery), 0, 1))
+		end
 	else
 		player:SetAttribute("LobbyScrap", LobbyConfig.STARTER_LOBBY_SCRAP)
 	end
@@ -137,6 +174,12 @@ function PlayerDataService.LoadPlayer(player: Player)
 	player:SetAttribute("CubesMade", 0)
 	player:SetAttribute("EquippedClass", "Fighter")
 	player:SetAttribute("Class_Fighter", true)
+	player:SetAttribute("FistSkinPity", 0)
+	player:SetAttribute("EquippedFistSkin", FistSkinConfig.DEFAULT_SKIN)
+	player:SetAttribute("Skin_" .. FistSkinConfig.DEFAULT_SKIN, true)
+	player:SetAttribute("QueuedShiftCash", 0)
+	player:SetAttribute("QueuedShiftLuck", 0)
+	player:SetAttribute("QueuedShiftBattery", 0)
 	for _, cid in LobbyConfig.CLASS_ORDER do
 		if player:GetAttribute("ClassSkill_" .. cid) == nil then
 			player:SetAttribute("ClassSkill_" .. cid, 1)

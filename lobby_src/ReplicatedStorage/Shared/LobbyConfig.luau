@@ -32,8 +32,8 @@ local LobbyConfig = {
 	ROLL_COST = 50,
 	DUPLICATE_SCRAP_REFUND = 20,
 	MAX_CLASS_SKILL_LEVEL = 5,
-	PITY_EPIC = 8,
-	PITY_MYTHIC = 20,
+	PITY_EPIC = 6,
+	PITY_MYTHIC = 15,
 
 	CLASS_ORDER = { "Fighter", "Blackhole", "Gojo" } :: { ClassId },
 	CLASSES = {

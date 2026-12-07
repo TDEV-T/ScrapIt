@@ -1,6 +1,9 @@
 --!strict
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local RetroTheme = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RetroTheme"))
 
 local ScrapBotController = {}
 
@@ -10,6 +13,13 @@ type BotRig = {
 	RestRot: { [string]: CFrame },
 	FaceImage: ImageLabel?,
 	FaceMesh: MeshPart?,
+	StatusLbl: TextLabel?,
+	CargoLbl: TextLabel?,
+	FillBar: Frame?,
+	PanelStroke: UIStroke?,
+	LastCargo: number,
+	LastCargoMax: number,
+	LastTask: string,
 	FanAngle: number,
 	MoveBlend: number,
 	WaveBlend: number,
@@ -25,6 +35,88 @@ local function rotateInParentSpace(restRot: CFrame?, parentSpaceRot: CFrame): CF
 		return parentSpaceRot
 	end
 	return restRot:Inverse() * parentSpaceRot * restRot
+end
+
+local function ensureCargoBillboard(rig: BotRig)
+	if rig.CargoLbl and rig.CargoLbl.Parent then
+		return
+	end
+	local adornee = rig.Model.PrimaryPart or rig.Model:FindFirstChildWhichIsA("BasePart")
+	if not adornee then
+		return
+	end
+
+	local existing = rig.Model:FindFirstChild("BotCargoBillboard")
+	if existing then
+		existing:Destroy()
+	end
+
+	local C = RetroTheme.Colors
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "BotCargoBillboard"
+	bb.Adornee = adornee
+	bb.Size = UDim2.fromOffset(132, 44)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 3.15, 0)
+	bb.MaxDistance = 85
+	bb.LightInfluence = 0
+	bb.AlwaysOnTop = false
+	bb.Parent = rig.Model
+
+	local panel = Instance.new("Frame")
+	panel.Size = UDim2.fromScale(1, 1)
+	panel.BackgroundColor3 = C.Bg
+	panel.BackgroundTransparency = 0.14
+	panel.BorderSizePixel = 0
+	panel.ClipsDescendants = true
+	panel.Parent = bb
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = panel
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = C.Amber
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = panel
+
+	local statusLbl = Instance.new("TextLabel")
+	statusLbl.Size = UDim2.new(1, -8, 0, 14)
+	statusLbl.Position = UDim2.fromOffset(4, 3)
+	statusLbl.BackgroundTransparency = 1
+	statusLbl.Font = RetroTheme.Fonts.Mono
+	statusLbl.TextSize = 11
+	statusLbl.TextColor3 = C.Amber
+	statusLbl.Text = "STANDBY"
+	statusLbl.Parent = panel
+
+	local cargoLbl = Instance.new("TextLabel")
+	cargoLbl.Size = UDim2.new(1, -8, 0, 16)
+	cargoLbl.Position = UDim2.fromOffset(4, 17)
+	cargoLbl.BackgroundTransparency = 1
+	cargoLbl.Font = RetroTheme.Fonts.Pixel
+	cargoLbl.TextSize = 13
+	cargoLbl.TextColor3 = C.Bright
+	cargoLbl.Text = "0 / 8 SCRAP"
+	cargoLbl.Parent = panel
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -12, 0, 5)
+	track.Position = UDim2.new(0, 6, 1, -7)
+	track.BackgroundColor3 = C.Track
+	track.BorderSizePixel = 0
+	track.Parent = panel
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = C.Amber
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+
+	rig.StatusLbl = statusLbl
+	rig.CargoLbl = cargoLbl
+	rig.FillBar = fill
+	rig.PanelStroke = stroke
 end
 
 local function scanRig(rig: BotRig)
@@ -45,6 +137,7 @@ local function scanRig(rig: BotRig)
 	end
 	local b = rig.Bones
 	rig.HasAllBones = (b.Root ~= nil and b.Torso ~= nil and b.Head ~= nil and b.Fan_L ~= nil and b.Fan_R ~= nil and b.Arm_L ~= nil and b.Arm_R ~= nil)
+	ensureCargoBillboard(rig)
 end
 
 local function registerBot(model: Instance)
@@ -58,6 +151,13 @@ local function registerBot(model: Instance)
 		RestRot = {},
 		FaceImage = nil,
 		FaceMesh = nil,
+		StatusLbl = nil,
+		CargoLbl = nil,
+		FillBar = nil,
+		PanelStroke = nil,
+		LastCargo = -1,
+		LastCargoMax = -1,
+		LastTask = "",
 		FanAngle = math.random() * math.pi * 2,
 		MoveBlend = 0,
 		WaveBlend = 0,
@@ -97,6 +197,44 @@ end
 local function updateRig(rig: BotRig, dt: number, clockNow: number)
 	if not rig.HasAllBones then
 		scanRig(rig)
+	end
+
+	local cargo = (rig.Model:GetAttribute("BotCargo") :: number?) or 0
+	local cargoMax = math.max(1, (rig.Model:GetAttribute("BotCargoMax") :: number?) or 8)
+	local taskMode = (rig.Model:GetAttribute("BotTask") :: string?) or "Idle"
+	if cargo ~= rig.LastCargo or cargoMax ~= rig.LastCargoMax or taskMode ~= rig.LastTask then
+		rig.LastCargo = cargo
+		rig.LastCargoMax = cargoMax
+		rig.LastTask = taskMode
+		ensureCargoBillboard(rig)
+
+		local C = RetroTheme.Colors
+		local isFeeding = taskMode == "SeekCompactor" or taskMode == "FeedCompactor"
+		local statusText = if taskMode == "FeedCompactor"
+			then "FEEDING CRUSHER!"
+			elseif taskMode == "SeekCompactor" then "TO CRUSHER >>"
+			elseif taskMode == "SeekScrap" or taskMode == "GrabScrap" then "COLLECTING"
+			elseif taskMode == "SeekPile" or taskMode == "HarvestPile" then "MINING JUNK"
+			else "STANDBY"
+		local accent = if isFeeding then C.Cash elseif cargo > 0 then C.Amber else C.Dim
+
+		if rig.StatusLbl then
+			rig.StatusLbl.Text = statusText
+			rig.StatusLbl.TextColor3 = accent
+		end
+		if rig.CargoLbl then
+			rig.CargoLbl.Text = if cargo >= cargoMax
+				then string.format("FULL! %d/%d", cargo, cargoMax)
+				else string.format("%d / %d SCRAP", cargo, cargoMax)
+			rig.CargoLbl.TextColor3 = if cargo > 0 then C.Bright else C.Dim
+		end
+		if rig.FillBar then
+			rig.FillBar.Size = UDim2.fromScale(math.clamp(cargo / cargoMax, 0, 1), 1)
+			rig.FillBar.BackgroundColor3 = accent
+		end
+		if rig.PanelStroke then
+			rig.PanelStroke.Color = accent
+		end
 	end
 
 	local state = (rig.Model:GetAttribute("BotState") :: string?) or "Idle"

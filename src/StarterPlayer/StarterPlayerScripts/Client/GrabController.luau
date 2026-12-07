@@ -352,7 +352,8 @@ end
 
 function GrabController.TryFeedCompactor()
 	local now = os.clock()
-	local feedInterval = math.max(Config.THROW_COOLDOWN, 0.22)
+	local assistHopper = GrabController.IsNearCompactor()
+	local feedInterval = if assistHopper then 0.11 else math.max(Config.THROW_COOLDOWN, 0.20)
 	if now - lastFeedTime < feedInterval then
 		return
 	end
@@ -362,7 +363,6 @@ function GrabController.TryFeedCompactor()
 		return
 	end
 
-	local assistHopper = GrabController.IsNearCompactor()
 	if not assistHopper then
 		local cam0 = workspace.CurrentCamera
 		if cam0 then
@@ -587,37 +587,6 @@ function GrabController.HasNearbyScrap(): boolean
 	return false
 end
 
-function GrabController.SetMobilePunchHolding(holding: boolean)
-	holdingPunch = holding
-	if holding and not localPlayer:GetAttribute("ShopOpen") and not localPlayer:GetAttribute("CursorFree") then
-		PunchController.PerformPunch()
-	end
-end
-
-function GrabController.SetMobileActionHolding(holding: boolean)
-	if not holding then
-		holdingFeed = false
-		holdingCollect = false
-		return
-	end
-	if localPlayer:GetAttribute("ShopOpen") then
-		return
-	end
-
-	local ctx = GrabController.GetLookContext()
-	if ctx.Kind == "Compactor" then
-		holdingFeed = true
-		GrabController.TryFeedCompactor()
-	elseif ctx.Kind == "PowerDock" or ctx.Kind == "GridStation" or ctx.Kind == "TrashCube" then
-		GrabController.PerformContextInteract()
-	else
-		holdingCollect = true
-		GrabController.PerformContextInteract()
-		local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-		collectNearbyScrap(math.max(stats.InteractRange, 14), 2, os.clock(), false)
-	end
-end
-
 function GrabController.HasNearbyScrap(radius: number?): boolean
 	local char = localPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -662,11 +631,13 @@ function GrabController.SetMobileActionHolding(holding: boolean)
 	if not holding then
 		holdingFeed = false
 		holdingCollect = false
+		holdingGridPlace = false
 		return
 	end
 	if localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
 		holdingFeed = false
 		holdingCollect = false
+		holdingGridPlace = false
 		return
 	end
 
@@ -792,8 +763,6 @@ function GrabController.Init()
 					end
 				elseif kind == "PowerDock" then
 					localPlayer:SetAttribute("ToggleShopAt", os.clock())
-				else
-					PunchController.PerformPunch(screenRay.Origin, screenRay.Direction.Unit)
 				end
 			end
 		end
@@ -822,6 +791,16 @@ function GrabController.Init()
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "Compactor" then
 				GrabController.TryFeedCompactor()
+			end
+		elseif ((localPlayer:GetAttribute("Scrap") :: number?) or 0) > 0 and GrabController.IsNearCompactor() then
+			local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+			if stats.AutoFeedUnlocked then
+				local compactor = workspace:FindFirstChild("Compactor")
+				local compState = if compactor then compactor:GetAttribute("CompactorState") else nil
+				local compStored = if compactor then (compactor:GetAttribute("CompactorStored") :: number?) or 0 else 0
+				if compState ~= "Compacting" and compStored < Config.COMPACTOR_CAPACITY then
+					GrabController.TryFeedCompactor()
+				end
 			end
 		end
 

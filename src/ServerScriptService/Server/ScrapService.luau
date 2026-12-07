@@ -573,7 +573,7 @@ function ScrapService.Init()
 		end
 
 		local now = os.clock()
-		local minCooldown = if assistHopper == true then math.max(Config.THROW_COOLDOWN, 0.18) else Config.THROW_COOLDOWN * 0.75
+		local minCooldown = if assistHopper == true then 0.10 else Config.THROW_COOLDOWN * 0.75
 		if lastThrowTime[player] and now - lastThrowTime[player] < minCooldown then
 			return
 		end

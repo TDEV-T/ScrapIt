@@ -23,6 +23,16 @@ return ByteNet.defineNamespace("ScrapItLobby", function()
 			ClientReady = none,
 			RollClass = none,
 			BuyOrEquipClass = ByteNet.definePacket({ value = ByteNet.string }),
+			RollFistSkin = none,
+			EquipFistSkin = ByteNet.definePacket({ value = ByteNet.string }),
+			BuyFistSkin = ByteNet.definePacket({ value = ByteNet.string }),
+			SellFistSkin = ByteNet.definePacket({ value = ByteNet.string }),
+			BuyShopItem = ByteNet.definePacket({ value = ByteNet.string }),
+			FistSkinRolled = ByteNet.definePacket({ value = ByteNet.struct({
+				SkinId = ByteNet.string,
+				IsNew = ByteNet.bool,
+				RefundScrap = ByteNet.uint32,
+			}) }),
 			QuickPlayTeleport = none,
 			PodAction = ByteNet.definePacket({ value = ByteNet.struct({
 				action = ByteNet.string,

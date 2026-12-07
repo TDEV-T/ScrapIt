@@ -1,6 +1,7 @@
 --!strict
 -- Retro CRT Shift Contracts (Quests) tracker & Break Combo / Overdrive bar.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -15,10 +16,22 @@ local SfxPlayer = require(script.Parent:WaitForChild("SfxPlayer"))
 
 local ShiftHudController = {}
 
+local function computeIsTouch(): boolean
+	if not UserInputService.TouchEnabled then
+		return false
+	end
+	local cam = workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+	local shortSide = math.min(vp.X, vp.Y)
+	return UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		or not UserInputService.MouseEnabled
+		or shortSide < 520
+end
+
 function ShiftHudController.Init()
 	local localPlayer = Players.LocalPlayer
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local isTouch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local isTouch = computeIsTouch()
 	local C = RetroTheme.Colors
 
 	local gui = Instance.new("ScreenGui")
@@ -70,8 +83,8 @@ function ShiftHudController.Init()
 	odFill.ZIndex = 7
 	odFill.Parent = odTrack
 
-	-- 2. Shift Contracts (Quests) Panel (mid-left on desktop, collapsible via [J] or button)
-	local questPos = UDim2.fromOffset(20, 218)
+	-- 2. Shift Contracts (Quests) Panel (top-left on desktop, collapsible via [J] or button)
+	local questPos = UDim2.fromOffset(20, 66)
 	local questPanel = Instance.new("Frame")
 	questPanel.Name = "ShiftContractsPanel"
 	questPanel.Position = questPos
@@ -86,28 +99,31 @@ function ShiftHudController.Init()
 	local questScale = Instance.new("UIScale")
 	questScale.Parent = questPanel
 
-	local questHeader = RetroTheme.AddHeaderSlab(questPanel, "> CONTRACTS // [J]", 20)
+	local questHeader = RetroTheme.AddHeaderSlab(questPanel, if isTouch then "> CONTRACTS" else "> CONTRACTS // [J]", 20)
 	questHeader.TextSize = 12
 
 	local toggleQuestBtn = Instance.new("TextButton")
 	toggleQuestBtn.Name = "QuestTogglePill"
 	toggleQuestBtn.Position = questPos
-	toggleQuestBtn.Size = UDim2.fromOffset(144, 24)
+	toggleQuestBtn.Size = UDim2.fromOffset(if isTouch then 132 else 144, if isTouch then 50 else 24)
 	toggleQuestBtn.BackgroundColor3 = C.Bg
 	toggleQuestBtn.BorderSizePixel = 0
 	toggleQuestBtn.Font = RetroTheme.Fonts.Mono
 	toggleQuestBtn.TextSize = 12
 	toggleQuestBtn.TextColor3 = C.Amber
-	toggleQuestBtn.Text = "> [J] CONTRACTS"
+	toggleQuestBtn.Text = if isTouch then "> CONTRACTS" else "> [J] CONTRACTS"
 	toggleQuestBtn.Visible = isTouch
 	toggleQuestBtn.ZIndex = 7
 	toggleQuestBtn.Parent = gui
 	RetroTheme.StylePanel(toggleQuestBtn, C.Amber, C.Bg, 0.14)
 
+	local toggleQuestScale = Instance.new("UIScale")
+	toggleQuestScale.Parent = toggleQuestBtn
+
 	local closeQuestBtn = Instance.new("TextButton")
 	closeQuestBtn.AnchorPoint = Vector2.new(1, 0)
 	closeQuestBtn.Position = UDim2.fromScale(1, 0)
-	closeQuestBtn.Size = UDim2.fromOffset(28, 20)
+	closeQuestBtn.Size = UDim2.fromOffset(if isTouch then 44 else 28, if isTouch then 24 else 20)
 	closeQuestBtn.BackgroundColor3 = C.Ink
 	closeQuestBtn.BorderSizePixel = 0
 	closeQuestBtn.Font = RetroTheme.Fonts.Mono
@@ -181,7 +197,12 @@ function ShiftHudController.Init()
 				lbl.Text = ""
 			end
 		end
-		questHeader.Text = string.format("> CONTRACTS (%d/3) [J]", doneCount)
+		questHeader.Text = if isTouch
+			then string.format("> CONTRACTS (%d/3)", doneCount)
+			else string.format("> CONTRACTS (%d/3) [J]", doneCount)
+		toggleQuestBtn.Text = if isTouch
+			then string.format("> CONTRACTS (%d/3)", doneCount)
+			else string.format("> [J] CONTRACTS (%d/3)", doneCount)
 	end
 
 	Network.QuestUpdated.listen(function(data)
@@ -219,24 +240,29 @@ function ShiftHudController.Init()
 	end)
 
 	local function updateLayout()
+		isTouch = computeIsTouch()
 		local cam = workspace.CurrentCamera
 		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
 		local compact = isTouch or vp.X < 920
+		local tlInset = GuiService:GetGuiInset()
+		local topSafeY = math.max(52, tlInset.Y + 4)
+
 		local sc = if compact
-			then math.clamp(math.min(vp.X / 980, vp.Y / 460), 0.62, 0.92)
+			then math.clamp(math.min(vp.X / 900, vp.Y / 430), 0.72, 0.94)
 			else math.clamp(math.min(vp.X / 1180, vp.Y / 640), 0.72, 1.0)
 		odScale.Scale = sc
 		questScale.Scale = sc
+		toggleQuestScale.Scale = sc
 
 		if compact then
-			odPanel.Position = UDim2.new(0.5, 0, 0, math.ceil(8 + 52 * sc + 4))
-			local qY = math.ceil(58 + 62 * sc + 38)
-			questPos = UDim2.fromOffset(12, qY)
+			odPanel.Position = UDim2.new(0.5, 0, 0, math.ceil(6 + 48 * sc + 4))
+			local qY = math.ceil(topSafeY + 54 * sc + 6)
+			questPos = UDim2.fromOffset(10, qY)
+			toggleQuestBtn.Size = UDim2.fromOffset(132, 50)
 		else
 			odPanel.Position = UDim2.new(0.5, 0, 0, 78)
-			-- Keep clear below ControlsTerminal (y=66, height=142) at every viewport scale
-			local qY = math.ceil(66 + 142 * sc + 14)
-			questPos = UDim2.fromOffset(20, qY)
+			questPos = UDim2.fromOffset(20, 66)
+			toggleQuestBtn.Size = UDim2.fromOffset(144, 24)
 		end
 		questPanel.Position = questPos
 		toggleQuestBtn.Position = questPos
@@ -256,6 +282,7 @@ function ShiftHudController.Init()
 	end
 	hookViewport()
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookViewport)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updateLayout)
 
 	RunService.RenderStepped:Connect(function()
 		local now = workspace:GetServerTimeNow()

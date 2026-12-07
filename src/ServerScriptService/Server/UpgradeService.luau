@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -32,6 +33,10 @@ local function initPlayerUpgrades(player: Player)
 		player:SetAttribute("EquippedFist", "Boxing")
 	end
 	player:SetAttribute("Fist_Boxing", true)
+	if player:GetAttribute("EquippedFistSkin") == nil then
+		player:SetAttribute("EquippedFistSkin", FistSkinConfig.DEFAULT_SKIN)
+	end
+	player:SetAttribute("Skin_" .. FistSkinConfig.DEFAULT_SKIN, true)
 	if player:GetAttribute("EquippedClass") == nil then
 		player:SetAttribute("EquippedClass", "Fighter")
 	end
@@ -158,41 +163,25 @@ function UpgradeService.Init()
 		Network.FistUpdated.sendTo({ id = fistId, action = "Purchased" }, player)
 	end)
 
-	Network.SelectClass.listen(function(data, player: Player)
+	Network.SelectFistSkin.listen(function(data, player: Player)
 		if player:GetAttribute("DataLoaded") ~= true then
 			return
 		end
-		local rawClassId = data.id
-		if typeof(rawClassId) ~= "string" then
+		local rawSkinId = data.id
+		if not FistSkinConfig.IsValidSkinId(rawSkinId) then
 			return
 		end
-		local classId = rawClassId :: ScrapLoopMath.ClassId
-		local def = ScrapLoopMath.CLASS_DEFS[classId]
-		if not def then
+		local skinId = rawSkinId :: FistSkinConfig.FistSkinId
+		if not UpgradeConfig.IsFistSkinOwned(player, skinId) then
 			return
 		end
+		player:SetAttribute("EquippedFistSkin", skinId)
+		Network.FistSkinUpdated.sendTo({ id = skinId, action = "Equipped" }, player)
+	end)
 
-		if UpgradeConfig.IsClassOwned(player, classId) then
-			player:SetAttribute("EquippedClass", classId)
-			applyPlayerSpeed(player)
-			Network.ClassUpdated.sendTo({ id = classId, action = "Equipped" }, player)
-			return
-		end
-
-		local cubesMade = (player:GetAttribute("CubesMade") :: number?) or 0
-		if cubesMade < def.RequiredCubes then
-			return
-		end
-		local cash = (player:GetAttribute("Cash") :: number?) or 0
-		if cash < def.Cost then
-			return
-		end
-
-		player:SetAttribute("Cash", cash - def.Cost)
-		player:SetAttribute("Class_" .. classId, true)
-		player:SetAttribute("EquippedClass", classId)
-		applyPlayerSpeed(player)
-		Network.ClassUpdated.sendTo({ id = classId, action = "Purchased" }, player)
+	-- Classes are unlocked and equipped in Lobby only; in-game only allows upgrading class skills.
+	Network.SelectClass.listen(function(_data, _player: Player)
+		return
 	end)
 
 	Network.UpgradeClassSkill.listen(function(data, player: Player)

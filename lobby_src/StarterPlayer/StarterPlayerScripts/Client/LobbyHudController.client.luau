@@ -10,8 +10,10 @@ local UserInputService = game:GetService("UserInputService")
 local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("LobbyConfig"))
+local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local ToyTheme = require(Shared:WaitForChild("ToyTheme"))
+local FistArmoryController = require(script.Parent:WaitForChild("FistArmoryController"))
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -122,7 +124,7 @@ local statsCard = Instance.new("Frame")
 statsCard.Name = "StatsCard"
 statsCard.AnchorPoint = Vector2.new(1, 0)
 statsCard.Position = UDim2.new(1, -18, 0, 64)
-statsCard.Size = UDim2.fromOffset(262, 86)
+statsCard.Size = UDim2.fromOffset(262, 108)
 statsCard.Parent = gui
 ToyTheme.StylePanel(statsCard, C.Border, C.Bg, 0.12)
 ToyTheme.AddScanlines(statsCard, 8)
@@ -152,6 +154,18 @@ classBadgeLbl.TextColor3 = C.Cyan
 classBadgeLbl.Text = "CLASS: FIGHTER [LV.1]"
 classBadgeLbl.ZIndex = 4
 classBadgeLbl.Parent = statsCard
+
+local skinBadgeLbl = Instance.new("TextLabel")
+skinBadgeLbl.Position = UDim2.fromOffset(10, 77)
+skinBadgeLbl.Size = UDim2.new(1, -20, 0, 20)
+skinBadgeLbl.BackgroundTransparency = 1
+skinBadgeLbl.Font = ToyTheme.Fonts.Mono
+skinBadgeLbl.TextSize = 12
+skinBadgeLbl.TextXAlignment = Enum.TextXAlignment.Left
+skinBadgeLbl.TextColor3 = C.Mint
+skinBadgeLbl.Text = "SKIN: CRIMSON JABBER"
+skinBadgeLbl.ZIndex = 4
+skinBadgeLbl.Parent = statsCard
 
 -- 3. Bottom-Left Class Terminal Button
 local gachaOpenBtn = Instance.new("TextButton")
@@ -458,8 +472,11 @@ local function refreshProfileUI()
 	local pity = (player:GetAttribute("ClassPity") :: number?) or 0
 	local eqSkill = (player:GetAttribute("ClassSkill_" .. eq) :: number?) or 1
 
+	local eqSkin = (player:GetAttribute("EquippedFistSkin") :: string?) or FistSkinConfig.DEFAULT_SKIN
+	local skinDef = FistSkinConfig.SKINS[eqSkin :: FistSkinConfig.FistSkinId] or FistSkinConfig.SKINS[FistSkinConfig.DEFAULT_SKIN]
 	scrapLbl.Text = string.format("SCRAP: %d", scrap)
 	classBadgeLbl.Text = string.format("CLASS: %s [LV.%d]", string.upper(eq), eqSkill)
+	skinBadgeLbl.Text = string.format("SKIN: %s", skinDef.Name)
 	pityLbl.Text = string.format("MYTHIC PITY: %d / %d  (EPIC+ AT %d)", pity, LobbyConfig.PITY_MYTHIC, LobbyConfig.PITY_EPIC)
 
 	for _, cid in LobbyConfig.CLASS_ORDER do
@@ -499,13 +516,14 @@ local function refreshProfileUI()
 	end
 end
 
-for _, attr in { "LobbyScrap", "EquippedClass", "ClassPity", "Class_Fighter", "Class_Blackhole", "Class_Gojo", "ClassSkill_Fighter", "ClassSkill_Blackhole", "ClassSkill_Gojo" } do
+for _, attr in { "LobbyScrap", "EquippedClass", "EquippedFistSkin", "ClassPity", "Class_Fighter", "Class_Blackhole", "Class_Gojo", "ClassSkill_Fighter", "ClassSkill_Blackhole", "ClassSkill_Gojo" } do
 	hudCleanup:Add(player:GetAttributeChangedSignal(attr):Connect(refreshProfileUI))
 end
 refreshProfileUI()
 
 local function setModalOpen(open: boolean)
 	if open then
+		FistArmoryController.Close()
 		refreshProfileUI()
 		ToyTheme.PlayGlitchIn(modal, UDim2.fromScale(0.5, 0.5), 0.08)
 	else
@@ -771,7 +789,7 @@ local function getMyPod(): any?
 end
 
 local function refreshPodUI()
-	if modal.Visible then
+	if modal.Visible or FistArmoryController.IsOpen() then
 		podPanel.Visible = false
 		return
 	end
@@ -930,6 +948,17 @@ hudCleanup:Add(Network.LobbyNotify.listen(function(data)
 end), true)
 
 modal:GetPropertyChangedSignal("Visible"):Connect(refreshPodUI)
+
+FistArmoryController.Init({
+	Gui = gui,
+	Cleanup = hudCleanup,
+	ShowToast = showToast,
+	PlaySound = playUiSound,
+	CloseOtherModals = function()
+		setModalOpen(false)
+	end,
+	OnVisibilityChanged = refreshPodUI,
+})
 
 while ReplicatedStorage:GetAttribute("LobbyNetworkReady") ~= true do
 	ReplicatedStorage:GetAttributeChangedSignal("LobbyNetworkReady"):Wait()

@@ -5,11 +5,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local TeleportGuard = require(script.Parent:WaitForChild("TeleportGuard"))
 local ClassService = require(script.Parent:WaitForChild("ClassService"))
+local FistSkinService = require(script.Parent:WaitForChild("FistSkinService"))
 local LobbyPortalService = require(script.Parent:WaitForChild("LobbyPortalService"))
 
 PlayerDataService.Init()
 TeleportGuard.Init()
 ClassService.Init()
+FistSkinService.Init()
 LobbyPortalService.Init()
 ReplicatedStorage:SetAttribute("LobbyNetworkReady", true)
 

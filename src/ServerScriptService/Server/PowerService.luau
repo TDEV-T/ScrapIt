@@ -49,14 +49,17 @@ local function initPlayerPower(player: Player)
 		player:SetAttribute("LowPowerRisk", false)
 	end)
 
-	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("Battery")):Connect(function()
+	local function syncMaxPowerFromStats()
 		local oldMax = (player:GetAttribute("MaxPower") :: number?) or Config.POWER_MAX
 		local newStats = UpgradeConfig.GetPlayerStats(player)
 		local gain = math.max(0, newStats.MaxPower - oldMax)
 		local curPower = (player:GetAttribute("Power") :: number?) or newStats.MaxPower
 		player:SetAttribute("MaxPower", newStats.MaxPower)
 		player:SetAttribute("Power", math.min(newStats.MaxPower, curPower + gain))
-	end)
+	end
+
+	player:GetAttributeChangedSignal(UpgradeConfig.AttrName("Battery")):Connect(syncMaxPowerFromStats)
+	player:GetAttributeChangedSignal("ActiveShiftBatteryBonus"):Connect(syncMaxPowerFromStats)
 end
 
 -- Spawn on top of the dock, wherever it sits in the place, so every join and respawn starts charging.
