@@ -21,3 +21,4 @@ assets
 
 # Obsidian
 .obsidian/
+.env/

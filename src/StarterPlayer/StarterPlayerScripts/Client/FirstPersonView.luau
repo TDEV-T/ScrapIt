@@ -433,13 +433,18 @@ local function ensureViewModel(camera: Camera)
 		rigMode = "MechHand"
 	end
 
+	local importedSkinTemplate = ReplicatedStorage:FindFirstChild("MechArms_" .. desiredSkinId)
 	local boxingTemplate = ReplicatedStorage:FindFirstChild("MechArms_Boxing")
 	local completeTemplate = ReplicatedStorage:FindFirstChild("MechArms_Complete")
-	local mechTemplate = if rigMode == "MechHand" then (completeTemplate or boxingTemplate) else (boxingTemplate or completeTemplate)
+	local useImportedSkin = importedSkinTemplate ~= nil and importedSkinTemplate:IsA("Model")
+	local mechTemplate = if useImportedSkin
+		then importedSkinTemplate
+		elseif rigMode == "MechHand" then (completeTemplate or boxingTemplate)
+		else (boxingTemplate or completeTemplate)
 
 	if mechTemplate and mechTemplate:IsA("Model") then
-		local useNativeBoxing = (rigMode == "Boxing" and mechTemplate == boxingTemplate)
-		local useNativeMechHand = (rigMode == "MechHand" and mechTemplate == completeTemplate)
+		local useNativeBoxing = useImportedSkin or (rigMode == "Boxing" and mechTemplate == boxingTemplate)
+		local useNativeMechHand = useImportedSkin or (rigMode == "MechHand" and mechTemplate == completeTemplate)
 		local model = viewModelCleanup:Add(mechTemplate:Clone(), "Destroy")
 		model.Name = "FPSViewModel"
 
@@ -501,7 +506,7 @@ local function ensureViewModel(camera: Camera)
 				RestCF = restCF,
 			}
 
-			if rigMode == "Socket" or (rigMode == "Boxing" and not useNativeBoxing) or (rigMode == "MechHand" and not useNativeMechHand) then
+			if not useImportedSkin and (rigMode == "Socket" or (rigMode == "Boxing" and not useNativeBoxing) or (rigMode == "MechHand" and not useNativeMechHand)) then
 				fallbackGloveL = createSocketSkinVisual(desiredSkinId, "L", model)
 				fallbackGloveR = createSocketSkinVisual(desiredSkinId, "R", model)
 			end
@@ -512,7 +517,9 @@ local function ensureViewModel(camera: Camera)
 				viewModelCleanup:Add(localPlayer:GetAttributeChangedSignal(attr):Connect(applyPowerTrailTheme))
 			end
 
-			local handR = model:FindFirstChild("BoxingGlove_R") or model:FindFirstChild("MechHand_R")
+			local handR = model:FindFirstChild("Skin_" .. desiredSkinId .. "_R")
+				or model:FindFirstChild("BoxingGlove_R")
+				or model:FindFirstChild("MechHand_R")
 			local attParent: Instance = handR or rp
 			local att = Instance.new("Attachment")
 			att.Name = "TetherSource"
