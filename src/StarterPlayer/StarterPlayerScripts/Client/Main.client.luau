@@ -17,6 +17,7 @@ local ShiftHudController = require(script.Parent:WaitForChild("ShiftHudControlle
 local MutationVfxController = require(script.Parent:WaitForChild("MutationVfxController"))
 local ClassVfxController = require(script.Parent:WaitForChild("ClassVfxController"))
 local VoidController = require(script.Parent:WaitForChild("VoidController"))
+local BarrierController = require(script.Parent:WaitForChild("BarrierController"))
 
 SfxPlayer.Init()
 FirstPersonView.Init()
@@ -31,6 +32,7 @@ ShiftHudController.Init()
 MutationVfxController.Init()
 ClassVfxController.Init()
 VoidController.Init()
+BarrierController.Init()
 
 while ReplicatedStorage:GetAttribute("IngameNetworkReady") ~= true do
 	ReplicatedStorage:GetAttributeChangedSignal("IngameNetworkReady"):Wait()

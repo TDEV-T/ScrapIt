@@ -32,6 +32,7 @@ return ByteNet.defineNamespace("ScrapItIngame", function()
 			UseClassSkill = packet(aim),
 			ShootClassProjectile = packet(aim),
 			AbilityRequest = packet({ active = ByteNet.bool, direction = ByteNet.optional(ByteNet.vec3) }),
+			BarrierRequest = packet({ action = ByteNet.string }), -- "Field" toggles NULL FIELD, "Repulse" blasts
 
 			TrashDamaged = packet({
 				target = ByteNet.inst,

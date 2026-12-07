@@ -16,6 +16,8 @@ local FistArmoryController = {}
 
 type InitContext = {
 	Gui: ScreenGui,
+	SideDock: Frame,
+	MakeSideTile: (name: string, order: number, bgCol: Color3, borderCol: Color3, iconId: string, labelText: string, keyTag: string) -> TextButton,
 	Cleanup: any,
 	ShowToast: (msg: string, isError: boolean) -> (),
 	PlaySound: (soundId: string, volume: number, speed: number?) -> (),
@@ -42,34 +44,26 @@ function FistArmoryController.Init(ctx: InitContext)
 	local gui = ctx.Gui
 	local cleanup = ctx.Cleanup
 
-	-- 1. Bottom-Left Dock Buttons above [G] CLASS_BAY
-	local gachaBtn = Instance.new("TextButton")
-	gachaBtn.Name = "OpenFistGachaButton"
-	gachaBtn.AnchorPoint = Vector2.new(0, 1)
-	gachaBtn.Position = UDim2.new(0, 18, 1, -82)
-	gachaBtn.Size = UDim2.fromOffset(224, 48)
-	gachaBtn.Font = ToyTheme.Fonts.Pixel
-	gachaBtn.TextSize = 13
-	gachaBtn.TextColor3 = C.Mint
-	gachaBtn.Text = "> [F] FIST_GACHA"
-	gachaBtn.Parent = gui
-	ToyTheme.StylePanel(gachaBtn, C.Mint, C.Bg, 0.10)
-	ToyTheme.AddScanlines(gachaBtn, 5)
-	ToyTheme.AddCornerTicks(gachaBtn, C.Mint, 4)
+	-- 1. Left-Edge Vertical Dock Tiles (SKINS & SHOP) matching SideMenuDock
+	local gachaBtn = ctx.MakeSideTile(
+		"OpenFistGachaButton",
+		2,
+		Color3.fromRGB(24, 58, 44),
+		C.Mint,
+		"rbxassetid://110063946454732",
+		"SKINS",
+		"[F]"
+	)
 
-	local shopBtn = Instance.new("TextButton")
-	shopBtn.Name = "OpenShopButton"
-	shopBtn.AnchorPoint = Vector2.new(0, 1)
-	shopBtn.Position = UDim2.new(0, 18, 1, -136)
-	shopBtn.Size = UDim2.fromOffset(224, 48)
-	shopBtn.Font = ToyTheme.Fonts.Pixel
-	shopBtn.TextSize = 13
-	shopBtn.TextColor3 = C.Cyan
-	shopBtn.Text = "> [B] SCRAP_SHOP"
-	shopBtn.Parent = gui
-	ToyTheme.StylePanel(shopBtn, C.Cyan, C.Bg, 0.10)
-	ToyTheme.AddScanlines(shopBtn, 5)
-	ToyTheme.AddCornerTicks(shopBtn, C.Cyan, 4)
+	local shopBtn = ctx.MakeSideTile(
+		"OpenShopButton",
+		3,
+		Color3.fromRGB(132, 28, 86),
+		Color3.fromRGB(255, 118, 198),
+		"rbxassetid://70510990025718",
+		"SHOP",
+		"[B]"
+	)
 
 	-- 2. Armory & Shop Modal (760 x 540)
 	local modal = Instance.new("Frame")
@@ -463,7 +457,54 @@ function FistArmoryController.Init(ctx: InitContext)
 		hdr.Parent = shopScroll
 	end
 
-	addShopHeader(1, "> NEXT-SHIFT SUPPLIES (USE LOBBY SCRAP)", C.Gold)
+	addShopHeader(0, "> FIST SKIN GACHA CAPSULE (ROLL IN SHOP!)", C.Mint)
+
+	local shopGachaCard = Instance.new("Frame")
+	shopGachaCard.LayoutOrder = 2
+	shopGachaCard.Size = UDim2.new(1, -8, 0, 82)
+	shopGachaCard.ZIndex = 17
+	shopGachaCard.Parent = shopScroll
+	ToyTheme.StylePanel(shopGachaCard, C.Mint, Color3.fromRGB(22, 42, 34), 0.06)
+
+	local shopGachaTitle = Instance.new("TextLabel")
+	shopGachaTitle.Position = UDim2.fromOffset(10, 8)
+	shopGachaTitle.Size = UDim2.new(1, -172, 0, 22)
+	shopGachaTitle.BackgroundTransparency = 1
+	shopGachaTitle.Font = ToyTheme.Fonts.Pixel
+	shopGachaTitle.TextSize = 15
+	shopGachaTitle.TextXAlignment = Enum.TextXAlignment.Left
+	shopGachaTitle.TextColor3 = C.Mint
+	shopGachaTitle.Text = "SUMMON FIST SKIN CRATE"
+	shopGachaTitle.ZIndex = 18
+	shopGachaTitle.Parent = shopGachaCard
+
+	local shopRollStatusLbl = Instance.new("TextLabel")
+	shopRollStatusLbl.Position = UDim2.fromOffset(10, 32)
+	shopRollStatusLbl.Size = UDim2.new(1, -172, 0, 42)
+	shopRollStatusLbl.BackgroundTransparency = 1
+	shopRollStatusLbl.Font = ToyTheme.Fonts.Mono
+	shopRollStatusLbl.TextSize = 12
+	shopRollStatusLbl.TextWrapped = true
+	shopRollStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+	shopRollStatusLbl.TextYAlignment = Enum.TextYAlignment.Top
+	shopRollStatusLbl.TextColor3 = C.Cream
+	shopRollStatusLbl.Text = "ROLL RANDOM SKIN (COMMON -> MYTHIC) | PITY 0/20"
+	shopRollStatusLbl.ZIndex = 18
+	shopRollStatusLbl.Parent = shopGachaCard
+
+	local shopRollBtn = Instance.new("TextButton")
+	shopRollBtn.AnchorPoint = Vector2.new(1, 0.5)
+	shopRollBtn.Position = UDim2.new(1, -10, 0.5, 0)
+	shopRollBtn.Size = UDim2.fromOffset(146, 54)
+	shopRollBtn.Font = ToyTheme.Fonts.Pixel
+	shopRollBtn.TextSize = 13
+	shopRollBtn.TextColor3 = C.Ink
+	shopRollBtn.Text = string.format("ROLL (%d)", FistSkinConfig.ROLL_COST)
+	shopRollBtn.ZIndex = 18
+	shopRollBtn.Parent = shopGachaCard
+	ToyTheme.StylePanel(shopRollBtn, C.Ink, C.Mint, 0)
+
+	addShopHeader(5, "> NEXT-SHIFT SUPPLIES (USE LOBBY SCRAP)", C.Gold)
 
 	local shopItemButtons: { [FistSkinConfig.ShopItemId]: { Btn: TextButton, StockLbl: TextLabel } } = {}
 	for idx, itemId in FistSkinConfig.SHOP_ITEM_ORDER do
@@ -680,6 +721,9 @@ function FistArmoryController.Init(ctx: InitContext)
 			rollBtn.Text = string.format("ROLL SKIN (%d SCRAP)", FistSkinConfig.ROLL_COST)
 			rollBtn.BackgroundColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Mint else C.Track
 			rollBtn.TextColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Ink else C.Cream
+			shopRollBtn.Text = string.format("ROLL (%d)", FistSkinConfig.ROLL_COST)
+			shopRollBtn.BackgroundColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Mint else C.Track
+			shopRollBtn.TextColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Ink else C.Cream
 		end
 
 		-- Selected Preview Panel
@@ -846,7 +890,7 @@ function FistArmoryController.Init(ctx: InitContext)
 		Network.SellFistSkin.send(selectedSkinId)
 	end)
 
-	rollBtn.Activated:Connect(function()
+	local function triggerRollSkin()
 		if isRolling then
 			return
 		end
@@ -859,8 +903,12 @@ function FistArmoryController.Init(ctx: InitContext)
 		isRolling = true
 		rollBtn.Text = "ROLLING..."
 		rollBtn.BackgroundColor3 = C.Amber
+		shopRollBtn.Text = "ROLLING..."
+		shopRollBtn.BackgroundColor3 = C.Amber
 		rollStatusLbl.Text = "> SPINNING ARMORY CAPSULE..."
 		rollStatusLbl.TextColor3 = C.Amber
+		shopRollStatusLbl.Text = "> SPINNING ARMORY CAPSULE..."
+		shopRollStatusLbl.TextColor3 = C.Amber
 		ctx.PlaySound("rbxassetid://9114057128", 0.22, 1.0)
 		Network.RollFistSkin.send(nil)
 		cleanup:Add(task.delay(3.5, function()
@@ -870,7 +918,10 @@ function FistArmoryController.Init(ctx: InitContext)
 				refreshUI()
 			end
 		end), true, "FistRollTimeout")
-	end)
+	end
+
+	rollBtn.Activated:Connect(triggerRollSkin)
+	shopRollBtn.Activated:Connect(triggerRollSkin)
 
 	cleanup:Add(Network.FistSkinRolled.listen(function(data)
 		if not gui.Parent then
@@ -887,6 +938,7 @@ function FistArmoryController.Init(ctx: InitContext)
 
 		isRolling = true
 		rollBtn.Text = "OPENING..."
+		shopRollBtn.Text = "OPENING..."
 
 		local pool = {}
 		for _, sid in FistSkinConfig.SKIN_ORDER do
@@ -897,7 +949,9 @@ function FistArmoryController.Init(ctx: InitContext)
 		for step = 1, 10 do
 			local pick = pool[((step - 1) % #pool) + 1]
 			setPreviewModel(pick)
-			rollStatusLbl.Text = "> SCANNING: " .. FistSkinConfig.SKINS[pick].Name
+			local scanMsg = "> SCANNING: " .. FistSkinConfig.SKINS[pick].Name
+			rollStatusLbl.Text = scanMsg
+			shopRollStatusLbl.Text = scanMsg
 			ctx.PlaySound("rbxassetid://9114057128", 0.14, 0.9 + step * 0.03)
 			task.wait(0.05 + step * 0.018)
 			if not gui.Parent then
@@ -909,12 +963,17 @@ function FistArmoryController.Init(ctx: InitContext)
 		setPreviewModel(targetId)
 		local rCol = getRarityColor(winDef.Rarity)
 		rollStatusLbl.TextColor3 = rCol
+		shopRollStatusLbl.TextColor3 = rCol
 		if data.IsNew then
-			rollStatusLbl.Text = string.format("UNLOCKED [%s] %s!", string.upper(winDef.Rarity), winDef.Name)
+			local winMsg = string.format("UNLOCKED [%s] %s!", string.upper(winDef.Rarity), winDef.Name)
+			rollStatusLbl.Text = winMsg
+			shopRollStatusLbl.Text = winMsg .. " (EQUIPPED)"
 			ctx.ShowToast("NEW FIST SKIN: " .. winDef.Name .. "!", false)
 			ctx.PlaySound("rbxassetid://6586979979", 0.28, 1.05)
 		else
-			rollStatusLbl.Text = string.format("DUPE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap)
+			local dupeMsg = string.format("DUPE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap)
+			rollStatusLbl.Text = dupeMsg
+			shopRollStatusLbl.Text = dupeMsg
 			ctx.ShowToast(string.format("DUPLICATE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap), false)
 			ctx.PlaySound("rbxassetid://134602992766192", 0.25, 1.0)
 		end

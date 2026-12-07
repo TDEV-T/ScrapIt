@@ -145,10 +145,18 @@ type PlayerBreakState = {
 local playerBreakState: { [Player]: PlayerBreakState } = {}
 
 local prototypesByName: { [string]: BasePart }? = nil
+-- Barrier NULL FIELD hook: (part, x, z, halfXZ, startBottomY, targetBottomY) -> bottom Y to stop at, or nil
+type FallGuard = (BasePart, number, number, number, number, number) -> number?
+local fallGuard: FallGuard? = nil
+local HELD_TAG = "BarrierHeld"
 local onProgressCallback: ((remaining: number, total: number, breaker: Player?) -> ())? = nil
 
 function TrashService.SetProgressHandler(handler: (remaining: number, total: number, breaker: Player?) -> ())
 	onProgressCallback = handler
+end
+
+function TrashService.SetFallGuard(guard: FallGuard?)
+	fallGuard = guard
 end
 
 function TrashService.GetCounts(): (number, number)
@@ -466,6 +474,49 @@ end
 
 local scheduleCollapse: () -> ()
 
+local lastCollapseHitAt: { [Player]: number } = {}
+local FEET_BELOW_ROOT, HEAD_ABOVE_ROOT = 3, 2 -- R15 HumanoidRootPart to feet / head top, studs
+
+-- Hurt players in the column a falling piece passes through, once it lands.
+-- Server-side check: an open NULL FIELD (server-owned "BarrierField" attribute) blocks the hit.
+local function damagePlayersUnder(rec: PieceRecord, startBottomY: number, landBottomY: number, landDelay: number)
+	local damage = ScrapLoopMath.CollapseDamage(
+		startBottomY - landBottomY,
+		Config.COLLAPSE_DAMAGE_MIN_FALL,
+		Config.COLLAPSE_DAMAGE_BASE,
+		Config.COLLAPSE_DAMAGE_PER_STUD,
+		Config.COLLAPSE_DAMAGE_MAX
+	)
+	if damage <= 0 then
+		return
+	end
+	local x, z = rec.CurrentCF.Position.X, rec.CurrentCF.Position.Z
+	local reach = rec.HalfXZ + Config.COLLAPSE_HIT_PADDING
+	task.delay(landDelay, function()
+		if rec.Broken then
+			return
+		end
+		local now = os.clock()
+		for _, player in Players:GetPlayers() do
+			local character = player.Character
+			local hum = character and character:FindFirstChildOfClass("Humanoid")
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not hum or not root or hum.Health <= 0 or player:GetAttribute("BarrierField") == true then
+				continue
+			end
+			if now - (lastCollapseHitAt[player] or 0) < Config.COLLAPSE_DAMAGE_COOLDOWN then
+				continue
+			end
+			local p = root.Position
+			local flat = math.sqrt((p.X - x) ^ 2 + (p.Z - z) ^ 2)
+			if ScrapLoopMath.CollapseHitsPlayer(flat, reach, p.Y - FEET_BELOW_ROOT, p.Y + HEAD_ABOVE_ROOT, startBottomY, landBottomY) then
+				lastCollapseHitAt[player] = now
+				hum:TakeDamage(damage)
+			end
+		end
+	end)
+end
+
 local function runCollapsePass(expectedGen: number)
 	collapseScheduled = false
 	if genToken ~= expectedGen or not yardModel then
@@ -534,8 +585,26 @@ local function runCollapsePass(expectedGen: number)
 			part.CFrame = rec.CurrentCF
 		end
 
-		local hit = workspace:Blockcast(rec.CurrentCF, part.Size * 0.58, Vector3.new(0, -64, 0), params)
-		local gap = if hit then hit.Distance - math.min(part.Size.X, part.Size.Y, part.Size.Z) * 0.2 else 0
+		-- cast a thin box from just under the piece's lowest point, so it can never hit the piece itself
+		-- (CanQuery = false does not hide a part from an Include-filtered shapecast)
+		local cf = rec.CurrentCF
+		local sz = part.Size
+		local halfDown = 0.5 * (math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.LookVector.Y) * sz.Z)
+		local w = math.max(0.4, math.min(sz.X, sz.Z) * Config.COLLAPSE_SUPPORT_WIDTH)
+		local castOrigin = CFrame.new(cf.Position - Vector3.new(0, halfDown + 0.1, 0))
+		local hit = workspace:Blockcast(castOrigin, Vector3.new(w, 0.1, w), Vector3.new(0, -64, 0), params)
+		local gap = if hit then hit.Distance else 0
+		if fallGuard and gap > 0.6 then
+			local pos = rec.CurrentCF.Position
+			local startBottom = pos.Y - rec.HalfY
+			local stopY = fallGuard(part, pos.X, pos.Z, rec.HalfXZ, startBottom, startBottom - gap)
+			if stopY then
+				gap = startBottom - stopY
+				CollectionService:AddTag(part, HELD_TAG)
+			elseif CollectionService:HasTag(part, HELD_TAG) then
+				CollectionService:RemoveTag(part, HELD_TAG)
+			end
+		end
 		if gap <= 0.6 then
 			if hadTween then
 				part.CFrame = shown
@@ -561,6 +630,8 @@ local function runCollapsePass(expectedGen: number)
 		local tw = TweenService:Create(part, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = nextCF })
 		rec.ActiveTween = tw
 		tw:Play()
+		local landBottom = nextCF.Position.Y - rec.HalfY
+		damagePlayersUnder(rec, landBottom + gap, landBottom, dur)
 
 		-- Propagate dirty state upward to neighbors if this piece dropped
 		local span = math.max(1, math.ceil((rec.HalfXZ + 2) / GRID_CELL_SIZE))
@@ -598,6 +669,23 @@ scheduleCollapse = function()
 	end)
 end
 
+-- Re-run collapse for every piece in a sphere's cells (e.g. a NULL FIELD switched off or moved away)
+function TrashService.RecheckArea(center: Vector3, radius: number)
+	local span = math.ceil(radius / GRID_CELL_SIZE) + 1
+	local cx, cz = cellCoords(center.X, center.Z)
+	local minY = center.Y - radius - 2
+	for dx = -span, span do
+		for dz = -span, span do
+			local key = packCellKey(cx + dx, cz + dz)
+			local existing = dirtyCollapseCells[key]
+			if existing == nil or minY < existing then
+				dirtyCollapseCells[key] = minY
+			end
+		end
+	end
+	scheduleCollapse()
+end
+
 local function markPieceBroken(rec: PieceRecord)
 	rec.Broken = true
 	if rec.ActiveTween then
@@ -607,6 +695,7 @@ local function markPieceBroken(rec: PieceRecord)
 
 	local piece = rec.Part
 	CollectionService:RemoveTag(piece, "PunchableTrash")
+	CollectionService:RemoveTag(piece, HELD_TAG)
 	piece:SetAttribute("Broken", true)
 	piece.Transparency = 1
 	piece.CanCollide = false
@@ -616,7 +705,9 @@ local function markPieceBroken(rec: PieceRecord)
 		beacon:Destroy()
 	end
 
-	brokenYardPieces += 1
+	if not piece:GetAttribute("JunkRain") then -- rained junk is a bonus, not part of the clear count
+		brokenYardPieces += 1
+	end
 	markDirtyNeighborhood(rec)
 end
 
@@ -1145,17 +1236,23 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 	end
 
 	-- Layers 1-6: Broad jagged landfill mountains (Round 1 trims top layers for achievable first win)
-	tryPlaceLayer(if roundSpec.Round == 1 then 20 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
-	tryPlaceLayer(if roundSpec.Round == 1 then 20 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
-	tryPlaceLayer(if roundSpec.Round == 1 then 21 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
-	tryPlaceLayer(if roundSpec.Round == 1 then 22 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
-	if roundSpec.Round >= 2 then
+	local trimmed = roundSpec.Round == 1 and not Config.YARD_FULL_HEIGHT_ROUND1
+	tryPlaceLayer(if trimmed then 20 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
+	tryPlaceLayer(if trimmed then 20 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
+	tryPlaceLayer(if trimmed then 21 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
+	tryPlaceLayer(if trimmed then 22 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
+	if not trimmed then
 		tryPlaceLayer(17, 3, 36.0, 5, 0.75, 0.58, 0.54, true)
 		tryPlaceLayer(18, 10, 46.0, 6, 0.78, 0.65, 0.50, true)
 	end
+	-- extra stacking passes (every round): a piece only lands where the surface is still under the target
+	-- height, so this builds the peaks up without thickening the low ground
+	for extra = 1, Config.YARD_EXTRA_PEAK_LAYERS do
+		tryPlaceLayer(14, (extra * 5) % 13, Config.YARD_PEAK_LAYER_MIN_TARGET, 6, 0.78, 0.65, Config.YARD_PEAK_LAYER_SINK, true)
+	end
 
 	-- Layer 7: Slope-aligned crumpled sheet/strata skin + recognizable small/medium junk scatter
-	local SURFACE_SCATTER = if roundSpec.Round == 1 then 240 else 560
+	local SURFACE_SCATTER = if trimmed then 240 else 560
 	for _ = 1, SURFACE_SCATTER do
 		if genToken ~= token then
 			return 0
@@ -1264,6 +1361,57 @@ function TrashService.VoidRelease(taken: { any }, center: Vector3, breaker: Play
 		rec.Broken = false
 	end
 	return applyDamageBatch(taken :: { PieceRecord }, 1e6, center, breaker, center)
+end
+
+-- Junk rain: drop one piece from fromHeight above the pile at (x, z). It falls through the normal collapse
+-- path, so a Barrier field can catch it and collapse damage applies. Does not count toward the yard clear.
+function TrashService.DropJunk(x: number, z: number, fromHeight: number): BasePart?
+	if not yardModel then
+		return nil
+	end
+	local protos = loadPrototypes()
+	local rng = Random.new()
+	local proto = pickPrototype(rng, if rng:NextNumber() < 0.5 then "Tier2" else "MoundCore", protos)
+	if not proto then
+		return nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	local targets: { Instance } = { yardModel :: Instance, workspace.Terrain }
+	local bp = workspace:FindFirstChild("Baseplate")
+	if bp then
+		table.insert(targets, bp)
+	end
+	params.FilterDescendantsInstances = targets
+	local groundY = sampleGroundY(x, z)
+	local top = workspace:Raycast(Vector3.new(x, groundY + 200, z), Vector3.new(0, -260, 0), params)
+	local surfY = if top then math.max(groundY, top.Position.Y) else groundY
+
+	local piece = proto:Clone()
+	piece.Size = computeMoundPieceSize(rng, proto.Name, proto.Size, false)
+	piece.CFrame = CFrame.new(x, surfY + fromHeight, z)
+		* CFrame.Angles(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.4, 0.4))
+	piece:SetAttribute("JunkRain", true)
+	piece.Parent = yardModel
+	local rec = initPieceInstance(piece, 7, groundY, nil, 1)
+	markDirtyNeighborhood(rec)
+	scheduleCollapse()
+	return piece
+end
+
+-- Break these exact pieces (e.g. trash a Barrier field was holding); unknown or broken parts are skipped
+function TrashService.BreakPieces(parts: { BasePart }, damage: number, center: Vector3, breaker: Player?): (number, number)
+	local recs: { PieceRecord } = {}
+	for _, part in parts do
+		local rec = pieceMap[part]
+		if rec and not rec.Broken and part.Parent then
+			table.insert(recs, rec)
+		end
+	end
+	if #recs == 0 then
+		return 0, 0
+	end
+	return applyDamageBatch(recs, damage, center, breaker, center)
 end
 
 function TrashService.QueryRadius(center: Vector3, radius: number): { BasePart }
@@ -1526,6 +1674,9 @@ function TrashService.HitTrashPiece(
 end
 
 function TrashService.Init()
+	Players.PlayerRemoving:Connect(function(player: Player)
+		lastCollapseHitAt[player] = nil
+	end)
 	ensureTrashFolder()
 
 	local oldRim = trashFolder:FindFirstChild("JunkPitRim")

@@ -167,20 +167,81 @@ skinBadgeLbl.Text = "SKIN: CRIMSON JABBER"
 skinBadgeLbl.ZIndex = 4
 skinBadgeLbl.Parent = statsCard
 
--- 3. Bottom-Left Class Terminal Button
-local gachaOpenBtn = Instance.new("TextButton")
-gachaOpenBtn.Name = "OpenGachaButton"
-gachaOpenBtn.AnchorPoint = Vector2.new(0, 1)
-gachaOpenBtn.Position = UDim2.new(0, 18, 1, -18)
-gachaOpenBtn.Size = UDim2.fromOffset(224, 58)
-gachaOpenBtn.Font = ToyTheme.Fonts.Pixel
-gachaOpenBtn.TextSize = 14
-gachaOpenBtn.TextColor3 = C.Gold
-gachaOpenBtn.Text = "> [G] CLASS_BAY"
-gachaOpenBtn.Parent = gui
-ToyTheme.StylePanel(gachaOpenBtn, C.Gold, C.Bg, 0.10)
-ToyTheme.AddScanlines(gachaOpenBtn, 6)
-ToyTheme.AddCornerTicks(gachaOpenBtn, C.Gold, 4)
+-- 3. Left-Edge Vertical Icon Dock (Class / Skins / Shop)
+local sideDock = Instance.new("Frame")
+sideDock.Name = "SideMenuDock"
+sideDock.AnchorPoint = Vector2.new(0, 0.5)
+sideDock.Position = UDim2.new(0, 14, 0.5, 24)
+sideDock.Size = UDim2.fromOffset(76, 242)
+sideDock.BackgroundTransparency = 1
+sideDock.ZIndex = 10
+sideDock.Parent = gui
+
+local sideDockLayout = Instance.new("UIListLayout")
+sideDockLayout.FillDirection = Enum.FillDirection.Vertical
+sideDockLayout.Padding = UDim.new(0, 10)
+sideDockLayout.SortOrder = Enum.SortOrder.LayoutOrder
+sideDockLayout.Parent = sideDock
+
+local function makeSideTile(name: string, order: number, bgCol: Color3, borderCol: Color3, iconId: string, labelText: string, keyTag: string): TextButton
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.LayoutOrder = order
+	btn.Size = UDim2.fromOffset(74, 74)
+	btn.Text = ""
+	btn.ZIndex = 11
+	btn.Parent = sideDock
+	ToyTheme.StylePanel(btn, borderCol, bgCol, 0.04)
+	ToyTheme.AddScanlines(btn, 6)
+	ToyTheme.AddCornerTicks(btn, borderCol, 3)
+
+	local icon = Instance.new("ImageLabel")
+	icon.AnchorPoint = Vector2.new(0.5, 0)
+	icon.Position = UDim2.new(0.5, 0, 0, 7)
+	icon.Size = UDim2.fromOffset(42, 42)
+	icon.BackgroundTransparency = 1
+	icon.Image = iconId
+	icon.ResampleMode = Enum.ResamplerMode.Pixelated
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.ZIndex = 13
+	icon.Parent = btn
+
+	local keyLbl = Instance.new("TextLabel")
+	keyLbl.Position = UDim2.fromOffset(4, 2)
+	keyLbl.Size = UDim2.fromOffset(22, 14)
+	keyLbl.BackgroundTransparency = 1
+	keyLbl.Font = ToyTheme.Fonts.Mono
+	keyLbl.TextSize = 10
+	keyLbl.TextXAlignment = Enum.TextXAlignment.Left
+	keyLbl.TextColor3 = C.Cream
+	keyLbl.Text = keyTag
+	keyLbl.ZIndex = 14
+	keyLbl.Parent = btn
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.AnchorPoint = Vector2.new(0.5, 1)
+	nameLbl.Position = UDim2.new(0.5, 0, 1, -3)
+	nameLbl.Size = UDim2.new(1, -6, 0, 18)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Font = ToyTheme.Fonts.Pixel
+	nameLbl.TextSize = 12
+	nameLbl.TextColor3 = C.Cream
+	nameLbl.Text = labelText
+	nameLbl.ZIndex = 14
+	nameLbl.Parent = btn
+
+	return btn
+end
+
+local gachaOpenBtn = makeSideTile(
+	"OpenGachaButton",
+	1,
+	Color3.fromRGB(58, 42, 16),
+	C.Gold,
+	LobbyConfig.CLASSES.Fighter.PortraitImage,
+	"CLASS",
+	"[G]"
+)
 
 -- 4. Toast Banner
 local toastLbl = Instance.new("TextLabel")
@@ -951,6 +1012,8 @@ modal:GetPropertyChangedSignal("Visible"):Connect(refreshPodUI)
 
 FistArmoryController.Init({
 	Gui = gui,
+	SideDock = sideDock,
+	MakeSideTile = makeSideTile,
 	Cleanup = hudCleanup,
 	ShowToast = showToast,
 	PlaySound = playUiSound,

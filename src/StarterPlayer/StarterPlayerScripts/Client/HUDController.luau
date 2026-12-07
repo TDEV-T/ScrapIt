@@ -3544,22 +3544,22 @@ function HUDController.Init()
 			then ((localPlayer:GetAttribute("AbilityCooldown") :: number?) or Config.VOID_COOLDOWN)
 			else ScrapLoopMath.GetClassSkillSpec(pStats.EquippedClass, pStats.ClassSkillLevel, pStats.PunchDamage).Cooldown
 		local accentCol = Color3.fromRGB(cDef.AccentColorRGB[1], cDef.AccentColorRGB[2], cDef.AccentColorRGB[3])
-		if isVoid and localPlayer:GetAttribute("AbilityActive") == true then
-			skillHudLbl.Text = string.format("> [F] %s // %s [ACTIVE!]", cDef.Name, cDef.SkillName)
-			skillHudLbl.TextColor3 = C.Ink
-			skillHudPill.BackgroundColor3 = C.Bright
-			skillPillStroke.Color = C.Cash
-			skillCdFill.Size = UDim2.fromScale(1, 1)
-			skillCdFill.BackgroundColor3 = C.Cash
-			mobileSkillLbl.Text = "ACTIVE"
-			mobileSkillLbl.TextColor3 = C.Cash
-			mobileSkillStroke.Color = C.Cash
-			mobileSkillStroke.Transparency = 0.05
-			mobileSkillFill.Size = UDim2.fromScale(1, 1)
-			mobileSkillFill.BackgroundColor3 = C.Cash
+		if pStats.EquippedClass == "Barrier" then
+			-- Barrier: [F] REPULSE cooldown + [R] field state
+			local repLeft = math.max(0, ((localPlayer:GetAttribute("BarrierRepulseReadyAt") :: number?) or 0) - workspace:GetServerTimeNow())
+			local fieldTxt = if localPlayer:GetAttribute("BarrierField") == true then "ON" else "OFF"
+			local chargeAt = (localPlayer:GetAttribute("BarrierChargeStartAt") :: number?) or 0
+			local repTxt = if chargeAt > 0
+				then string.format("CHARGE %d%%", math.floor(100 * ScrapLoopMath.BarrierRepulseCharge(workspace:GetServerTimeNow() - chargeAt, Config.BARRIER_REPULSE_CHARGE_TIME)))
+				elseif repLeft <= 0.05 then "READY (HOLD)"
+				else string.format("%.1fs", repLeft)
+			skillHudLbl.Text = string.format("> [F] REPULSE %s  |  [R] NULL FIELD %s", repTxt, fieldTxt)
+			skillHudLbl.TextColor3 = if repLeft <= 0.05 then C.Bright else C.Amber
+			skillPillStroke.Color = accentCol
+			skillCdFill.Size = UDim2.fromScale(math.clamp(1 - repLeft / Config.BARRIER_REPULSE_COOLDOWN, 0, 1), 1)
+			skillCdFill.BackgroundColor3 = if repLeft <= 0.05 then C.Cash else accentCol
 		elseif cdLeft <= 0.05 then
-			local lvTag = if isVoid then "READY" else string.format("LV %d READY", pStats.ClassSkillLevel)
-			skillHudLbl.Text = string.format("> [F] %s // %s [%s]", cDef.Name, cDef.SkillName, lvTag)
+			skillHudLbl.Text = string.format("> [F] %s // %s [LV %d READY]", cDef.Name, cDef.SkillName, pStats.ClassSkillLevel)
 			skillHudLbl.TextColor3 = C.Bright
 			skillHudPill.BackgroundColor3 = C.Bg
 			skillPillStroke.Color = accentCol

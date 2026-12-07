@@ -35,7 +35,7 @@ local CUTE_HIT_WORDS = { "BONK!", "BOOP!", "TAP!", "POW!" }
 local CUTE_BREAK_WORDS = { "POP!", "CRUNCH!", "YAY!", "NICE!" }
 local ORA_BARRAGE_WORDS = { "POW!", "BAM!", "WHAM!", "POW!" }
 local CANDY_COLORS = {
-	Color3.fromRGB(255, 214, 92),  -- Sunny gold
+	Color3.fromRGB(255, 214, 92), -- Sunny gold
 	Color3.fromRGB(255, 146, 178), -- Candy pink
 	Color3.fromRGB(132, 240, 206), -- Fresh mint
 	Color3.fromRGB(164, 218, 255), -- Sky pastel
@@ -292,7 +292,13 @@ local function ensureVFXPool()
 	end
 end
 
-local function spawnHitParticles(position: Vector3, trashType: string?, isBreak: boolean, hitDir: Vector3?, isHeavy: boolean?)
+local function spawnHitParticles(
+	position: Vector3,
+	trashType: string?,
+	isBreak: boolean,
+	hitDir: Vector3?,
+	isHeavy: boolean?
+)
 	ensureVFXPool()
 	local slot = vfxPool[vfxPoolIdx]
 	vfxPoolIdx = (vfxPoolIdx % #vfxPool) + 1
@@ -341,10 +347,7 @@ local function spawnHitParticles(position: Vector3, trashType: string?, isBreak:
 	slot.ArcSparks:Emit(if isBreak then 6 else if isHeavy then 4 else 2)
 
 	-- 4. Soft creamy puff cloud (no murky soot)
-	slot.Dust.Color = ColorSequence.new(
-		Color3.fromRGB(255, 246, 224),
-		Color3.fromRGB(255, 222, 178)
-	)
+	slot.Dust.Color = ColorSequence.new(Color3.fromRGB(255, 246, 224), Color3.fromRGB(255, 222, 178))
 	slot.Dust.Size = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.45 * mult),
 		NumberSequenceKeypoint.new(0.45, 1.35 * mult),
@@ -542,13 +545,10 @@ local function spawnBreakDebris(position: Vector3, trashType: string?, hitDir: V
 		end
 		activeDebrisCount += 1
 
-		local size = Vector3.new(
-			0.45 + math.random() * 0.45,
-			0.14 + math.random() * 0.12,
-			0.45 + math.random() * 0.55
-		)
-		local spawnCFrame = CFrame.new(position + Vector3.new((math.random() - 0.5) * 1.4, math.random() * 0.9, (math.random() - 0.5) * 1.4))
-			* CFrame.Angles(math.random() * 3, math.random() * 3, math.random() * 3)
+		local size = Vector3.new(0.45 + math.random() * 0.45, 0.14 + math.random() * 0.12, 0.45 + math.random() * 0.55)
+		local spawnCFrame = CFrame.new(
+			position + Vector3.new((math.random() - 0.5) * 1.4, math.random() * 0.9, (math.random() - 0.5) * 1.4)
+		) * CFrame.Angles(math.random() * 3, math.random() * 3, math.random() * 3)
 		local shard = cache:GetPart(spawnCFrame)
 		shard.Size = size
 		shard.Material = mat
@@ -556,11 +556,8 @@ local function spawnBreakDebris(position: Vector3, trashType: string?, hitDir: V
 
 		local spread = Vector3.new(math.random() - 0.5, 0, math.random() - 0.5) * 16
 		local linearVelocity = forward * (10 + math.random() * 10) + Vector3.new(0, 12 + math.random() * 8, 0) + spread
-		local angularVelocity = Vector3.new(
-			(math.random() - 0.5) * 20,
-			(math.random() - 0.5) * 20,
-			(math.random() - 0.5) * 20
-		)
+		local angularVelocity =
+			Vector3.new((math.random() - 0.5) * 20, (math.random() - 0.5) * 20, (math.random() - 0.5) * 20)
 		-- ObjectCache defers placement. Enable physics after that movement runs.
 		task.defer(function()
 			if shard.Parent then
@@ -883,7 +880,17 @@ local function takeFxPart(cam: Camera): BasePart
 	part.Parent = cam
 	return part
 end
-local function playFx(part: BasePart, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, trans: number, toSize: Vector3, toCf: CFrame, time: number)
+local function playFx(
+	part: BasePart,
+	shape: Enum.PartType,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	trans: number,
+	toSize: Vector3,
+	toCf: CFrame,
+	time: number
+)
 	part.Shape = shape
 	part.Size = size
 	part.CFrame = cf
@@ -920,8 +927,14 @@ local function ensureBarrageScreen(): (ColorCorrectionEffect, ScreenGui)
 		g.Enabled = false
 		g.Parent = localPlayer:WaitForChild("PlayerGui")
 		-- 4 edge strips fading inward = vignette
-		for _, side in { { 90, UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0) }, { -90, UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7) },
-			{ 0, UDim2.fromScale(0.25, 1), UDim2.fromScale(0, 0) }, { 180, UDim2.fromScale(0.25, 1), UDim2.fromScale(0.75, 0) } } do
+		for _, side in
+			{
+				{ 90, UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0) },
+				{ -90, UDim2.fromScale(1, 0.3), UDim2.fromScale(0, 0.7) },
+				{ 0, UDim2.fromScale(0.25, 1), UDim2.fromScale(0, 0) },
+				{ 180, UDim2.fromScale(0.25, 1), UDim2.fromScale(0.75, 0) },
+			}
+		do
 			local f = Instance.new("Frame")
 			f.BorderSizePixel = 0
 			f.BackgroundColor3 = Color3.new(0, 0, 0)
@@ -1057,12 +1070,39 @@ local function playBarrageFinisher(fullRun: boolean)
 			local ground = root.Position - Vector3.new(0, 2.9, 0) + root.CFrame.LookVector * 4
 			local flat = CFrame.new(ground) * CFrame.Angles(0, 0, math.rad(90))
 			local d = Config.BARRAGE_FX_SHOCK_RADIUS * 2
-			playFx(takeFxPart(cam), Enum.PartType.Cylinder, Vector3.new(0.3, 2, 2), flat, GOLD, 0.05,
-				Vector3.new(0.3, d, d), flat, 0.35)
-			playFx(takeFxPart(cam), Enum.PartType.Cylinder, Vector3.new(1.4, 2, 2), flat + Vector3.new(0, 0.6, 0), Color3.fromRGB(150, 128, 100), 0.35,
-				Vector3.new(2.4, d * 0.85, d * 0.85), flat + Vector3.new(0, 1.2, 0), 0.5) -- dust ring
-			playFx(takeFxPart(cam), Enum.PartType.Ball, Vector3.new(1, 1, 1), CFrame.new(ground + Vector3.new(0, 2, 0)), Color3.new(1, 1, 1), 0,
-				Vector3.new(7, 7, 7), CFrame.new(ground + Vector3.new(0, 2, 0)), 0.2)
+			playFx(
+				takeFxPart(cam),
+				Enum.PartType.Cylinder,
+				Vector3.new(0.3, 2, 2),
+				flat,
+				GOLD,
+				0.05,
+				Vector3.new(0.3, d, d),
+				flat,
+				0.35
+			)
+			playFx(
+				takeFxPart(cam),
+				Enum.PartType.Cylinder,
+				Vector3.new(1.4, 2, 2),
+				flat + Vector3.new(0, 0.6, 0),
+				Color3.fromRGB(150, 128, 100),
+				0.35,
+				Vector3.new(2.4, d * 0.85, d * 0.85),
+				flat + Vector3.new(0, 1.2, 0),
+				0.5
+			) -- dust ring
+			playFx(
+				takeFxPart(cam),
+				Enum.PartType.Ball,
+				Vector3.new(1, 1, 1),
+				CFrame.new(ground + Vector3.new(0, 2, 0)),
+				Color3.new(1, 1, 1),
+				0,
+				Vector3.new(7, 7, 7),
+				CFrame.new(ground + Vector3.new(0, 2, 0)),
+				0.2
+			)
 		end
 		local counter = counterLbl :: TextLabel
 		counter.Text = "FINISH!"
@@ -1132,8 +1172,17 @@ end
 -- Gold shock-ring flash where a barrage fist lands
 local function spawnImpactBurst(pos: Vector3, cam: Camera)
 	local cf = CFrame.new(pos)
-	playFx(takeFxPart(cam), Enum.PartType.Ball, Vector3.new(0.6, 0.6, 0.6), cf, Color3.fromRGB(255, 236, 150), 0.1,
-		Vector3.new(3.4, 3.4, 3.4), cf, 0.13)
+	playFx(
+		takeFxPart(cam),
+		Enum.PartType.Ball,
+		Vector3.new(0.6, 0.6, 0.6),
+		cf,
+		Color3.fromRGB(255, 236, 150),
+		0.1,
+		Vector3.new(3.4, 3.4, 3.4),
+		cf,
+		0.13
+	)
 end
 
 -- Golden see-through "ghost fists" + speed streak shooting forward from the camera
@@ -1142,10 +1191,28 @@ local function spawnGhostFist(cam: Camera)
 	local offset = Vector3.new(side * (0.7 + math.random() * 1.0), -0.7 + (math.random() - 0.5) * 1.2, -2.4)
 	local start = cam.CFrame * CFrame.new(offset)
 	local color = if math.random() < 0.25 then EMBER else GOLD
-	playFx(takeFxPart(cam), Enum.PartType.Ball, Vector3.new(0.8, 0.8, 0.8), start, color, 0.05,
-		Vector3.new(0.6, 0.6, 0.6), start * CFrame.new(0, 0, -4.5), 0.14)
-	playFx(takeFxPart(cam), Enum.PartType.Block, Vector3.new(0.3, 0.3, 3.2), start * CFrame.new(0, 0, 1.2), color, 0.35,
-		Vector3.new(0.1, 0.1, 3.2), start * CFrame.new(0, 0, -3.3), 0.14)
+	playFx(
+		takeFxPart(cam),
+		Enum.PartType.Ball,
+		Vector3.new(0.8, 0.8, 0.8),
+		start,
+		color,
+		0.05,
+		Vector3.new(0.6, 0.6, 0.6),
+		start * CFrame.new(0, 0, -4.5),
+		0.14
+	)
+	playFx(
+		takeFxPart(cam),
+		Enum.PartType.Block,
+		Vector3.new(0.3, 0.3, 3.2),
+		start * CFrame.new(0, 0, 1.2),
+		color,
+		0.35,
+		Vector3.new(0.1, 0.1, 3.2),
+		start * CFrame.new(0, 0, -3.3),
+		0.14
+	)
 end
 
 function PunchController.PerformPunch(customOrigin: Vector3?, customDir: Vector3?)
@@ -1302,8 +1369,11 @@ function PunchController.Init()
 			return
 		end
 		if input.KeyCode == Enum.KeyCode.F then
-			if UpgradeConfig.GetEquippedClass(localPlayer) == "Void" then
+			local cls = UpgradeConfig.GetEquippedClass(localPlayer)
+			if cls == "Void" then
 				PunchController.TriggerAbility()
+			elseif cls == "Barrier" then
+				return -- BarrierController handles [F] (REPULSE)
 			else
 				ClassVfxController.TryUseSkill()
 			end
@@ -1383,7 +1453,11 @@ function PunchController.Init()
 				end
 				lastBreakAt = bNow
 				local breakPitch = 0.94 + (breakCombo / 6) * 0.08
-				SfxPlayer.Play(if resolvedType == "CardboardBox" then "BreakCardboard" else "BreakMetal", breakPitch, 0.95)
+				SfxPlayer.Play(
+					if resolvedType == "CardboardBox" then "BreakCardboard" else "BreakMetal",
+					breakPitch,
+					0.95
+				)
 			end
 
 			if typeof(hitPos) == "Vector3" then
