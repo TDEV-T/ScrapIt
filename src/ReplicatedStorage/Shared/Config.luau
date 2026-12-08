@@ -117,6 +117,8 @@ local Config = {
 	YARD_PEAK_LAYER_SINK = 1.0, -- 1 = extra peak pieces rest on top (taller, looser, collapses more); 0.5 = half buried
 	YARD_FULL_HEIGHT_ROUND1 = false, -- true: round 1 also gets the dense base layers (about 2x pieces)
 	YARD_COLLAPSE_MAX_CHECKS_PER_STEP = 55,
+	YARD_COLLAPSE_TIME_BUDGET = 0.0015, -- Seconds of support checks and fall setup per server frame
+	YARD_COLLAPSE_MAX_ACTIVE_FALLS = 12,
 	YARD_MAX_BATCH_SCRAP_PARTS = 24,
 	YARD_MAX_BATCH_VFX_SAMPLES = 10,
 	MATCH_SPAWN_TIME = 2.5,

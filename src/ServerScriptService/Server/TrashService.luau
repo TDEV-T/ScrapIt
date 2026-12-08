@@ -28,7 +28,6 @@ type PieceRecord = {
 	GroundY: number,
 	HalfXZ: number,
 	HalfY: number,
-	CurrentCF: CFrame,
 	CellKey: number,
 	CellX: number,
 	CellZ: number,
@@ -137,6 +136,7 @@ local lastPunchTime: { [Player]: number } = {}
 local totalYardPieces = 0
 local brokenYardPieces = 0
 local collapseScheduled = false
+local activeFalls = 0
 local genToken = 0
 
 type PlayerBreakState = {
@@ -178,8 +178,14 @@ local function registerRecordInGrid(rec: PieceRecord)
 	table.insert(bucket, rec)
 end
 
+local function pieceBottom(cf: CFrame, size: Vector3): number
+	local halfHeight = (math.abs(cf.RightVector.Y) * size.X
+		+ math.abs(cf.UpVector.Y) * size.Y + math.abs(cf.LookVector.Y) * size.Z) * 0.5
+	return cf.Position.Y - halfHeight
+end
+
 local function markDirtyNeighborhood(rec: PieceRecord)
-	local minY = rec.CurrentCF.Position.Y - rec.HalfY - 1.5
+	local minY = pieceBottom(rec.Part.CFrame, rec.Part.Size) - 1.5
 	local span = math.max(1, math.ceil((rec.HalfXZ + 2) / GRID_CELL_SIZE))
 	for dx = -span, span do
 		for dz = -span, span do
@@ -206,25 +212,13 @@ local function clearingDistance(x: number, z: number): number
 	return math.min(dock, compactor, delivery)
 end
 
-local function valleyDistance(x: number, z: number): number
-	local distance = math.huge
-	if z < -16 then
-		local centerX = 17 + 27 * math.sin((-z - 16) * 0.023)
-		distance = math.min(distance, math.abs(x - centerX))
-	end
-	if x < -18 then
-		local centerZ = 14 + 28 * math.sin((-x - 18) * 0.022)
-		distance = math.min(distance, math.abs(z - centerZ))
-	end
-	if z > 41 then
-		local centerX = 5 - 34 * math.sin((z - 41) * 0.022)
-		distance = math.min(distance, math.abs(x - centerX))
-	end
-	return distance * 0.8
-end
-
 local function openGroundDistance(x: number, z: number): number
-	return math.min(clearingDistance(x, z), valleyDistance(x, z) - 6)
+	local hubDistance = clearingDistance(x, z)
+	if z >= -16 then
+		return hubDistance
+	end
+	local valleyX = 17 + 27 * math.sin((-z - 16) * 0.023)
+	return math.min(hubDistance, math.abs(x - valleyX) * 0.8 - 3.25)
 end
 
 local function getYardBounds(): (number, number, number, number)
@@ -282,7 +276,7 @@ local function sampleTargetHeight(x: number, z: number, seed: number, minX: numb
 		return 0
 	end
 
-	local ramp = smoothstep(0, 25, dOpen)
+	local ramp = smoothstep(0, 20, dOpen)
 
 	-- Blend the foothills into the larger peaks without flattening their silhouettes.
 	local peakSum = 0
@@ -360,6 +354,68 @@ local function sampleGroundY(x: number, z: number): number
 	rp.FilterDescendantsInstances = targets
 	local hit = workspace:Raycast(Vector3.new(x, 80, z), Vector3.new(0, -160, 0), rp)
 	return if hit then hit.Position.Y else 0
+end
+
+local function pileQueryParams(model: Model): (RaycastParams, OverlapParams)
+	local targets: { Instance } = { model, workspace.Terrain }
+	local baseplate = workspace:FindFirstChild("Baseplate")
+	if baseplate then
+		table.insert(targets, baseplate)
+	end
+
+	local cast = RaycastParams.new()
+	cast.FilterType = Enum.RaycastFilterType.Include
+	cast.FilterDescendantsInstances = targets
+	cast.RespectCanCollide = true
+
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Include
+	overlap.FilterDescendantsInstances = { model }
+	overlap.RespectCanCollide = true
+	return cast, overlap
+end
+
+local SUPPORT_TOLERANCE = 0.20
+
+local function findSupportDrop(part: BasePart, bottom: number, groundY: number, cast: RaycastParams, overlap: OverlapParams): number
+	local groundGap = bottom - groundY
+	if groundGap <= SUPPORT_TOLERANCE then
+		return 0
+	end
+
+	local pos = part.Position
+	local footContact = workspace:Raycast(Vector3.new(pos.X, bottom + 0.2, pos.Z), Vector3.new(0, -0.35, 0), cast)
+	if footContact and footContact.Instance ~= part then
+		return 0
+	end
+
+	local size = part.Size
+	local width = math.max(0.4, math.min(size.X, size.Z) * Config.COLLAPSE_SUPPORT_WIDTH)
+	local down = Vector3.new(0, -(groundGap + 1), 0)
+	local hit = workspace:Blockcast(CFrame.new(pos.X, bottom - 0.06, pos.Z), Vector3.new(width, 0.08, width), down, cast)
+	local gap = if hit then math.min(groundGap, hit.Distance + 0.10) else groundGap
+	if gap <= SUPPORT_TOLERANCE then
+		return 0
+	end
+
+	-- Casts skip shapes they start inside. Packed junk can already overlap its support.
+	for _, lower in workspace:GetPartsInPart(part, overlap) do
+		if lower ~= part and lower.Position.Y < bottom + 0.4 then
+			return 0
+		end
+	end
+	local contact = workspace:Shapecast(part, -Vector3.yAxis * gap, cast)
+	return if contact and contact.Instance ~= part then math.min(gap, contact.Distance + 0.08) else gap
+end
+
+local function settleSpawnedPiece(part: BasePart, groundY: number, cast: RaycastParams, overlap: OverlapParams): boolean
+	local cf = part.CFrame
+	local gap = findSupportDrop(part, pieceBottom(cf, part.Size), groundY, cast, overlap)
+	if gap <= SUPPORT_TOLERANCE then
+		return false
+	end
+	part.CFrame = cf - Vector3.yAxis * gap
+	return true
 end
 
 local function hideLegacySpawnPads()
@@ -505,10 +561,10 @@ local function damagePlayersUnder(rec: PieceRecord, startBottomY: number, landBo
 	if damage <= 0 then
 		return
 	end
-	local x, z = rec.CurrentCF.Position.X, rec.CurrentCF.Position.Z
+	local x, z = rec.Part.Position.X, rec.Part.Position.Z
 	local reach = rec.HalfXZ + Config.COLLAPSE_HIT_PADDING
 	task.delay(landDelay, function()
-		if rec.Broken then
+		if rec.Broken or not rec.Part.Parent then
 			return
 		end
 		local now = os.clock()
@@ -533,145 +589,110 @@ local function damagePlayersUnder(rec: PieceRecord, startBottomY: number, landBo
 end
 
 local function runCollapsePass(expectedGen: number)
-	collapseScheduled = false
-	if genToken ~= expectedGen or not yardModel then
+	local model = yardModel
+	if genToken ~= expectedGen or not model then
 		return
 	end
 
-	-- Collect unbroken candidates ONLY inside dirty neighborhood cells
+	debug.profilebegin("TrashCollapseCollect")
 	local candidates: { PieceRecord } = {}
-	local remainingDirty: { [number]: number } = {}
-	local checkedSet: { [PieceRecord]: boolean } = {}
-
 	for key, minBrokenY in dirtyCollapseCells do
 		local bucket = spatialGrid[key]
-		if bucket then
-			for _, rec in bucket do
-				if not rec.Broken and rec.Part.Parent and not checkedSet[rec] then
-					if rec.CurrentCF.Position.Y > minBrokenY and (rec.CurrentCF.Position.Y - rec.HalfY) > (rec.GroundY + 0.55) then
-						checkedSet[rec] = true
-						table.insert(candidates, rec)
-					end
-				end
+		if not bucket then
+			continue
+		end
+		for _, rec in bucket do
+			local part = rec.Part
+			if not rec.Broken and part.Parent and not rec.ActiveTween and part.Position.Y > minBrokenY
+				and pieceBottom(part.CFrame, part.Size) > rec.GroundY + SUPPORT_TOLERANCE
+			then
+				table.insert(candidates, rec)
 			end
 		end
 	end
 	table.clear(dirtyCollapseCells)
-
-	if #candidates == 0 then
-		return
-	end
-
 	table.sort(candidates, function(a, b)
-		return a.CurrentCF.Position.Y < b.CurrentCF.Position.Y
+		return a.Part.Position.Y < b.Part.Position.Y
 	end)
+	debug.profileend()
 
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Include
-	local targets: { Instance } = { yardModel :: Instance, workspace.Terrain }
-	local bp = workspace:FindFirstChild("Baseplate")
-	if bp then
-		table.insert(targets, bp)
-	end
-	params.FilterDescendantsInstances = targets
-
-	local maxChecks = Config.YARD_COLLAPSE_MAX_CHECKS_PER_STEP or 55
-	local checksDone = 0
-
-	for i, rec in candidates do
-		if checksDone >= maxChecks then
-			-- Defer remaining pieces to the next quick tick so mass AOE sweeps never spike server frame time
-			for j = i, #candidates do
-				local remRec = candidates[j]
-				local prevMin = remainingDirty[remRec.CellKey]
-				local yBound = remRec.CurrentCF.Position.Y - remRec.HalfY - 1.5
-				if prevMin == nil or yBound < prevMin then
-					remainingDirty[remRec.CellKey] = yBound
-				end
+	local cast, overlap = pileQueryParams(model)
+	local frameStart = os.clock()
+	local checks = 0
+	for _, rec in candidates do
+		while activeFalls >= Config.YARD_COLLAPSE_MAX_ACTIVE_FALLS
+			or checks >= Config.YARD_COLLAPSE_MAX_CHECKS_PER_STEP
+			or (checks > 0 and os.clock() - frameStart >= Config.YARD_COLLAPSE_TIME_BUDGET)
+		do
+			task.wait()
+			if genToken ~= expectedGen then
+				return
 			end
-			break
+			frameStart = os.clock()
+			checks = 0
 		end
-		checksDone += 1
-
 		local part = rec.Part
-		local shown = part.CFrame
-		local hadTween = rec.ActiveTween ~= nil
-		if hadTween then
-			part.CFrame = rec.CurrentCF
-		end
-
-		-- cast a thin box from just under the piece's lowest point, so it can never hit the piece itself
-		-- (CanQuery = false does not hide a part from an Include-filtered shapecast)
-		local cf = rec.CurrentCF
-		local sz = part.Size
-		local halfDown = 0.5 * (math.abs(cf.UpVector.Y) * sz.Y + math.abs(cf.RightVector.Y) * sz.X + math.abs(cf.LookVector.Y) * sz.Z)
-		local w = math.max(0.4, math.min(sz.X, sz.Z) * Config.COLLAPSE_SUPPORT_WIDTH)
-		local castOrigin = CFrame.new(cf.Position - Vector3.new(0, halfDown + 0.1, 0))
-		local hit = workspace:Blockcast(castOrigin, Vector3.new(w, 0.1, w), Vector3.new(0, -64, 0), params)
-		local gap = if hit then hit.Distance else 0
-		if fallGuard and gap > 0.6 then
-			local pos = rec.CurrentCF.Position
-			local startBottom = pos.Y - rec.HalfY
-			local stopY = fallGuard(part, pos.X, pos.Z, rec.HalfXZ, startBottom, startBottom - gap)
-			if stopY then
-				gap = startBottom - stopY
-				CollectionService:AddTag(part, HELD_TAG)
-			elseif CollectionService:HasTag(part, HELD_TAG) then
-				CollectionService:RemoveTag(part, HELD_TAG)
-			end
-		end
-		if gap <= 0.6 then
-			if hadTween then
-				part.CFrame = shown
-			end
+		if rec.Broken or not part.Parent or rec.ActiveTween then
 			continue
 		end
 
-		local nextCF = rec.CurrentCF - Vector3.new(0, gap, 0)
-		rec.CurrentCF = nextCF
+		local startCF = part.CFrame
+		local pos = startCF.Position
+		local startBottom = pieceBottom(startCF, part.Size)
+		checks += 1
+		debug.profilebegin("TrashCollapseSupport")
+		local gap = findSupportDrop(part, startBottom, rec.GroundY, cast, overlap)
+		debug.profileend()
+		if gap <= SUPPORT_TOLERANCE then
+			continue
+		end
+		local stopY = if fallGuard then fallGuard(part, pos.X, pos.Z, rec.HalfXZ, startBottom, startBottom - gap) else nil
+		if stopY then
+			gap = startBottom - stopY
+			CollectionService:AddTag(part, HELD_TAG)
+		else
+			CollectionService:RemoveTag(part, HELD_TAG)
+		end
+		if gap <= SUPPORT_TOLERANCE then
+			continue
+		end
+
+		local nextCF = startCF - Vector3.yAxis * gap
 		rec.FallEpoch += 1
-		if hadTween then
-			part.CFrame = shown
-		end
 		part:SetAttribute("FallEpoch", rec.FallEpoch)
-		if rec.ActiveTween then
-			rec.ActiveTween:Cancel()
-		end
+
 		local dur = math.clamp(
 			math.sqrt(2 * gap / 48),
 			Config.COLLAPSE_GRAVITY_DURATION_MIN,
 			Config.COLLAPSE_GRAVITY_DURATION_MAX
 		)
-		local tw = TweenService:Create(part, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = nextCF })
-		rec.ActiveTween = tw
-		tw:Play()
-		local landBottom = nextCF.Position.Y - rec.HalfY
-		damagePlayersUnder(rec, landBottom + gap, landBottom, dur)
-
-		-- Propagate dirty state upward to neighbors if this piece dropped
-		local span = math.max(1, math.ceil((rec.HalfXZ + 2) / GRID_CELL_SIZE))
-		local oldBottom = rec.CurrentCF.Position.Y + gap - rec.HalfY - 1.5
-		for dx = -span, span do
-			for dz = -span, span do
-				local nKey = packCellKey(rec.CellX + dx, rec.CellZ + dz)
-				local prevMin = remainingDirty[nKey]
-				if prevMin == nil or oldBottom < prevMin then
-					remainingDirty[nKey] = oldBottom
-				end
+		local tween = TweenService:Create(part, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { CFrame = nextCF })
+		rec.ActiveTween = tween
+		activeFalls += 1
+		tween.Completed:Once(function(state)
+			if genToken ~= expectedGen then
+				return
 			end
-		end
+			activeFalls -= 1
+			if rec.ActiveTween ~= tween then
+				return
+			end
+			rec.ActiveTween = nil
+			if state == Enum.PlaybackState.Completed and not rec.Broken and part.Parent then
+				markDirtyNeighborhood(rec)
+				scheduleCollapse()
+			end
+		end)
+		tween:Play()
+		damagePlayersUnder(rec, startBottom, startBottom - gap, dur)
 	end
 
-	if next(remainingDirty) ~= nil then
-		for k, v in remainingDirty do
-			local cur = dirtyCollapseCells[k]
-			if cur == nil or v < cur then
-				dirtyCollapseCells[k] = v
-			end
-		end
+	collapseScheduled = false
+	if next(dirtyCollapseCells) then
 		scheduleCollapse()
 	end
 end
+
 
 scheduleCollapse = function()
 	if collapseScheduled then
@@ -930,6 +951,7 @@ end
 function TrashService.ClearYard()
 	genToken += 1
 	collapseScheduled = false
+	activeFalls = 0
 	for _, rec in piecesList do
 		if rec.ActiveTween then
 			rec.ActiveTween:Cancel()
@@ -1013,7 +1035,6 @@ local function initPieceInstance(
 		GroundY = groundY,
 		HalfXZ = halfXZ,
 		HalfY = halfY,
-		CurrentCF = piece.CFrame,
 		CellKey = packCellKey(cx, cz),
 		CellX = cx,
 		CellZ = cz,
@@ -1027,7 +1048,43 @@ local function initPieceInstance(
 	return rec
 end
 
-local function registerStudioModel(model: Model, hpScale: number?): number
+local function settleYard(expectedGen: number, cast: RaycastParams, overlap: OverlapParams)
+	local pending: { PieceRecord } = {}
+	local bottomByPiece: { [PieceRecord]: number } = {}
+	for _, rec in piecesList do
+		local bottom = pieceBottom(rec.Part.CFrame, rec.Part.Size)
+		if bottom > rec.GroundY + SUPPORT_TOLERANCE then
+			bottomByPiece[rec] = bottom
+			table.insert(pending, rec)
+		end
+	end
+	-- A moved support can expose another overhang on the next pass.
+	for _ = 1, 4 do
+		table.sort(pending, function(a, b)
+			return bottomByPiece[a] < bottomByPiece[b]
+		end)
+		local moved = false
+		for index, rec in pending do
+			if RunService:IsRunning() and index % Config.YARD_COLLAPSE_MAX_CHECKS_PER_STEP == 0 then
+				task.wait()
+				if genToken ~= expectedGen then
+					return
+				end
+			end
+			if not rec.Broken and rec.Part.Parent and not rec.ActiveTween
+				and settleSpawnedPiece(rec.Part, rec.GroundY, cast, overlap)
+			then
+				bottomByPiece[rec] = pieceBottom(rec.Part.CFrame, rec.Part.Size)
+				moved = true
+			end
+		end
+		if not moved then
+			break
+		end
+	end
+end
+
+local function registerStudioModel(model: Model, hpScale: number?)
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") and desc.Transparency < 0.99 then
 			local gy = sampleGroundY(desc.Position.X, desc.Position.Z)
@@ -1036,10 +1093,6 @@ local function registerStudioModel(model: Model, hpScale: number?): number
 			initPieceInstance(desc, layer, gy, "MetalStrata", hpScale)
 		end
 	end
-
-	totalYardPieces = #piecesList
-	brokenYardPieces = 0
-	return totalYardPieces
 end
 
 local function ensureTrashFolder(): Folder
@@ -1059,6 +1112,7 @@ end
 
 function TrashService.SpawnFullYardMountains(roundNum: number?): number
 	TrashService.ClearYard()
+	local token = genToken
 	local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum or 1)
 	local folder = ensureTrashFolder()
 
@@ -1067,7 +1121,14 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		local clone = studioTemplateModel:Clone()
 		clone.Parent = folder
 		yardModel = clone
-		return registerStudioModel(clone, roundSpec.HpScale)
+		registerStudioModel(clone, roundSpec.HpScale)
+		local cast, overlap = pileQueryParams(clone)
+		settleYard(token, cast, overlap)
+		if genToken ~= token then
+			return 0
+		end
+		totalYardPieces = #piecesList
+		return totalYardPieces
 	end
 
 	local protos = loadPrototypes()
@@ -1076,7 +1137,6 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		return 0
 	end
 
-	local token = genToken
 	local model = Instance.new("Model")
 	model.Name = "JunkYardMountains"
 	model.Parent = folder
@@ -1101,14 +1161,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		end
 	end
 
-	local surfaceRP = RaycastParams.new()
-	surfaceRP.FilterType = Enum.RaycastFilterType.Include
-	local surfaceTargets: { Instance } = { model, workspace.Terrain }
-	local bp = workspace:FindFirstChild("Baseplate")
-	if bp then
-		table.insert(surfaceTargets, bp)
-	end
-	surfaceRP.FilterDescendantsInstances = surfaceTargets
+	local surfaceRP, surfaceOverlap = pileQueryParams(model)
 
 	local function sampleSurfaceY(x: number, z: number): (number, number)
 		local floorY = sampleGroundY(x, z)
@@ -1262,6 +1315,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 				)
 				piece.Parent = model
 
+				settleSpawnedPiece(piece, floorY, surfaceRP, surfaceOverlap)
 				initPieceInstance(piece, layerIdx, floorY, biome, roundSpec.HpScale)
 				maybeYield()
 			end
@@ -1329,10 +1383,16 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		)
 		piece.Parent = model
 
+		settleSpawnedPiece(piece, floorY, surfaceRP, surfaceOverlap)
 		initPieceInstance(piece, 7, floorY, biome, roundSpec.HpScale)
 		maybeYield()
 	end
 
+	-- Recheck the assembled pile from the ground up once all neighboring pieces are present.
+	settleYard(token, surfaceRP, surfaceOverlap)
+	if genToken ~= token then
+		return 0
+	end
 	totalYardPieces = #piecesList
 	brokenYardPieces = 0
 
