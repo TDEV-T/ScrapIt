@@ -48,17 +48,11 @@ function ClassService.Init()
 		local alreadyOwned = (pickedId == "Fighter") or (player:GetAttribute("Class_" .. pickedId) == true)
 		local skillAttr = "ClassSkill_" .. pickedId
 		local curSkill = (player:GetAttribute(skillAttr) :: number?) or 1
-		local nextSkill = curSkill
 		local refund = 0
-
 		if alreadyOwned then
-			if curSkill < LobbyConfig.MAX_CLASS_SKILL_LEVEL then
-				nextSkill = curSkill + 1
-				player:SetAttribute(skillAttr, nextSkill)
-				refund = LobbyConfig.DUPLICATE_SCRAP_REFUND
-			else
-				-- Extra scrap refund when duplicate drops on an already-maxed class
-				refund = LobbyConfig.DUPLICATE_SCRAP_REFUND + 15
+			refund = LobbyConfig.DUPLICATE_SCRAP_REFUND
+			if curSkill >= LobbyConfig.MAX_CLASS_SKILL_LEVEL then
+				refund += 15
 			end
 			remainingScrap += refund
 		else
@@ -74,7 +68,7 @@ function ClassService.Init()
 		Network.ClassRolled.sendTo({
 			ClassId = pickedId,
 			IsNew = not alreadyOwned,
-			SkillLevel = nextSkill,
+			SkillLevel = if alreadyOwned then curSkill else 1,
 			RefundScrap = refund,
 		}, player)
 	end)

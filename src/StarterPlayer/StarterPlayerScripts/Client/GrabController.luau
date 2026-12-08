@@ -21,7 +21,7 @@ local localPlayer = Players.LocalPlayer
 local GrabController = {}
 
 export type LookContext = {
-	Kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "CompactorFar" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | "None",
+	Kind: "TrashCube" | "GridStation" | "Compactor" | "CompactorFar" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | "None",
 	Target: Instance?,
 }
 
@@ -36,7 +36,6 @@ local touchStartTime = 0
 
 -- Rapid hold state
 local holdingFeed = false
-local holdingCollect = false
 local holdingGridPlace = false
 local holdingPunch = false
 local mobilePunchHeld = false
@@ -45,6 +44,9 @@ local mobilePunchHeld = false
 local pickupStreak = 0
 local lastPickupAt = 0
 local lastPickupSfxAt = 0
+local scrapPickupSent = setmetatable({} :: { [BasePart]: number }, { __mode = "k" })
+local scrapQuery = OverlapParams.new()
+scrapQuery.FilterType = Enum.RaycastFilterType.Include
 local lastBagWarnAt = 0
 
 local function warnBagFull(msg: string)
@@ -128,21 +130,17 @@ local function buildInteractRayParams(): RaycastParams
 			table.insert(excludes, vm)
 		end
 	end
+	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
+	if scrapFolder then
+		table.insert(excludes, scrapFolder)
+	end
 	params.FilterDescendantsInstances = excludes
 	return params
 end
 
-local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | nil, Instance?)
+local function classifyInteractable(inst: Instance?): ("TrashCube" | "GridStation" | "Compactor" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | nil, Instance?)
 	if not inst then
 		return nil, nil
-	end
-
-	local scrapCandidate: BasePart? = if inst:IsA("BasePart") and CollectionService:HasTag(inst, "ScrapItem")
-		then inst
-		elseif inst.Parent and inst.Parent:IsA("BasePart") and CollectionService:HasTag(inst.Parent, "ScrapItem") then inst.Parent
-		else nil
-	if scrapCandidate and not scrapCandidate:GetAttribute("Claimed") then
-		return "Scrap", scrapCandidate
 	end
 
 	local cubeCandidate: BasePart? = if inst:IsA("BasePart") and CollectionService:HasTag(inst, "TrashCube")
@@ -185,7 +183,7 @@ local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "
 	return nil, nil
 end
 
-function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | nil, Instance?)
+function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("TrashCube" | "GridStation" | "Compactor" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | nil, Instance?)
 	local params = buildInteractRayParams()
 	local unitDir = direction.Unit
 	local interactRange = UpgradeConfig.GetPlayerStats(localPlayer).InteractRange
@@ -238,9 +236,7 @@ function GrabController.GetLookContext(): LookContext
 	end
 
 	local kind, target = GrabController.FindInteractableAlongRay(cam.CFrame.Position, cam.CFrame.LookVector)
-	if kind == "Scrap" and target then
-		return { Kind = "Scrap", Target = target }
-	elseif kind == "TrashCube" and target then
+	if kind == "TrashCube" and target then
 		return { Kind = "TrashCube", Target = target }
 	elseif kind == "UpgradeComputer" and target then
 		return { Kind = "UpgradeComputer", Target = target }
@@ -280,7 +276,7 @@ local function clearHoverHighlight()
 	hoveredTarget = nil
 end
 
-local function setHoverHighlight(target: Instance?, kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "None")
+local function setHoverHighlight(target: Instance?, kind: "TrashCube" | "GridStation" | "Compactor" | "None")
 	if hoveredTarget == target then
 		return
 	end
@@ -292,13 +288,7 @@ local function setHoverHighlight(target: Instance?, kind: "Scrap" | "TrashCube" 
 	hoveredTarget = target
 	local hl = Instance.new("Highlight")
 	hl.Name = "LookHoverHighlight"
-	if kind == "Scrap" then
-		hl.FillColor = Color3.fromRGB(255, 220, 90)
-		hl.FillTransparency = 0.45
-		hl.OutlineColor = Color3.fromRGB(255, 245, 160)
-		hl.OutlineTransparency = 0.6
-		hl.DepthMode = Enum.HighlightDepthMode.Occluded
-	elseif kind == "TrashCube" then
+	if kind == "TrashCube" then
 		hl.FillColor = Color3.fromRGB(85, 220, 255)
 		hl.FillTransparency = 0.45
 		hl.OutlineColor = Color3.fromRGB(165, 245, 255)
@@ -425,28 +415,14 @@ function GrabController.TryFeedCompactor()
 	end
 end
 
-local function collectScrapPart(part: BasePart, silentFull: boolean?)
-	if part:GetAttribute("Claimed") or part:GetAttribute("ClientClaimed") then
-		return
-	end
-	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
-	local maxScrap = UpgradeConfig.GetPlayerStats(localPlayer).MaxScrap
-	if scrapCount >= maxScrap then
-		if not silentFull then
-			warnBagFull("SCRAP BAG FULL! Toss Scrap in Compactor!")
-		end
-		return
-	end
+local function requestScrapPickup(part: BasePart, now: number)
 	local scrapId = part:GetAttribute("ScrapId")
 	if typeof(scrapId) ~= "string" then
 		return
 	end
-
-	part:SetAttribute("ClientClaimed", true)
-	clearHoverHighlight()
+	scrapPickupSent[part] = now
 	animateMagnetPickup(part)
 
-	local now = os.clock()
 	if now - lastPickupAt <= 1.4 then
 		pickupStreak = math.min(6, pickupStreak + 1)
 	else
@@ -494,10 +470,7 @@ end
 function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir: Vector3?)
 	if customOrigin and customDir then
 		local kind, target = GrabController.FindInteractableAlongRay(customOrigin, customDir)
-		if kind == "Scrap" and target and target:IsA("BasePart") then
-			collectScrapPart(target)
-			return
-		elseif kind == "TrashCube" and target and target:IsA("BasePart") then
+		if kind == "TrashCube" and target and target:IsA("BasePart") then
 			collectCubePart(target)
 			return
 		elseif kind == "GridStation" and ((localPlayer:GetAttribute("Cubes") :: number?) or 0) > 0 then
@@ -523,9 +496,7 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 	end
 
 	local ctx = GrabController.GetLookContext()
-	if ctx.Kind == "Scrap" and ctx.Target and ctx.Target:IsA("BasePart") then
-		collectScrapPart(ctx.Target)
-	elseif ctx.Kind == "TrashCube" and ctx.Target and ctx.Target:IsA("BasePart") then
+	if ctx.Kind == "TrashCube" and ctx.Target and ctx.Target:IsA("BasePart") then
 		collectCubePart(ctx.Target)
 	elseif ctx.Kind == "GridStation" then
 		placeCubeOnGrid()
@@ -542,102 +513,51 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 	end
 end
 
-local function collectNearbyScrap(radius: number, maxCount: number, now: number, silentFull: boolean)
+local function collectNearbyScrap(now: number)
+	if localPlayer:GetAttribute("DataLoaded") ~= true then
+		return
+	end
 	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-	local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
-	if scrapCount >= stats.MaxScrap then
-		if not silentFull then
-			warnBagFull("SCRAP BAG FULL! Toss Scrap in Compactor!")
-		end
+	local free = stats.MaxScrap - ((localPlayer:GetAttribute("Scrap") :: number?) or 0)
+	if free <= 0 then
 		return
 	end
 
-	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
-	if not root or not scrapFolder then
+	if not root or not humanoid or humanoid.Health <= 0 or not scrapFolder then
 		return
 	end
 
+	local radius = math.max(stats.MagnetRadius, stats.PullOnBreakRadius)
 	local maxDistSq = radius * radius
 	local serverNow = workspace:GetServerTimeNow()
 	local candidates: { { part: BasePart, d2: number } } = {}
-	for _, child in scrapFolder:GetChildren() do
-		if child:IsA("BasePart") and not child:GetAttribute("Claimed") and not child:GetAttribute("ClientClaimed") then
-			local blockedUntil = child:GetAttribute("PickupBlockedUntil")
-			if typeof(blockedUntil) ~= "number" or serverNow >= blockedUntil then
-				local delta = child.Position - root.Position
-				local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-				if d2 <= maxDistSq then
-					table.insert(candidates, { part = child, d2 = d2 })
-				end
+	scrapQuery.FilterDescendantsInstances = { scrapFolder }
+	for _, part in workspace:GetPartBoundsInRadius(root.Position, radius, scrapQuery) do
+		local sentAt = scrapPickupSent[part]
+		local blockedUntil = (part:GetAttribute("PickupBlockedUntil") :: number?) or 0
+		if not part:GetAttribute("Claimed") and (not sentAt or now - sentAt >= 0.45) and serverNow >= blockedUntil then
+			local delta = part.Position - root.Position
+			local d2 = delta:Dot(delta)
+			if d2 <= maxDistSq then
+				table.insert(candidates, { part = part, d2 = d2 })
 			end
 		end
-	end
-
-	if #candidates == 0 then
-		return
 	end
 	table.sort(candidates, function(a, b)
 		return a.d2 < b.d2
 	end)
 
-	local limit = math.min(maxCount, stats.MaxScrap - scrapCount, #candidates)
-	for i = 1, limit do
-		collectScrapPart(candidates[i].part, silentFull)
-	end
-end
-
-function GrabController.HasNearbyScrap(): boolean
-	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
-	if not root or not scrapFolder then
-		return false
-	end
-
-	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-	local radius = math.max(stats.InteractRange, 14)
-	local maxDistSq = radius * radius
-	local serverNow = workspace:GetServerTimeNow()
-
-	for _, child in scrapFolder:GetChildren() do
-		if child:IsA("BasePart") and not child:GetAttribute("Claimed") and not child:GetAttribute("ClientClaimed") then
-			local blockedUntil = child:GetAttribute("PickupBlockedUntil")
-			if typeof(blockedUntil) ~= "number" or serverNow >= blockedUntil then
-				local delta = child.Position - root.Position
-				if (delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z) <= maxDistSq then
-					return true
-				end
-			end
+	for _, candidate in candidates do
+		requestScrapPickup(candidate.part, now)
+		free -= math.max(1, (candidate.part:GetAttribute("ScrapValue") :: number?) or 1)
+		if free <= 0 then
+			break
 		end
 	end
-	return false
-end
-
-function GrabController.HasNearbyScrap(radius: number?): boolean
-	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
-	if not root or not scrapFolder then
-		return false
-	end
-
-	local range = radius or math.max(UpgradeConfig.GetPlayerStats(localPlayer).InteractRange, 14)
-	local maxDistSq = range * range
-	local serverNow = workspace:GetServerTimeNow()
-	for _, child in scrapFolder:GetChildren() do
-		if child:IsA("BasePart") and not child:GetAttribute("Claimed") and not child:GetAttribute("ClientClaimed") then
-			local blockedUntil = child:GetAttribute("PickupBlockedUntil")
-			if typeof(blockedUntil) ~= "number" or serverNow >= blockedUntil then
-				local delta = child.Position - root.Position
-				if delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z <= maxDistSq then
-					return true
-				end
-			end
-		end
-	end
-	return false
 end
 
 function GrabController.SetMobilePunchHolding(holding: boolean)
@@ -656,39 +576,15 @@ function GrabController.SetMobilePunchHolding(holding: boolean)
 end
 
 function GrabController.SetMobileActionHolding(holding: boolean)
-	if not holding then
-		holdingFeed = false
-		holdingCollect = false
-		holdingGridPlace = false
+	holdingFeed = false
+	holdingGridPlace = false
+	if not holding or localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
 		return
 	end
-	if localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
-		holdingFeed = false
-		holdingCollect = false
-		holdingGridPlace = false
-		return
-	end
-
 	local ctx = GrabController.GetLookContext()
-	if ctx.Kind == "Compactor" then
-		holdingFeed = true
-		holdingCollect = false
-		holdingGridPlace = false
-	elseif ctx.Kind == "GridStation" then
-		holdingGridPlace = true
-		holdingFeed = false
-		holdingCollect = false
-	elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "UpgradeComputer" and ctx.Kind ~= "ContractBoard" then
-		holdingCollect = true
-		holdingFeed = false
-		holdingGridPlace = false
-	end
-
+	holdingFeed = ctx.Kind == "Compactor"
+	holdingGridPlace = ctx.Kind == "GridStation"
 	GrabController.PerformContextInteract()
-	if holdingCollect then
-		local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-		collectNearbyScrap(math.max(stats.InteractRange, 14), 2, os.clock(), false)
-	end
 end
 
 function GrabController.Init()
@@ -696,7 +592,6 @@ function GrabController.Init()
 		if localPlayer:GetAttribute("CursorFree") then
 			holdingPunch = false
 			holdingFeed = false
-			holdingCollect = false
 			holdingGridPlace = false
 			mobilePunchHeld = false
 			PunchController.ResetPunchHold()
@@ -706,7 +601,6 @@ function GrabController.Init()
 		if localPlayer:GetAttribute("ShopOpen") then
 			holdingPunch = false
 			holdingFeed = false
-			holdingCollect = false
 			holdingGridPlace = false
 			mobilePunchHeld = false
 			PunchController.ResetPunchHold()
@@ -730,14 +624,8 @@ function GrabController.Init()
 				holdingFeed = true
 			elseif ctx.Kind == "GridStation" then
 				holdingGridPlace = true
-			elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "UpgradeComputer" and ctx.Kind ~= "ContractBoard" then
-				holdingCollect = true
 			end
 			GrabController.PerformContextInteract()
-			if holdingCollect then
-				local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-				collectNearbyScrap(math.max(stats.InteractRange, 14), 2, os.clock(), false)
-			end
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			if input.UserInputType == Enum.UserInputType.MouseButton2 and localPlayer:GetAttribute("CursorFree") then
 				return
@@ -759,7 +647,6 @@ function GrabController.Init()
 			PunchController.ResetPunchHold()
 		elseif input.KeyCode == Enum.KeyCode.E then
 			holdingFeed = false
-			holdingCollect = false
 			holdingGridPlace = false
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			holdingFeed = false
@@ -777,9 +664,7 @@ function GrabController.Init()
 
 				local screenRay = cam:ViewportPointToRay(endPos.X, endPos.Y)
 				local kind, target = GrabController.FindInteractableAlongRay(screenRay.Origin, screenRay.Direction)
-				if kind == "Scrap" and target and target:IsA("BasePart") then
-					collectScrapPart(target)
-				elseif kind == "TrashCube" and target and target:IsA("BasePart") then
+				if kind == "TrashCube" and target and target:IsA("BasePart") then
 					collectCubePart(target)
 				elseif kind == "GridStation" and ((localPlayer:GetAttribute("Cubes") :: number?) or 0) > 0 then
 					placeCubeOnGrid()
@@ -803,16 +688,19 @@ function GrabController.Init()
 	UserInputService.WindowFocusReleased:Connect(function()
 		holdingPunch = false
 		holdingFeed = false
-		holdingCollect = false
 		holdingGridPlace = false
 		mobilePunchHeld = false
 		PunchController.ResetPunchHold()
 	end)
 
 	local lastVacuumAt = 0
-	local lastHoldCollectAt = 0
 	local lastGridPlaceAt = 0
 	RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		if now - lastVacuumAt >= 0.10 then
+			lastVacuumAt = now
+			collectNearbyScrap(now)
+		end
 		if localPlayer:GetAttribute("ShopOpen") then
 			return
 		end
@@ -836,30 +724,11 @@ function GrabController.Init()
 			end
 		end
 
-		local now = os.clock()
 		if holdingGridPlace and now - lastGridPlaceAt >= 0.13 then
 			local ctx = GrabController.GetLookContext()
 			if ctx.Kind == "GridStation" then
 				lastGridPlaceAt = now
 				placeCubeOnGrid()
-			end
-		end
-
-		if holdingCollect and now - lastHoldCollectAt >= 0.075 then
-			lastHoldCollectAt = now
-			local ctx = GrabController.GetLookContext()
-			if ctx.Kind ~= "Compactor" and ctx.Kind ~= "PowerDock" and ctx.Kind ~= "UpgradeComputer" and ctx.Kind ~= "ContractBoard" and ctx.Kind ~= "GridStation" then
-				local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-				collectNearbyScrap(math.max(stats.InteractRange, 14), 3, now, true)
-			end
-		end
-
-		if now - lastVacuumAt >= 0.10 then
-			lastVacuumAt = now
-			local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-			local autoRad = math.max(stats.MagnetRadius, stats.PullOnBreakRadius)
-			if autoRad > 0 then
-				collectNearbyScrap(autoRad, stats.MaxScrap, now, true)
 			end
 		end
 	end)

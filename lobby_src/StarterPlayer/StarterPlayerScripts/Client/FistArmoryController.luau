@@ -1066,12 +1066,13 @@ return function(props: ArmoryProps): Frame
 					ZIndex = 17,
 				}),
 				create("Frame")({
+					Name = "PassCards",
 					LayoutOrder = 2,
-					Size = UDim2.new(1, -4, 0, 232),
+					Size = UDim2.new(1, -4, 0, math.ceil(#passCards / 2) * 120),
 					BackgroundTransparency = 1,
 					ZIndex = 17,
 					create("UIGridLayout")({
-						CellSize = UDim2.fromOffset(358, 110),
+						CellSize = UDim2.fromOffset(338, 110),
 						CellPadding = UDim2.fromOffset(10, 10),
 						SortOrder = Enum.SortOrder.LayoutOrder,
 					}),
@@ -1090,12 +1091,13 @@ return function(props: ArmoryProps): Frame
 					ZIndex = 17,
 				}),
 				create("Frame")({
+					Name = "SupplyCards",
 					LayoutOrder = 12,
-					Size = UDim2.new(1, -4, 0, 146),
+					Size = UDim2.new(1, -4, 0, math.ceil(#supplyCards / 3) * 148),
 					BackgroundTransparency = 1,
 					ZIndex = 17,
 					create("UIGridLayout")({
-						CellSize = UDim2.fromOffset(235, 140),
+						CellSize = UDim2.fromOffset(220, 140),
 						CellPadding = UDim2.fromOffset(10, 8),
 						SortOrder = Enum.SortOrder.LayoutOrder,
 					}),

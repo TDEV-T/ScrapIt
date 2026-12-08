@@ -731,18 +731,7 @@ function HUDController.Init()
 				end
 			end
 
-			if ctx.Kind == "Scrap" then
-				local mut = if ctx.Target then (ctx.Target:GetAttribute("Mutation") :: string?) else nil
-				local mDef = if mut and mut ~= "None" then ScrapLoopMath.MUTATION_DEFS[mut :: ScrapLoopMath.MutationId] else nil
-				local col = if mDef then Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3]) else C.Bright
-				local text = if mDef
-					then string.format("> [%s] %s", mDef.DisplayName, if isTouch then "กดค้างเพื่อเก็บ" else "[E ค้าง] ดูดเก็บ")
-					elseif isTouch then "> กดปุ่มค้างเพื่อเก็บ Scrap"
-					else "> [E ค้าง] ดูดเก็บ Scrap รอบตัว"
-				pushTarget("Scrap:" .. tostring(ctx.Target), text, col, col, if mDef then 320 else 276, false, 1, 10, col)
-				pushAction(showTouchAction, "SCRAP", VideTheme.Icons.Scrap, col)
-				return
-			elseif ctx.Kind == "TrashCube" then
+			if ctx.Kind == "TrashCube" then
 				local cMut = if ctx.Target then (ctx.Target:GetAttribute("CubeMutDisplay") :: string?) else nil
 				local cMult = if ctx.Target then (ctx.Target:GetAttribute("CubeMutMult") :: number?) else nil
 				local hasMut = typeof(cMut) == "string" and cMut ~= "NORMAL" and cMut ~= "None"
@@ -794,19 +783,7 @@ function HUDController.Init()
 				return
 			end
 
-			local nearbyScrapReady = false
-			if showTouchAction then
-				local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
-				local maxScrap = UpgradeConfig.GetPlayerStats(localPlayer).MaxScrap
-				if scrapCount < maxScrap and GrabController.HasNearbyScrap() then
-					nearbyScrapReady = true
-				end
-			end
-			if nearbyScrapReady then
-				pushAction(true, "GRAB", VideTheme.Icons.Scrap, C.Bright)
-			else
-				pushAction(false, "GRAB", VideTheme.Icons.Scrap, C.Bright)
-			end
+			pushAction(false, "", VideTheme.Icons.Scrap, C.Bright)
 
 			local hoveredTrash = PunchController.GetHoveredTrash()
 			if hoveredTrash then

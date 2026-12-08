@@ -192,7 +192,7 @@ local function markDirtyNeighborhood(rec: PieceRecord)
 	end
 end
 
--- Rectangles covering PowerDock + ExtractionZone + Spawn + HubPlazaFloor + Compactor + CubeDeliveryStation + Signs
+-- Keep the hub pads and the approaches to both stations clear of the piles.
 local function rectSignedDistance(x: number, z: number, minX: number, maxX: number, minZ: number, maxZ: number): number
 	local dx = math.max(minX - x, 0, x - maxX)
 	local dz = math.max(minZ - z, 0, z - maxZ)
@@ -200,16 +200,31 @@ local function rectSignedDistance(x: number, z: number, minX: number, maxX: numb
 end
 
 local function clearingDistance(x: number, z: number): number
-	-- Zone A: PowerDock + ExtractionZone + SpawnLocation + SignJunk
-	local dA = rectSignedDistance(x, z, -38, 20, -68, -24)
-	-- Zone B: HubPlazaFloor + Compactor + CubeDeliveryStation + SignCrush + SignSell
-	local dB = rectSignedDistance(x, z, -14, 58, -56, 37)
-	return math.min(dA, dB)
+	local dock = rectSignedDistance(x, z, -19, 25, -17, 26)
+	local compactor = rectSignedDistance(x, z, 17, 43, -10, 21)
+	local delivery = rectSignedDistance(x, z, -9, 17, 18, 44)
+	return math.min(dock, compactor, delivery)
 end
 
-local function isClearingOrStationXZ(x: number, z: number, pad: number?): boolean
-	local p = pad or 0
-	return clearingDistance(x, z) <= p
+local function valleyDistance(x: number, z: number): number
+	local distance = math.huge
+	if z < -16 then
+		local centerX = 17 + 27 * math.sin((-z - 16) * 0.023)
+		distance = math.min(distance, math.abs(x - centerX))
+	end
+	if x < -18 then
+		local centerZ = 14 + 28 * math.sin((-x - 18) * 0.022)
+		distance = math.min(distance, math.abs(z - centerZ))
+	end
+	if z > 41 then
+		local centerX = 5 - 34 * math.sin((z - 41) * 0.022)
+		distance = math.min(distance, math.abs(x - centerX))
+	end
+	return distance * 0.8
+end
+
+local function openGroundDistance(x: number, z: number): number
+	return math.min(clearingDistance(x, z), valleyDistance(x, z) - 6)
 end
 
 local function getYardBounds(): (number, number, number, number)
@@ -251,22 +266,25 @@ local function smoothstep(edge0: number, edge1: number, val: number): number
 end
 
 local MOUNTAIN_PEAKS = {
-	{ x = -132, z = -142, height = 58, radius = 108 },
-	{ x = -135, z = 118, height = 64, radius = 114 },
-	{ x = 132, z = 122, height = 66, radius = 116 },
-	{ x = 138, z = -135, height = 54, radius = 100 },
-	{ x = 0, z = 144, height = 50, radius = 98 },
+	{ x = -26, z = -49, height = 96, radius = 74 },
+	{ x = 65, z = -51, height = 92, radius = 69 },
+	{ x = -57, z = 38, height = 84, radius = 68 },
+	{ x = 72, z = 37, height = 89, radius = 70 },
+	{ x = -104, z = -108, height = 112, radius = 112 },
+	{ x = 109, z = -112, height = 108, radius = 100 },
+	{ x = -91, z = 113, height = 110, radius = 104 },
+	{ x = 77, z = 113, height = 114, radius = 99 },
 }
 
 local function sampleTargetHeight(x: number, z: number, seed: number, minX: number, maxX: number, minZ: number, maxZ: number): number
-	local dClear = clearingDistance(x, z)
-	if dClear <= 0 then
+	local dOpen = openGroundDistance(x, z)
+	if dOpen <= 0 then
 		return 0
 	end
 
-	local ramp = smoothstep(0, 30, dClear)
+	local ramp = smoothstep(0, 25, dOpen)
 
-	-- 5 massive dominant peaks so the yard forms towering mountains with valleys between
+	-- Blend the foothills into the larger peaks without flattening their silhouettes.
 	local peakSum = 0
 	for _, pk in MOUNTAIN_PEAKS do
 		local dx = x - pk.x
@@ -289,7 +307,7 @@ local function sampleTargetHeight(x: number, z: number, seed: number, minX: numb
 
 	local baseTerrain = 3.0 + hills * 14.0 + ridge * ridge * 15.0 + detail * 5.0 + edgeBoost * 16.0
 	local mountainH = math.max(baseTerrain, peakSum + hills * 10.0 + detail * 5.0)
-	return math.clamp(1.6 + mountainH * ramp, 1.6, 76.0)
+	return math.clamp(1.6 + mountainH * ramp, 1.6, 128.0)
 end
 
 local function sampleSlopeNormal(x: number, z: number, seed: number, minX: number, maxX: number, minZ: number, maxZ: number): Vector3
@@ -1065,6 +1083,13 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 	yardModel = model
 
 	local minX, maxX, minZ, maxZ = getYardBounds()
+	local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
+	local spawnPosition = if spawn then spawn.Position else Vector3.new(3.4, 0, 5)
+	local function isStarterArea(x: number, z: number): boolean
+		local dx, dz = x - spawnPosition.X, z - spawnPosition.Z
+		return dx * dx + dz * dz <= 65 * 65
+	end
+
 	local rng = Random.new(math.floor(os.clock() * 1000))
 	local noiseSeed = rng:NextNumber(10, 500)
 	local spawnedCount = 0
@@ -1087,7 +1112,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 
 	local function sampleSurfaceY(x: number, z: number): (number, number)
 		local floorY = sampleGroundY(x, z)
-		local hit = workspace:Raycast(Vector3.new(x, 110, z), Vector3.new(0, -140, 0), surfaceRP)
+		local hit = workspace:Raycast(Vector3.new(x, 155, z), Vector3.new(0, -190, 0), surfaceRP)
 		return (if hit then math.max(floorY, hit.Position.Y) else floorY), floorY
 	end
 
@@ -1164,7 +1189,8 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		slopeBlend: number,
 		maxTilt: number,
 		sinkFactor: number,
-		isCoreLayer: boolean
+		isCoreLayer: boolean,
+		starterOnly: boolean?
 	)
 		for gx = minX + 5 + offset, maxX - 5, step do
 			for gz = minZ + 5 + offset, maxZ - 5, step do
@@ -1174,25 +1200,37 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 
 				local px = math.clamp(gx + rng:NextNumber(-step * 0.36, step * 0.36), minX + 3, maxX - 3)
 				local pz = math.clamp(gz + rng:NextNumber(-step * 0.36, step * 0.36), minZ + 3, maxZ - 3)
+				local nearSpawn = isStarterArea(px, pz)
+				local dOpen = openGroundDistance(px, pz)
+				if dOpen <= 2.5 or (starterOnly and (not nearSpawn or dOpen > 18)) then
+					continue
+				end
 				local targetH = sampleTargetHeight(px, pz, noiseSeed, minX, maxX, minZ, maxZ)
-				if targetH < minRequiredH or isClearingOrStationXZ(px, pz, 2.5) then
+				if targetH < minRequiredH then
 					continue
 				end
 
 				local biome = sampleBiome(px, pz, noiseSeed)
-				local tierKey = pickBiomeTier(biome, targetH, layerIdx, rng:NextNumber())
+				local roll = rng:NextNumber()
+				local tierKey = if nearSpawn
+					then (if roll < (if starterOnly then 0.7 else 0.4) then "Tier1" else "Tier2")
+					else pickBiomeTier(biome, targetH, layerIdx, roll)
 				local proto = pickPrototype(rng, tierKey, protos)
 				if not proto then
 					continue
 				end
 
 				local size = computeMoundPieceSize(rng, proto.Name, proto.Size, isCoreLayer)
+				if starterOnly then
+					size *= math.min(1, 6 / size.Magnitude)
+				end
 				local halfXZ = math.max(size.X, size.Z) * 0.45
 				local halfY = size.Y * 0.5
+				local boundsRadius = size.Magnitude * 0.5
 
-				local clampedX = math.clamp(px, minX + halfXZ, maxX - halfXZ)
-				local clampedZ = math.clamp(pz, minZ + halfXZ, maxZ - halfXZ)
-				if isClearingOrStationXZ(clampedX, clampedZ, halfXZ + 1.2) then
+				local clampedX = math.clamp(px, minX + boundsRadius, maxX - boundsRadius)
+				local clampedZ = math.clamp(pz, minZ + boundsRadius, maxZ - boundsRadius)
+				if openGroundDistance(clampedX, clampedZ) <= boundsRadius + 1.2 then
 					continue
 				end
 
@@ -1230,12 +1268,15 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		end
 	end
 
-	-- Layers 1-6: Broad jagged landfill mountains (Round 1 trims top layers for achievable first win)
+	-- Small ground pieces line the hub exits before the larger slopes start.
+	tryPlaceLayer(7, 2, 1.6, 1, 0.15, 0.20, 0.75, false, true)
+
+	-- Round 1 has fewer deep layers, but still gets the full mountain skyline.
 	local trimmed = roundSpec.Round == 1 and not Config.YARD_FULL_HEIGHT_ROUND1
-	tryPlaceLayer(if trimmed then 23 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
-	tryPlaceLayer(if trimmed then 24 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
-	tryPlaceLayer(if trimmed then 25 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
-	tryPlaceLayer(if trimmed then 26 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
+	tryPlaceLayer(if trimmed then 18 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
+	tryPlaceLayer(if trimmed then 18 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
+	tryPlaceLayer(if trimmed then 19 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
+	tryPlaceLayer(if trimmed then 20 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
 	if not trimmed then
 		tryPlaceLayer(17, 3, 36.0, 5, 0.75, 0.58, 0.54, true)
 		tryPlaceLayer(18, 10, 46.0, 6, 0.78, 0.65, 0.50, true)
@@ -1243,7 +1284,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 	-- extra stacking passes (every round): a piece only lands where the surface is still under the target
 	-- height, so this builds the peaks up without thickening the low ground
 	for extra = 1, Config.YARD_EXTRA_PEAK_LAYERS do
-		tryPlaceLayer(14, (extra * 5) % 13, Config.YARD_PEAK_LAYER_MIN_TARGET, 6, 0.78, 0.65, Config.YARD_PEAK_LAYER_SINK, true)
+		tryPlaceLayer(11, (extra * 5) % 11, Config.YARD_PEAK_LAYER_MIN_TARGET, 6, 0.78, 0.65, Config.YARD_PEAK_LAYER_SINK, true)
 	end
 
 	-- Layer 7: Slope-aligned crumpled sheet/strata skin + recognizable small/medium junk scatter
@@ -1255,30 +1296,22 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		local px = rng:NextNumber(minX + 3, maxX - 3)
 		local pz = rng:NextNumber(minZ + 3, maxZ - 3)
 		local targetH = sampleTargetHeight(px, pz, noiseSeed, minX, maxX, minZ, maxZ)
-		if targetH <= 0 or isClearingOrStationXZ(px, pz, 2.4) then
+		if targetH <= 0 or openGroundDistance(px, pz) <= 2.4 then
 			continue
 		end
 
 		local biome = sampleBiome(px, pz, noiseSeed)
 		local r = rng:NextNumber()
-		local tierKey: string
-		if r < 0.30 then
-			tierKey = "SlopeStrata"
-		elseif biome == "CarGraveyard" and r < 0.65 then
-			tierKey = "Tier2"
-		elseif r < 0.68 then
-			tierKey = "Tier2"
-		else
-			tierKey = "Tier1"
-		end
+		local tierKey = if isStarterArea(px, pz)
+			then (if r < 0.6 then "Tier1" else "Tier2")
+			else if r < 0.30 then "SlopeStrata" elseif r < 0.68 then "Tier2" else "Tier1"
 
 		local proto = pickPrototype(rng, tierKey, protos)
 		if not proto then
 			continue
 		end
 		local size = computeMoundPieceSize(rng, proto.Name, proto.Size, false)
-		local halfXZ = math.max(size.X, size.Z) * 0.45
-		if isClearingOrStationXZ(px, pz, halfXZ + 0.8) then
+		if openGroundDistance(px, pz) <= size.Magnitude * 0.5 + 0.8 then
 			continue
 		end
 
