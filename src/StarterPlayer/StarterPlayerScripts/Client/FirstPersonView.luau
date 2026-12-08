@@ -523,15 +523,47 @@ local function ensureViewModel(camera: Camera)
 	viewModel = model
 end
 
-local function hideLocalCharacter(character: Model?)
-	if not character then
-		return
+local characterVisibilityCleanup = Janitor.new()
+local visibilityCharacter: Model? = nil
+local characterParts: { [BasePart]: boolean } = {}
+local characterDecals: { [Decal]: boolean } = {}
+
+local function trackVisibilityDescendant(descendant: Instance, tracked: boolean?)
+	if descendant:IsA("BasePart") then
+		characterParts[descendant] = tracked
+	elseif descendant:IsA("Decal") then
+		characterDecals[descendant] = tracked
 	end
-	for _, desc in character:GetDescendants() do
-		if desc:IsA("BasePart") then
-			desc.LocalTransparencyModifier = 1
-		elseif desc:IsA("Decal") then
-			desc.Transparency = 1
+end
+
+local function hideLocalCharacter(character: Model?)
+	if character ~= visibilityCharacter then
+		characterVisibilityCleanup:Cleanup()
+		table.clear(characterParts)
+		table.clear(characterDecals)
+		visibilityCharacter = character
+		if character then
+			characterVisibilityCleanup:Add(character.DescendantAdded:Connect(function(descendant)
+				trackVisibilityDescendant(descendant, true)
+			end))
+			characterVisibilityCleanup:Add(character.DescendantRemoving:Connect(function(descendant)
+				trackVisibilityDescendant(descendant, nil)
+			end))
+			for _, descendant in character:GetDescendants() do
+				trackVisibilityDescendant(descendant, true)
+			end
+		end
+	end
+
+	-- Reapply hiding after the camera update if it changed a cached part.
+	for part in characterParts do
+		if part.LocalTransparencyModifier ~= 1 then
+			part.LocalTransparencyModifier = 1
+		end
+	end
+	for decal in characterDecals do
+		if decal.Transparency ~= 1 then
+			decal.Transparency = 1
 		end
 	end
 end

@@ -8,9 +8,11 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Signal = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("signal"))
 local SoundBank = require(Shared:WaitForChild("SoundBank"))
 
 local SfxPlayer = {}
+SfxPlayer.AudioConfigChanged = Signal.new()
 
 local VOICE_POOL_SIZE = 4
 local BASE_SFX_BUS_VOLUME = 0.95
@@ -28,8 +30,6 @@ local audioMix: { [string]: number } = {}
 for k, v in pairs(Config.AUDIO) do
 	audioMix[k] = v
 end
-
-local configListeners: { () -> () } = {}
 
 local function clampGain(key: string, val: number): number
 	if key == "Master" or key == "BGM" or key == "SFX" or key == "Ambience" then
@@ -62,11 +62,9 @@ local function applyBusMix()
 	end)
 end
 
-local function notifyConfigListeners()
+local function notifyAudioConfigChanged()
 	applyBusMix()
-	for _, cb in ipairs(configListeners) do
-		task.spawn(cb)
-	end
+	SfxPlayer.AudioConfigChanged:Fire()
 end
 
 local function applyWarmDeepEQ(sound: Sound)
@@ -310,7 +308,7 @@ function SfxPlayer.SetAudioGain(key: string, value: number)
 	if key == "BGM" and musicMuted and audioMix[key] > 0 then
 		musicMuted = false
 	end
-	notifyConfigListeners()
+	notifyAudioConfigChanged()
 end
 
 function SfxPlayer.ResetAudioConfig()
@@ -318,11 +316,7 @@ function SfxPlayer.ResetAudioConfig()
 		audioMix[k] = v
 	end
 	musicMuted = false
-	notifyConfigListeners()
-end
-
-function SfxPlayer.OnAudioConfigChanged(callback: () -> ())
-	table.insert(configListeners, callback)
+	notifyAudioConfigChanged()
 end
 
 function SfxPlayer.Play(role: string, pitchMult: number?, volumeMult: number?)

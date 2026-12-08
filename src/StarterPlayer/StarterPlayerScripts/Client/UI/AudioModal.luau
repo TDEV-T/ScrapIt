@@ -207,14 +207,11 @@ return function(props: AudioModalProps): Frame
 	local modalRef: Frame? = nil
 	local wasOpen = false
 
-	local mounted = true
-	SfxPlayer.OnAudioConfigChanged(function()
-		if mounted then
-			rev(rev() + 1)
-		end
+	local conn = SfxPlayer.AudioConfigChanged:Connect(function()
+		rev(rev() + 1)
 	end)
 	cleanup(function()
-		mounted = false
+		conn:Disconnect()
 	end)
 
 	effect(function()

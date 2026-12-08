@@ -32,6 +32,9 @@
       "PlayerProfiles": {
         "$path": "src/ServerScriptService/PlayerProfiles"
       },
+      "StudioCmdr": {
+        "$path": "src/ServerScriptService/StudioCmdr.server.luau"
+      },
       "ServerPackages": {
         "$path": "ServerPackages"
       }
@@ -39,7 +42,10 @@
     "StarterPlayer": {
       "StarterPlayerScripts": {
         "$path": "lobby_src/StarterPlayer/StarterPlayerScripts",
-        "$ignoreUnknownInstances": true
+        "$ignoreUnknownInstances": true,
+        "StudioCmdr": {
+          "$path": "src/StarterPlayer/StarterPlayerScripts/StudioCmdr.client.luau"
+        }
       },
       "$ignoreUnknownInstances": true
     }

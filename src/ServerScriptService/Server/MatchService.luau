@@ -312,7 +312,7 @@ local function runLoop()
 end
 
 function MatchService.Init()
-	TrashService.SetProgressHandler(function(remaining: number, total: number, breaker: Player?)
+	TrashService.ProgressChanged:Connect(function(remaining: number, total: number, breaker: Player?)
 		if breaker and breaker.Parent then
 			matchBreaks[breaker] = (matchBreaks[breaker] or 0) + 1
 		end

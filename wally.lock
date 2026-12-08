@@ -19,7 +19,7 @@ dependencies = []
 
 [[package]]
 name = "evaera/cmdr"
-version = "1.12.0"
+version = "1.13.1"
 dependencies = []
 
 [[package]]
@@ -60,4 +60,4 @@ dependencies = []
 [[package]]
 name = "tdev-t/scrapit"
 version = "0.1.0"
-dependencies = [["ObjectCache", "pyseph/objectcache@1.4.6"], ["bytenet-max", "elitriare/bytenet-max@0.2.7"], ["cmdr", "evaera/cmdr@1.12.0"], ["janitor", "howmanysmall/janitor@1.18.3"], ["promise", "evaera/promise@4.0.0"], ["ripple", "littensy/ripple@0.10.2"], ["sift", "csqrl/sift@0.0.11"], ["signal", "sleitnick/signal@2.0.3"], ["vide", "centau/vide@0.4.1"], ["profilestore", "lm-loleris/profilestore@1.0.3"]]
+dependencies = [["ObjectCache", "pyseph/objectcache@1.4.6"], ["bytenet-max", "elitriare/bytenet-max@0.2.7"], ["janitor", "howmanysmall/janitor@1.18.3"], ["promise", "evaera/promise@4.0.0"], ["ripple", "littensy/ripple@0.10.2"], ["sift", "csqrl/sift@0.0.11"], ["signal", "sleitnick/signal@2.0.3"], ["vide", "centau/vide@0.4.1"], ["Cmdr", "evaera/cmdr@1.13.1"], ["profilestore", "lm-loleris/profilestore@1.0.3"]]

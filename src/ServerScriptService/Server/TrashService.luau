@@ -12,6 +12,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Network = require(Shared:WaitForChild("Network"))
 local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
+local Signal = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("signal"))
 local TrashTypes = require(Shared:WaitForChild("TrashTypes"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
@@ -19,6 +20,7 @@ local QuestService = require(script.Parent:WaitForChild("QuestService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 
 local TrashService = {}
+TrashService.ProgressChanged = Signal.new()
 
 type PieceRecord = {
 	Part: BasePart,
@@ -149,11 +151,6 @@ local prototypesByName: { [string]: BasePart }? = nil
 type FallGuard = (BasePart, number, number, number, number, number) -> number?
 local fallGuard: FallGuard? = nil
 local HELD_TAG = "BarrierHeld"
-local onProgressCallback: ((remaining: number, total: number, breaker: Player?) -> ())? = nil
-
-function TrashService.SetProgressHandler(handler: (remaining: number, total: number, breaker: Player?) -> ())
-	onProgressCallback = handler
-end
 
 function TrashService.SetFallGuard(guard: FallGuard?)
 	fallGuard = guard
@@ -896,10 +893,8 @@ local function applyDamageBatch(
 	if brokenCount > 0 then
 		highlightRemainingPieces()
 		scheduleCollapse()
-		if onProgressCallback then
-			local remaining = math.max(0, totalYardPieces - brokenYardPieces)
-			onProgressCallback(remaining, totalYardPieces, breaker)
-		end
+		local remaining = math.max(0, totalYardPieces - brokenYardPieces)
+		TrashService.ProgressChanged:Fire(remaining, totalYardPieces, breaker)
 	end
 
 	return hitCount, brokenCount

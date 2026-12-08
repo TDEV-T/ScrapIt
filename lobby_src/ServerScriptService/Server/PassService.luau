@@ -7,12 +7,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local Network = require(Shared:WaitForChild("Network"))
+local Signal = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("signal"))
 
 local PassService = {}
+PassService.Changed = Signal.new()
 
 local owned: { [Player]: { [string]: boolean } } = {}
-local changed = Instance.new("BindableEvent")
-PassService.Changed = changed.Event
 
 local keyById: { [number]: GamePassConfig.GamePassKey } = {}
 for key, def in GamePassConfig.PASSES do
@@ -28,7 +28,7 @@ local function setOwned(player: Player, key: GamePassConfig.GamePassKey, value: 
 	end
 	t[key] = value
 	player:SetAttribute(GamePassConfig.AttrName(key), value)
-	changed:Fire(player, key, value)
+	PassService.Changed:Fire(player, key, value)
 end
 
 local function ownsWithRetry(userId: number, passId: number): boolean?

@@ -526,7 +526,7 @@ function HUDController.Init()
 		end
 	end
 
-	SfxPlayer.OnAudioConfigChanged(function()
+	SfxPlayer.AudioConfigChanged:Connect(function()
 		musicMuted(SfxPlayer.IsMusicMuted())
 		updateCompactorProgressAudio(compactorStored(), compactorCapacity(), compactorState())
 	end)
