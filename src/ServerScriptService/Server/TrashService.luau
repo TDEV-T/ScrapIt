@@ -364,8 +364,7 @@ local function pileQueryParams(model: Model): (RaycastParams, OverlapParams)
 	end
 
 	local cast = RaycastParams.new()
-	cast.FilterType = Enum.RaycastFilterType.Include
-	cast.FilterDescendantsInstances = targets
+	cast.IncludeInstances = targets
 	cast.RespectCanCollide = true
 
 	local overlap = OverlapParams.new()
@@ -377,15 +376,23 @@ end
 
 local SUPPORT_TOLERANCE = 0.20
 
-local function findSupportDrop(part: BasePart, bottom: number, groundY: number, cast: RaycastParams, overlap: OverlapParams): number
+local function findSupportDrop(
+	part: BasePart,
+	bottom: number,
+	groundY: number,
+	cast: RaycastParams,
+	overlap: OverlapParams,
+	checkOverhang: boolean?
+): number
 	local groundGap = bottom - groundY
 	if groundGap <= SUPPORT_TOLERANCE then
 		return 0
 	end
 
+	cast.ExcludeInstances = { part }
 	local pos = part.Position
-	local footContact = workspace:Raycast(Vector3.new(pos.X, bottom + 0.2, pos.Z), Vector3.new(0, -0.35, 0), cast)
-	if footContact and footContact.Instance ~= part then
+	local footContact = workspace:Raycast(Vector3.new(pos.X, bottom + 1.2, pos.Z), Vector3.new(0, -1.35, 0), cast)
+	if footContact then
 		return 0
 	end
 
@@ -398,14 +405,27 @@ local function findSupportDrop(part: BasePart, bottom: number, groundY: number, 
 		return 0
 	end
 
+	local canUnseat = checkOverhang and gap > 2
+	local supportRadius = math.max(size.X, size.Z) * 0.30
 	-- Casts skip shapes they start inside. Packed junk can already overlap its support.
 	for _, lower in workspace:GetPartsInPart(part, overlap) do
 		if lower ~= part and lower.Position.Y < bottom + 0.4 then
-			return 0
+			local foot = lower.CFrame:PointToObjectSpace(Vector3.new(pos.X, bottom, pos.Z))
+			local halfSize = lower.Size * 0.5
+			if not canUnseat or (math.abs(foot.X) <= halfSize.X and math.abs(foot.Z) <= halfSize.Z) then
+				return 0
+			end
 		end
 	end
 	local contact = workspace:Shapecast(part, -Vector3.yAxis * gap, cast)
-	return if contact and contact.Instance ~= part then math.min(gap, contact.Distance + 0.08) else gap
+	-- A side contact can snag a corner even after the center of the piece has lost its support.
+	if contact then
+		local dx, dz = contact.Position.X - pos.X, contact.Position.Z - pos.Z
+		if not canUnseat or (contact.Normal.Y >= 0.45 and dx * dx + dz * dz <= supportRadius * supportRadius) then
+			return math.min(gap, contact.Distance + 0.08)
+		end
+	end
+	return gap
 end
 
 local function settleSpawnedPiece(part: BasePart, groundY: number, cast: RaycastParams, overlap: OverlapParams): boolean
@@ -641,7 +661,7 @@ local function runCollapsePass(expectedGen: number)
 		local startBottom = pieceBottom(startCF, part.Size)
 		checks += 1
 		debug.profilebegin("TrashCollapseSupport")
-		local gap = findSupportDrop(part, startBottom, rec.GroundY, cast, overlap)
+		local gap = findSupportDrop(part, startBottom, rec.GroundY, cast, overlap, true)
 		debug.profileend()
 		if gap <= SUPPORT_TOLERANCE then
 			continue
@@ -1165,6 +1185,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 
 	local function sampleSurfaceY(x: number, z: number): (number, number)
 		local floorY = sampleGroundY(x, z)
+		surfaceRP.ExcludeInstances = nil
 		local hit = workspace:Raycast(Vector3.new(x, 155, z), Vector3.new(0, -190, 0), surfaceRP)
 		return (if hit then math.max(floorY, hit.Position.Y) else floorY), floorY
 	end
