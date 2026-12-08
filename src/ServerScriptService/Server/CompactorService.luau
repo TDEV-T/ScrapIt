@@ -36,6 +36,7 @@ local crusherBrackets: BasePart?
 local pistonPart: BasePart?
 local hopperBinPart: BasePart?
 local ejectPoint: BasePart?
+local chamberCenter: BasePart?
 local statusLabel: TextLabel?
 local progressFill: Frame?
 local crusherRestCFrame: CFrame?
@@ -43,6 +44,12 @@ local bracketsRestCFrame: CFrame?
 local pistonRestCFrame: CFrame?
 local hopperRestCFrame: CFrame?
 local machineShakeParts: { { Part: BasePart, RestCF: CFrame } } = {}
+
+-- Visible in-chamber scrap pile & forming cube state
+local chamberVisualFolder: Folder? = nil
+local chamberScrapPieces: { BasePart } = {}
+local formingCubePart: MeshPart? = nil
+local chamberAnimEpoch = 0
 
 -- Deposit Machine + Endless 4x4 Stacking Grid State
 local gridStation: Model?
@@ -57,6 +64,231 @@ local function newCube(size: number): MeshPart
 	local cube = (template :: MeshPart):Clone()
 	cube.Size = Vector3.new(size, size, size)
 	return cube
+end
+
+local function getProducedCubeSize(isHybrid: boolean, isGolden: boolean): number
+	if isHybrid then
+		return Config.HYBRID_CUBE_SIZE or 2.55
+	elseif isGolden then
+		return Config.GOLDEN_CUBE_SIZE or 2.4
+	end
+	return Config.TRASH_CUBE_SIZE or Config.PLACED_CUBE_SIZE
+end
+
+local CHAMBER_PIECE_OFFSETS: { { pos: Vector3, rot: Vector3, scale: number } } = {
+	{ pos = Vector3.new(-1.8, 0.45, -1.5), rot = Vector3.new(12, 25, -8), scale = 1.15 },
+	{ pos = Vector3.new(1.9, 0.50, -1.4), rot = Vector3.new(-10, -40, 14), scale = 1.20 },
+	{ pos = Vector3.new(-1.9, 0.55, 1.6), rot = Vector3.new(18, 85, -12), scale = 1.10 },
+	{ pos = Vector3.new(1.7, 0.48, 1.5), rot = Vector3.new(-14, 145, 9), scale = 1.18 },
+	{ pos = Vector3.new(0.0, 0.52, -2.0), rot = Vector3.new(8, -110, 16), scale = 1.12 },
+	{ pos = Vector3.new(-2.1, 1.55, -0.1), rot = Vector3.new(25, 42, -18), scale = 1.08 },
+	{ pos = Vector3.new(2.0, 1.65, 0.2), rot = Vector3.new(-22, -65, 20), scale = 1.12 },
+	{ pos = Vector3.new(-0.3, 1.80, 1.8), rot = Vector3.new(16, 170, -15), scale = 1.05 },
+	{ pos = Vector3.new(-1.1, 2.55, -1.1), rot = Vector3.new(-28, 30, 22), scale = 1.05 },
+	{ pos = Vector3.new(1.1, 2.70, 0.9), rot = Vector3.new(22, -135, -20), scale = 1.08 },
+}
+
+local function getChamberBaseCFrame(): CFrame?
+	if chamberCenter then
+		return chamberCenter.CFrame
+	end
+	if hopperRestCFrame then
+		return hopperRestCFrame * CFrame.new(0, 0.55, 0)
+	end
+	return nil
+end
+
+local function cloneScrapVisualPiece(index: number): BasePart
+	local assets = ServerStorage:FindFirstChild("Assets")
+	local drops = if assets then assets:FindFirstChild("ScrapDrops") else nil
+	local templates: { BasePart } = {}
+	if drops then
+		for _, ch in drops:GetChildren() do
+			if ch:IsA("BasePart") then
+				table.insert(templates, ch)
+			end
+		end
+	end
+
+	local slot = CHAMBER_PIECE_OFFSETS[((index - 1) % #CHAMBER_PIECE_OFFSETS) + 1]
+	local piece: BasePart
+	if #templates > 0 then
+		local tmpl = templates[((index - 1) % #templates) + 1]
+		piece = tmpl:Clone()
+		piece.Size = tmpl.Size * slot.scale
+	else
+		local fallback = Instance.new("Part")
+		fallback.Size = Vector3.new(1.2, 0.7, 1.1) * slot.scale
+		fallback.Color = Color3.fromRGB(168, 134, 96)
+		fallback.Material = Enum.Material.Plastic
+		piece = fallback
+	end
+
+	piece.Name = "ChamberScrap_" .. tostring(index)
+	piece.Anchored = true
+	piece.CanCollide = false
+	piece.CanTouch = false
+	piece.CanQuery = false
+	piece.CastShadow = false
+	return piece
+end
+
+local function clearChamberVisuals()
+	chamberAnimEpoch += 1
+	for _, piece in chamberScrapPieces do
+		if piece.Parent then
+			piece:Destroy()
+		end
+	end
+	table.clear(chamberScrapPieces)
+	if formingCubePart and formingCubePart.Parent then
+		formingCubePart:Destroy()
+	end
+	formingCubePart = nil
+end
+
+local function applyCubeVisualStyle(cube: BasePart, mutRes: ScrapLoopMath.CubeMutationResult?, isGolden: boolean)
+	if mutRes and mutRes.CubeKind ~= "None" then
+		cube.Color = Color3.fromRGB(mutRes.ColorRGB[1], mutRes.ColorRGB[2], mutRes.ColorRGB[3])
+	elseif isGolden then
+		cube.Color = Color3.fromRGB(255, 214, 72)
+	else
+		cube.Color = Color3.fromRGB(142, 132, 120)
+	end
+end
+
+local function updateChamberBuildVisuals(targetCount: number, animateNewIndex: number?)
+	if not chamberVisualFolder then
+		return
+	end
+	local baseCF = getChamberBaseCFrame()
+	if not baseCF then
+		return
+	end
+
+	local cap = math.max(1, Config.COMPACTOR_CAPACITY)
+	local clamped = math.clamp(targetCount, 0, cap)
+	if clamped <= 0 then
+		clearChamberVisuals()
+		return
+	end
+
+	local ratio = clamped / cap
+	local mutRes = ScrapLoopMath.ResolveCompactorCubeMutation(storedMutations, math.max(1, storedScrap))
+	local isGolden = (mutRes.CubeKind ~= "None") or (storedScrap > 0 and (storedValueUnits / storedScrap) >= 1.45)
+
+	-- Ensure central forming cube exists and grows visibly from scrap 1..capacity
+	if not formingCubePart or not formingCubePart.Parent then
+		local core = newCube(0.6)
+		core.Name = "FormingCubeCore"
+		core.Anchored = true
+		core.CanCollide = false
+		core.CanTouch = false
+		core.CanQuery = false
+		core.CastShadow = true
+		core.Size = Vector3.new(0.8, 0.5, 0.8)
+		core.CFrame = baseCF * CFrame.new(0, 0.25, 0)
+		core.Parent = chamberVisualFolder
+		formingCubePart = core
+	end
+
+	local core = formingCubePart :: MeshPart
+	applyCubeVisualStyle(core, mutRes, isGolden)
+	local fullSize = Config.TRASH_CUBE_SIZE or Config.PLACED_CUBE_SIZE
+	local xzSize = 0.75 + ratio * (fullSize - 0.65)
+	local ySize = 0.50 + ratio * (fullSize - 0.50)
+	local targetCoreSize = Vector3.new(xzSize, ySize, xzSize)
+	local targetCoreCF = baseCF * CFrame.new(0, ySize * 0.5, 0)
+	TweenService:Create(core, TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = targetCoreSize,
+		CFrame = targetCoreCF,
+	}):Play()
+
+	-- Populate surrounding loose scrap chunks up to clamped count
+	while #chamberScrapPieces > clamped do
+		local removed = table.remove(chamberScrapPieces)
+		if removed and removed.Parent then
+			removed:Destroy()
+		end
+	end
+
+	for i = #chamberScrapPieces + 1, clamped do
+		local slot = CHAMBER_PIECE_OFFSETS[((i - 1) % #CHAMBER_PIECE_OFFSETS) + 1]
+		local piece = cloneScrapVisualPiece(i)
+		local spreadScale = 0.45 + 0.30 * ratio
+		local restCF = baseCF
+			* CFrame.new(slot.pos.X * spreadScale, slot.pos.Y * 0.72, slot.pos.Z * spreadScale)
+			* CFrame.Angles(math.rad(slot.rot.X), math.rad(slot.rot.Y), math.rad(slot.rot.Z))
+
+		local shouldDropIn = (animateNewIndex ~= nil and i >= animateNewIndex) or (#chamberScrapPieces < clamped)
+		if shouldDropIn then
+			piece.CFrame = restCF * CFrame.new(0, 3.2, 0)
+			piece.Parent = chamberVisualFolder
+			TweenService:Create(piece, TweenInfo.new(0.22, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), {
+				CFrame = restCF,
+			}):Play()
+		else
+			piece.CFrame = restCF
+			piece.Parent = chamberVisualFolder
+		end
+		table.insert(chamberScrapPieces, piece)
+	end
+end
+
+local function animateChamberCrush(slamDuration: number, mutRes: ScrapLoopMath.CubeMutationResult, isGolden: boolean)
+	local baseCF = getChamberBaseCFrame()
+	if not baseCF then
+		return
+	end
+
+	-- Pull loose scrap chunks inward and fuse them into the central block during slam
+	local squeezeInfo = TweenInfo.new(math.max(0.12, slamDuration * 0.85), Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	for _, piece in chamberScrapPieces do
+		if piece.Parent then
+			TweenService:Create(piece, squeezeInfo, {
+				CFrame = baseCF * CFrame.new(0, 1.4, 0),
+				Size = Vector3.new(0.25, 0.25, 0.25),
+			}):Play()
+		end
+	end
+
+	if formingCubePart and formingCubePart.Parent then
+		applyCubeVisualStyle(formingCubePart, mutRes, isGolden)
+		-- Squash wide & flat right beneath CrusherPlate
+		TweenService:Create(formingCubePart, squeezeInfo, {
+			Size = Vector3.new(2.75, 1.45, 2.75),
+			CFrame = baseCF * CFrame.new(0, 0.725, 0),
+		}):Play()
+	end
+end
+
+local function animateChamberRelease(liftDuration: number, targetCubeSize: number)
+	for _, piece in chamberScrapPieces do
+		if piece.Parent then
+			piece:Destroy()
+		end
+	end
+	table.clear(chamberScrapPieces)
+
+	if not formingCubePart or not formingCubePart.Parent then
+		return
+	end
+
+	local baseCF = getChamberBaseCFrame()
+	local targetCF = if ejectPoint
+		then ejectPoint.CFrame
+		elseif baseCF then baseCF * CFrame.new(0, targetCubeSize * 0.5 + 0.8, 0)
+		else formingCubePart.CFrame
+
+	-- Spring formed cube up to full crisp cube shape and glide into EjectPoint just as crusher clears
+	TweenService:Create(
+		formingCubePart,
+		TweenInfo.new(math.max(0.16, liftDuration * 0.88), Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{
+			Size = Vector3.new(targetCubeSize, targetCubeSize, targetCubeSize),
+			CFrame = targetCF,
+		}
+	):Play()
 end
 
 local function applyWorldTerminalTheme(gui: SurfaceGui, titleText: string)
@@ -164,11 +396,12 @@ local function computeGridSlotCFrame(indexOneBased: number): CFrame?
 	local col = inLayer % Config.GRID_COLS
 	local row = math.floor(inLayer / Config.GRID_COLS)
 
-	local spacing = Config.GRID_CELL_SPACING
+	local spacingX = Config.GRID_CELL_SPACING_X or Config.GRID_CELL_SPACING
+	local spacingZ = Config.GRID_CELL_SPACING_Z or Config.GRID_CELL_SPACING
 	local cubeSize = Config.PLACED_CUBE_SIZE
 
-	local localX = (col - (Config.GRID_COLS - 1) * 0.5) * spacing
-	local localZ = (row - (Config.GRID_ROWS - 1) * 0.5) * spacing
+	local localX = (col - (Config.GRID_COLS - 1) * 0.5) * spacingX
+	local localZ = (row - (Config.GRID_ROWS - 1) * 0.5) * spacingZ
 	local localY = gridBasePart.Size.Y * 0.5 + cubeSize * 0.5 + layer * cubeSize
 
 	local slightYaw = math.rad(math.random(-4, 4))
@@ -188,7 +421,7 @@ local function spawnTrashCube(
 	local hasMut = mutRes.CubeKind ~= "None"
 	local finalMutMult = mutMultOverride or mutRes.Multiplier
 	local isGolden = hasMut or (batchValueUnits / math.max(1, Config.COMPACTOR_CAPACITY)) >= 1.45
-	local cube = newCube(if mutRes.IsHybrid then 5.8 elseif isGolden then 5.5 else 5.0)
+	local cube = newCube(getProducedCubeSize(mutRes.IsHybrid, isGolden))
 	local lateral = sideOffset or 0
 	cube.CFrame = ejectPoint.CFrame * CFrame.new(lateral, 0, 0) * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
@@ -261,6 +494,12 @@ local function runCompactCycle()
 		end
 	end
 	local mutRes = ScrapLoopMath.ResolveCompactorCubeMutation(batchMuts, Config.COMPACTOR_CAPACITY)
+	local hasMut = mutRes.CubeKind ~= "None"
+	local batchIsGolden = hasMut or (batchShare / math.max(1, Config.COMPACTOR_CAPACITY)) >= 1.45
+	local targetCubeSize = getProducedCubeSize(mutRes.IsHybrid, batchIsGolden)
+
+	-- Keep full visible batch inside the open chamber until the press crushes it!
+	updateChamberBuildVisuals(Config.COMPACTOR_CAPACITY, nil)
 
 	storedScrap -= Config.COMPACTOR_CAPACITY
 	storedValueUnits = math.max(storedScrap, storedValueUnits - batchShare)
@@ -309,6 +548,7 @@ local function runCompactCycle()
 		end
 
 		-- 2. Heavy hydraulic slam down into hopper bin
+		animateChamberCrush(slamTime, mutRes, batchIsGolden)
 		local slamTween = tweenGroup(-4.8, -1.85, slamTime, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		slamTween.Completed:Wait()
 		if compactorEpoch ~= myEpoch then
@@ -383,6 +623,7 @@ local function runCompactCycle()
 			end)
 		end
 
+		animateChamberRelease(liftTime, targetCubeSize)
 		local liftTween = tweenGroup(0, 0, liftTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		liftTween.Completed:Wait()
 	else
@@ -393,11 +634,17 @@ local function runCompactCycle()
 		return
 	end
 
+	clearChamberVisuals()
+
 	local finalMutMult = if mutRes.CubeKind ~= "None" then mutRes.Multiplier * mutBonusMult else mutRes.Multiplier
 	local spawnDouble = doubleChance > 0 and math.random() < doubleChance
 	if spawnDouble then
-		spawnTrashCube(batchShare, mutRes, -1.6, finalMutMult)
-		spawnTrashCube(batchShare, mutRes, 1.6, finalMutMult)
+		spawnTrashCube(batchShare, mutRes, -1.1, finalMutMult)
+		task.delay(0.16, function()
+			if compactorEpoch == myEpoch then
+				spawnTrashCube(batchShare, mutRes, 1.1, finalMutMult)
+			end
+		end)
 	else
 		spawnTrashCube(batchShare, mutRes, 0, finalMutMult)
 	end
@@ -427,6 +674,7 @@ local function feedBatch(
 	if player then
 		lastFeeder = player
 	end
+	local prevStored = storedScrap
 	storedScrap += accepted
 	local addUnits = math.max(accepted, math.floor(valueUnits or accepted))
 	storedValueUnits += addUnits
@@ -445,6 +693,7 @@ local function feedBatch(
 			end
 		end
 	end
+	updateChamberBuildVisuals(storedScrap, prevStored + 1)
 	updateDisplay()
 
 	if storedScrap < Config.COMPACTOR_CAPACITY and hopperBinPart and hopperRestCFrame then
@@ -563,6 +812,7 @@ function CompactorService.ResetForNewMatch(clearGrid: boolean)
 	end
 
 	-- Reset compactor parts & state
+	clearChamberVisuals()
 	storedScrap = 0
 	storedValueUnits = 0
 	table.clear(storedMutations)
@@ -772,6 +1022,18 @@ function CompactorService.Init()
 		pistonPart = compactorModel:FindFirstChild("Compactor_Piston") :: BasePart?
 		hopperBinPart = compactorModel:FindFirstChild("Compactor_HopperBin") :: BasePart?
 		ejectPoint = compactorModel:FindFirstChild("EjectPoint") :: BasePart?
+		chamberCenter = compactorModel:FindFirstChild("ChamberCenter") :: BasePart?
+
+		local existingVisualFolder = compactorModel:FindFirstChild("ChamberVisuals")
+		if existingVisualFolder and existingVisualFolder:IsA("Folder") then
+			chamberVisualFolder = existingVisualFolder
+		else
+			local folder = Instance.new("Folder")
+			folder.Name = "ChamberVisuals"
+			folder.Parent = compactorModel
+			chamberVisualFolder = folder
+		end
+		clearChamberVisuals()
 
 		if crusherPlate then
 			crusherRestCFrame = crusherPlate.CFrame
@@ -791,6 +1053,7 @@ function CompactorService.Init()
 			if ch:IsA("BasePart")
 				and ch ~= hopperZone
 				and ch ~= ejectPoint
+				and ch ~= chamberCenter
 				and ch ~= crusherPlate
 				and ch ~= crusherBrackets
 				and ch ~= pistonPart

@@ -112,6 +112,7 @@ local Config = {
 	YARD_MIN_Z = -203,
 	YARD_MAX_Z = 185,
 	YARD_GRID_CELL_SIZE = 20,
+	YARD_TRASH_SIZE_MULTIPLIER = 1.10,
 	YARD_EXTRA_PEAK_LAYERS = 10,
 	YARD_PEAK_LAYER_MIN_TARGET = 52,
 	YARD_PEAK_LAYER_SINK = 1.0, -- 1 = extra peak pieces rest on top (taller, looser, collapses more); 0.5 = half buried
@@ -168,8 +169,13 @@ local Config = {
 	-- Deposit Machine & 2x2 Stacking Grid
 	GRID_COLS = 2,
 	GRID_ROWS = 2,
-	GRID_CELL_SPACING = 5.4,
-	PLACED_CUBE_SIZE = 5.0,
+	GRID_CELL_SPACING = 3.92,
+	GRID_CELL_SPACING_X = 4.14,
+	GRID_CELL_SPACING_Z = 3.71,
+	PLACED_CUBE_SIZE = 2.2,
+	TRASH_CUBE_SIZE = 2.2,
+	GOLDEN_CUBE_SIZE = 2.4,
+	HYBRID_CUBE_SIZE = 2.55,
 	GRID_INTERACT_DISTANCE = 20,
 	CUBE_REWARD = 25,
 

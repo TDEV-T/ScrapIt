@@ -45,6 +45,8 @@ local viewModelCleanup = Janitor.new()
 local rootPart: BasePart? = nil
 local rigBones: RigBones? = nil
 local usingMechRig = false
+local boxingTracks: { [string]: AnimationTrack } = {}
+local playingBoxingTrack: AnimationTrack? = nil
 
 local fallbackGloveL: GloveVisual? = nil
 local fallbackGloveR: GloveVisual? = nil
@@ -383,6 +385,12 @@ local function ensureViewModel(camera: Camera)
 		return
 	end
 	viewModelCleanup:Cleanup()
+	table.clear(boxingTracks)
+	playingBoxingTrack = nil
+	if activeTrack == "Combo" then
+		activeTrack = "Idle"
+		trackElapsed = 0
+	end
 	activeSkinId = desiredSkinId
 	rootPart = nil
 	rigBones = nil
@@ -443,11 +451,6 @@ local function ensureViewModel(camera: Camera)
 			model.PrimaryPart = rp
 			rootPart = rp
 
-			local animCtrl = model:FindFirstChildOfClass("AnimationController")
-			if animCtrl then
-				animCtrl:Destroy()
-			end
-
 			local restCF: { [Bone]: CFrame } = {}
 			local byName: { [string]: Bone } = {}
 			for _, desc in rp:GetDescendants() do
@@ -500,11 +503,31 @@ local function ensureViewModel(camera: Camera)
 		model.Parent = camera
 		viewModel = model
 
+		local controller = model:FindFirstChildOfClass("AnimationController") or Instance.new("AnimationController")
+		controller.Parent = model
+		local animator = controller:FindFirstChildOfClass("Animator") or Instance.new("Animator")
+		animator.Parent = controller
+		local animations: { [string]: Animation } = {}
+		for name, id in BoxingAnimData.AssetIds do
+			local animation = Instance.new("Animation")
+			animation.Name = name
+			animation.AnimationId = id
+			animation.Parent = controller
+			animations[name] = animation
+		end
+
 		viewModelCleanup:Add(task.defer(function()
 			pcall(function()
 				ContentProvider:PreloadAsync({ model })
 			end)
 			if viewModel == model then
+				for name, animation in animations do
+					local ok, track = pcall(animator.LoadAnimation, animator, animation)
+					if ok and track then
+						track.Looped = name == "Idle"
+						boxingTracks[name] = viewModelCleanup:Add(track, "Destroy")
+					end
+				end
 				viewModelCleanup:RemoveNoClean("Preload")
 			end
 		end), true, "Preload")
@@ -714,14 +737,15 @@ function FirstPersonView.PlayPunch(isBarrage: boolean?, speedMult: number?): ("L
 	lastPlayPunchTime = now
 	local isHeavy = (comboStep == 3)
 
-	local lungeBoost = if isHeavy then 4.8 else 3.4
+	local lungeBoost = if isHeavy then 6.2 else 4.2
 	local side: "Left" | "Right"
-	if activeTrack == "PunchR" and trackElapsed >= 0.08 and trackElapsed <= 0.36 then
-		-- Chain seamlessly from Right punch into Blender Combo's Left punch!
+	if not boxingTracks.PunchL and nextSide == "Left" and activeTrack == "PunchR" and trackElapsed >= 0.08 and trackElapsed <= 0.34 then
+		-- Chain seamlessly from Right jab into the new Blender 1-2 Combo's Left Cross!
 		activeTrack = "Combo"
-		trackElapsed = math.max(trackElapsed, 6 / BoxingAnimData.FPS)
+		trackElapsed = 5 / BoxingAnimData.FPS
 		punchLeftTimer = PUNCH_ANIM_DURATION
-		camLungeVel += lungeBoost
+		camLungeVel += lungeBoost * 1.15
+		impactTremor = math.max(impactTremor, 0.35)
 		nextSide = "Right"
 		side = "Left"
 	elseif nextSide == "Right" then
@@ -778,8 +802,8 @@ function FirstPersonView.AddImpactThud(_side: "Left" | "Right", isHeavy: boolean
 		return
 	end
 	impactTremor = 1.0
-	hitstopTimer = if isHeavy then 0.048 else 0.030
-	camLungeVel -= if isHeavy then 3.2 else 2.4
+	hitstopTimer = if isHeavy then 0.058 else 0.036
+	camLungeVel -= if isHeavy then 4.6 else 3.2
 end
 
 -- Freeze the arm animation briefly so a hit "lands"
@@ -904,9 +928,9 @@ function FirstPersonView.Init()
 		local breath = (math.sin(os.clock() * 4.2) + 1) * 0.5
 
 		-- Keep camera steady; spring drives viewmodel arm reach boost & arm-only impact tremor
-		local lungeForce = -camLungePos * 290 - camLungeVel * 20
+		local lungeForce = -camLungePos * 310 - camLungeVel * 21
 		camLungeVel += lungeForce * safeDt
-		camLungePos = math.clamp(camLungePos + camLungeVel * safeDt, -0.10, 0.26)
+		camLungePos = math.clamp(camLungePos + camLungeVel * safeDt, -0.12, 0.34)
 
 		camRollPos = 0
 		camRollVel = 0
@@ -964,34 +988,59 @@ function FirstPersonView.Init()
 				activeFps = GojoAnimData.FPS
 			end
 
+			local assetTrack = boxingTracks[activeTrack]
 			if hitstopTimer > 0 then
 				hitstopTimer = math.max(0, hitstopTimer - safeDt)
 			elseif activeFrames then
 				trackElapsed += safeDt * animSpeedMult
-				local maxDuration = math.max(0, (#activeFrames - 1) / activeFps)
+				local maxDuration = if assetTrack and assetTrack.Length > 0 then assetTrack.Length else (#activeFrames - 1) / activeFps
 				if trackElapsed >= maxDuration then
 					activeTrack = "Idle"
 					trackElapsed = 0
 					activeFrames = nil
+					assetTrack = boxingTracks.Idle
 					if not barrageActive then
 						animSpeedMult = 1.0
 					end
 				end
 			end
 
+			if playingBoxingTrack ~= assetTrack then
+				local fadeTime = if playingBoxingTrack and assetTrack and assetTrack.Length > 0 then 0.06 else 0
+				if playingBoxingTrack then
+					playingBoxingTrack:Stop(fadeTime)
+					if not assetTrack then
+						for _, bone in rigBones.ByName do
+							bone.Transform = CFrame.identity
+						end
+					end
+				end
+				playingBoxingTrack = assetTrack
+				if assetTrack then
+					assetTrack:Play(fadeTime, 1, if activeTrack == "Idle" then 1 else 0)
+				end
+			end
+			local useAssetPose = assetTrack ~= nil and assetTrack.Length > 0
+			if assetTrack and useAssetPose and activeTrack ~= "Idle" then
+				assetTrack.TimePosition = trackElapsed
+			end
+
 			local isPunching = activeFrames ~= nil
 			local tremorVec = if impactTremor > 0.01 and isPunching
-				then Vector3.new((math.random() - 0.5) * 0.04, (math.random() - 0.5) * 0.04, (math.random() - 0.5) * 0.04) * impactTremor
+				then Vector3.new((math.random() - 0.5) * 0.055, (math.random() - 0.5) * 0.055, (math.random() - 0.5) * 0.045) * impactTremor
 				else Vector3.zero
 
 			-- Exact rotated camera-to-rig transform matching Blender FPS_PreviewCam (0, -0.30, 0.23) @ 86 deg, scaled 3.2x
 			local idleBreathY = if not isPunching then (breath - 0.5) * 0.03 else 0
-			local reachBoostZ = math.max(0, camLungePos) * 0.55
+			local reachBoostZ = math.max(0, camLungePos) * 0.62
 			local rootOffset = CFrame.new(bobX * 0.38, -0.66723 + bobY * 0.65 + idleBreathY, -1.00899 - reachBoostZ)
 				* CFrame.Angles(math.rad(4) + jumpPitch * 0.55, math.pi, 0)
 			rootPart.CFrame = camCF * rootOffset
 
 			local function getBoneCF(bname: string): CFrame
+				if useAssetPose then
+					return CFrame.identity
+				end
 				if activeFrames then
 					return sampleTrackBone(activeFrames, trackElapsed, bname, activeFps)
 				end
@@ -1027,13 +1076,13 @@ function FirstPersonView.Init()
 			if swingTrailL and rigBones.WristL and swingTrailL.Parent and swingTrailL.Parent:IsA("BasePart") then
 				swingTrailL.Parent.CFrame = rigBones.WristL.TransformedWorldCFrame
 				swingTrailL.Enabled = barrageActive
-					or (activeTrack == "PunchL" and trackElapsed >= 0.03 and trackElapsed <= 0.18)
-					or (activeTrack == "Combo" and trackElapsed >= 0.22 and trackElapsed <= 0.38)
+					or (activeTrack == "PunchL" and trackElapsed >= 0.05 and trackElapsed <= 0.20)
+					or (activeTrack == "Combo" and trackElapsed >= 0.17 and trackElapsed <= 0.34)
 			end
 			if swingTrailR and rigBones.WristR and swingTrailR.Parent and swingTrailR.Parent:IsA("BasePart") then
 				swingTrailR.Parent.CFrame = rigBones.WristR.TransformedWorldCFrame
 				swingTrailR.Enabled = barrageActive
-					or ((activeTrack == "PunchR" or activeTrack == "Combo") and trackElapsed >= 0.03 and trackElapsed <= 0.18)
+					or ((activeTrack == "PunchR" or activeTrack == "Combo") and trackElapsed >= 0.04 and trackElapsed <= 0.18)
 					or (activeTrack == "GojoCast" and trackElapsed >= 0.08 and trackElapsed <= 0.26)
 			end
 			return

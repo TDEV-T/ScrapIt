@@ -1087,6 +1087,7 @@ end
 local function registerStudioModel(model: Model, hpScale: number?)
 	for _, desc in model:GetDescendants() do
 		if desc:IsA("BasePart") and desc.Transparency < 0.99 then
+			desc.Size *= Config.YARD_TRASH_SIZE_MULTIPLIER
 			local gy = sampleGroundY(desc.Position.X, desc.Position.Z)
 			local layerAttr = desc:GetAttribute("Layer")
 			local layer = if typeof(layerAttr) == "number" then layerAttr else 1
@@ -1277,6 +1278,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 				if starterOnly then
 					size *= math.min(1, 6 / size.Magnitude)
 				end
+				size *= Config.YARD_TRASH_SIZE_MULTIPLIER
 				local halfXZ = math.max(size.X, size.Z) * 0.45
 				local halfY = size.Y * 0.5
 				local boundsRadius = size.Magnitude * 0.5
@@ -1364,7 +1366,7 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 		if not proto then
 			continue
 		end
-		local size = computeMoundPieceSize(rng, proto.Name, proto.Size, false)
+	local size = computeMoundPieceSize(rng, proto.Name, proto.Size, false) * Config.YARD_TRASH_SIZE_MULTIPLIER
 		if openGroundDistance(px, pz) <= size.Magnitude * 0.5 + 0.8 then
 			continue
 		end
@@ -1476,7 +1478,7 @@ function TrashService.DropJunk(x: number, z: number, fromHeight: number): BasePa
 	local surfY = if top then math.max(groundY, top.Position.Y) else groundY
 
 	local piece = proto:Clone()
-	piece.Size = computeMoundPieceSize(rng, proto.Name, proto.Size, false)
+	piece.Size = computeMoundPieceSize(rng, proto.Name, proto.Size, false) * Config.YARD_TRASH_SIZE_MULTIPLIER
 	piece.CFrame = CFrame.new(x, surfY + fromHeight, z)
 		* CFrame.Angles(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.4, 0.4))
 	piece:SetAttribute("JunkRain", true)

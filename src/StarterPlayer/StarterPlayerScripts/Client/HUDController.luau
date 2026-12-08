@@ -458,10 +458,10 @@ function HUDController.Init()
 			return
 		end
 		if not progressHumSound or not progressHumSound.Parent then
-			progressHumSound = SfxPlayer.CreateSpatialLoop("CompactorProgressHum", anchor, 14, 75)
+			progressHumSound = SfxPlayer.CreateSpatialLoop("CompactorChargeHum", anchor, 14, 75)
 		end
 		if not crushLoopSound or not crushLoopSound.Parent then
-			crushLoopSound = SfxPlayer.CreateSpatialLoop("CompactorCrushLoop", anchor, 14, 75)
+			crushLoopSound = SfxPlayer.CreateSpatialLoop("CompactorWorkLoop", anchor, 14, 75)
 		end
 	end
 
@@ -471,21 +471,21 @@ function HUDController.Init()
 		local compGain = SfxPlayer.GetCategoryGain("Compactor")
 
 		if progressHumSound then
-			local def = SfxPlayer.GetDef("CompactorProgressHum")
-			local baseVol = (if def then def.Volume else 0.28) * compGain
-			local minP = if def then def.PitchMin else 0.78
-			local maxP = if def then def.PitchMax else 1.24
+			local def = SfxPlayer.GetDef("CompactorChargeHum")
+			local baseVol = (if def then def.Volume else 0.14) * compGain
+			local minP = if def then def.PitchMin else 0.80
+			local maxP = if def then def.PitchMax else 1.00
 
 			if nextState == "Idle" and nextStored > 0 then
 				if not progressHumSound.IsPlaying then
-					progressHumSound.Volume = 0.02
+					progressHumSound.Volume = 0.01
 					progressHumSound.PlaybackSpeed = minP
 					progressHumSound:Play()
 				end
 				TweenService:Create(
 					progressHumSound,
-					TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-					{ Volume = baseVol * (0.55 + ratio * 0.55), PlaybackSpeed = minP + (maxP - minP) * ratio }
+					TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Volume = baseVol * (0.55 + ratio * 0.45), PlaybackSpeed = minP + (maxP - minP) * ratio }
 				):Play()
 			elseif progressHumSound.IsPlaying then
 				local hum = progressHumSound
@@ -500,14 +500,14 @@ function HUDController.Init()
 		end
 
 		if crushLoopSound then
-			local def = SfxPlayer.GetDef("CompactorCrushLoop")
-			local baseVol = (if def then def.Volume else 0.36) * compGain
-			local minP = if def then def.PitchMin else 0.88
-			local maxP = if def then def.PitchMax else 1.32
+			local def = SfxPlayer.GetDef("CompactorWorkLoop")
+			local baseVol = (if def then def.Volume else 0.22) * compGain
+			local minP = if def then def.PitchMin else 0.82
+			local maxP = if def then def.PitchMax else 1.04
 
 			if nextState == "Compacting" then
 				if not crushLoopSound.IsPlaying then
-					crushLoopSound.Volume = baseVol * 0.75
+					crushLoopSound.Volume = 0.02
 					crushLoopSound.PlaybackSpeed = minP
 					crushLoopSound:Play()
 					local dur = math.clamp(UpgradeConfig.GetPlayerStats(localPlayer).CompactDuration, 0.45, 2.2)
@@ -520,8 +520,14 @@ function HUDController.Init()
 					crushLoopSound.Volume = baseVol
 				end
 			elseif crushLoopSound.IsPlaying then
-				crushLoopSound:Stop()
-				crushLoopSound.Volume = 0
+				local workLoop = crushLoopSound
+				local fadeOut = TweenService:Create(workLoop, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = 0 })
+				fadeOut:Play()
+				fadeOut.Completed:Once(function()
+					if compactorState() ~= "Compacting" then
+						workLoop:Stop()
+					end
+				end)
 			end
 		end
 	end
@@ -544,30 +550,49 @@ function HUDController.Init()
 
 		if nextStored > prevCompactorStored and nextState ~= "Compacting" then
 			local ratio = math.clamp(nextStored / math.max(1, nextCap), 0, 1)
-			SfxPlayer.Play("CompactorFeed", 0.85 + ratio * 0.45, 1.0)
+			SfxPlayer.Play("CompactorFeed", 0.86 + ratio * 0.20, 0.92)
 		end
 
 		if nextState == "Compacting" then
 			if prevCompactorState ~= "Compacting" then
 				compactorAudioEpoch += 1
 				local myEpoch = compactorAudioEpoch
-				if prevCompactorStored > 0 then
-					SfxPlayer.Play("CompactorFeed", 1.30, 1.05)
-				end
-				SfxPlayer.Play("CompactorFull", 1.0, 1.0)
-				task.delay(0.32, function()
+				local dur = math.clamp(UpgradeConfig.GetPlayerStats(localPlayer).CompactDuration, 0.45, 2.2)
+				local slamDelay = math.min(0.28, dur * 0.28)
+				SfxPlayer.Play("CompactorWorkTick", 0.88, 0.85)
+				task.delay(slamDelay * 0.55, function()
 					if compactorAudioEpoch ~= myEpoch then
 						return
 					end
-					SfxPlayer.Play("CompactorSlam", 0.92, 0.95)
+					SfxPlayer.Play("CompactorWorkTick", 0.95, 0.90)
+				end)
+				task.delay(slamDelay, function()
+					if compactorAudioEpoch ~= myEpoch then
+						return
+					end
+					SfxPlayer.Play("CompactorSlam", 0.84, 0.72)
 					spawnCompactorSteamBurst()
+				end)
+				task.delay(math.max(slamDelay + 0.14, dur * 0.65), function()
+					if compactorAudioEpoch ~= myEpoch then
+						return
+					end
+					SfxPlayer.Play("CompactorWorkTick", 1.03, 0.95)
+					SfxPlayer.Play("CompactorEjectWhoosh", 0.96, 0.80)
 				end)
 			end
 			showToast("COMPACTING TRASH CUBE...", C.Amber)
 		elseif nextState == "Idle" then
 			if prevCompactorState == "Compacting" then
 				compactorAudioEpoch += 1
-				SfxPlayer.Play("CubeEject", 0.98, 1.0)
+				local myEpoch = compactorAudioEpoch
+				SfxPlayer.Play("CompactorEjectPop", 1.0, 1.0)
+				task.delay(0.08, function()
+					if compactorAudioEpoch ~= myEpoch then
+						return
+					end
+					SfxPlayer.Play("CubeEject", 0.92, 0.85)
+				end)
 			end
 			if nextStored == 0 then
 				local comp = workspace:FindFirstChild("Compactor")
@@ -731,22 +756,7 @@ function HUDController.Init()
 				end
 			end
 
-<<<<<<< HEAD
-			if ctx.Kind == "Scrap" then
-				local mut = if ctx.Target then (ctx.Target:GetAttribute("Mutation") :: string?) else nil
-				local mDef = if mut and mut ~= "None" then ScrapLoopMath.MUTATION_DEFS[mut :: ScrapLoopMath.MutationId] else nil
-				local col = if mDef then Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3]) else C.Bright
-				local text = if mDef
-					then string.format("> [%s] %s", mDef.DisplayName, if isTouch then "Hold to collect" else "[Hold E] Collect")
-					elseif isTouch then "> Hold to collect scrap"
-					else "> [Hold E] Collect nearby scrap"
-				pushTarget("Scrap:" .. tostring(ctx.Target), text, col, col, if mDef then 320 else 276, false, 1, 10, col)
-				pushAction(showTouchAction, "SCRAP", VideTheme.Icons.Scrap, col)
-				return
-			elseif ctx.Kind == "TrashCube" then
-=======
 			if ctx.Kind == "TrashCube" then
->>>>>>> 1bb5de0b92dee396f947502bdc3e037eb456d62e
 				local cMut = if ctx.Target then (ctx.Target:GetAttribute("CubeMutDisplay") :: string?) else nil
 				local cMult = if ctx.Target then (ctx.Target:GetAttribute("CubeMutMult") :: number?) else nil
 				local hasMut = typeof(cMut) == "string" and cMut ~= "NORMAL" and cMut ~= "None"
