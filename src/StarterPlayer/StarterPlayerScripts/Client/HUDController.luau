@@ -611,20 +611,20 @@ function HUDController.Init()
 			summaryOpen(false)
 			syncMouseState()
 			showToast("SMASH ALL PILES & STACK CUBES HIGH!", C.Amber)
-		elseif kind == "Cleared" or kind == "TimeUp" then
-			local isClear = (kind == "Cleared")
-			local quotaMet = payload.QuotaMet == true
+		elseif kind == "YardMilestone" then
+			local percent = math.round((tonumber(payload.ClearedRatio) or 0) * 100)
+			local cash = tonumber(payload.ClearBonus) or 0
+			SfxPlayer.Play("CashEarned", 1.0, 0.9)
+			showToast(string.format("YARD %d%% CLEARED! +$%d TEAM BONUS", percent, cash), C.Cash)
+		elseif kind == "Cleared" then
 			local roundCubes = tonumber(payload.RoundCubes) or 0
 			local mvpName = tostring(payload.MvpName or "NONE")
 			local mvpBreaks = tonumber(payload.MvpBreaks) or 0
 			local lobbyGain = math.floor(tonumber(payload.LobbyScrapGain) or 0)
-			local isWin = isClear or quotaMet
-
-			SfxPlayer.Play(if isWin then "UpgradeBuy" else "BagFull", if isWin then 1.05 else 0.85, 0.92)
+			SfxPlayer.Play("UpgradeBuy", 1.05, 0.92)
 
 			local bonuses = if typeof(payload.Bonuses) == "table" then (payload.Bonuses :: { [string]: number }) else {}
 			local myBonus = bonuses[tostring(localPlayer.UserId)] or 0
-			local pct = math.floor((tonumber(payload.ClearedRatio) or (if isClear then 1 else 0)) * 100)
 			local layers = tonumber(payload.StackedLayers) or gridLayer()
 			local retAt = tonumber(payload.ReturnAt) or (workspace:GetServerTimeNow() + (Config.RETURN_TO_LOBBY_DELAY or 15))
 
@@ -649,16 +649,13 @@ function HUDController.Init()
 			batch(function()
 				returnToLobbyAt(retAt)
 				summaryData({
-					Header = if isClear
-						then "> RUN COMPLETE // YARD CLEARED!"
-						elseif quotaMet then "> RUN COMPLETE // QUOTA MET!"
-						else "> RUN ENDED // TIME UP",
-					StatsLine = string.format("YARD: %d%% CLEARED  |  MVP: %s (%d BREAKS)", pct, mvpName, mvpBreaks),
+					Header = "> RUN COMPLETE // YARD CLEARED!",
+					StatsLine = string.format("YARD: 100%% CLEARED  |  MVP: %s (%d BREAKS)", mvpName, mvpBreaks),
 					CashRewardText = string.format("+$%d\nCASH", myBonus),
 					ScrapRewardText = string.format("+%d\nLOBBY SCRAP", myScrapGain),
 					CubeSummaryText = string.format("%d CUBES\nTOWER L%d", roundCubes, layers),
 					Players = rawPlayers,
-					IsWin = isWin,
+					IsWin = true,
 				})
 				if shopOpen() then
 					shopOpen(false)
@@ -669,12 +666,7 @@ function HUDController.Init()
 				summaryOpen(true)
 			end)
 			syncMouseState()
-			showToast(
-				if isWin
-					then string.format("RUN COMPLETE! +$%d & +%d LOBBY SCRAP!", myBonus, myScrapGain)
-					else string.format("TIME UP! +$%d & +%d LOBBY SCRAP!", myBonus, myScrapGain),
-				if isWin then C.Cash else C.Alert
-			)
+			showToast(string.format("RUN COMPLETE! +$%d & +%d LOBBY SCRAP!", myBonus, myScrapGain), C.Cash)
 		end
 	end)
 

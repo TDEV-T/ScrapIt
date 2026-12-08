@@ -119,13 +119,6 @@ function UpgradeService.Init()
 		local nextLevel = currentLevel + 1
 		player:SetAttribute("Cash", cash - cost)
 		player:SetAttribute(UpgradeConfig.AttrName(def.Id), nextLevel)
-		if def.Id == "BotUnit" and nextLevel >= 2 then
-			player:SetAttribute("Bot_Owned", true)
-		elseif def.Id == "BotPower" then
-			player:SetAttribute("Bot_PowerLevel", nextLevel)
-		elseif def.Id == "BotSpeed" then
-			player:SetAttribute("Bot_SpeedLevel", nextLevel)
-		end
 		applyPlayerSpeed(player)
 
 		Network.UpgradePurchased.sendTo({ id = def.Id, level = nextLevel }, player)

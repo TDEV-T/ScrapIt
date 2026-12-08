@@ -144,11 +144,11 @@ return function(props: CombatHudProps): { Instance }
 
 	-- ReplicatedStorage Match Attributes
 	local matchStateAttr = VideTheme.useAttribute(ReplicatedStorage, "MatchState", "Waiting")
-	local matchTimeLeftAttr = VideTheme.useAttribute(ReplicatedStorage, "MatchTimeLeft", 0)
+	local spawnTimeLeftAttr = VideTheme.useAttribute(ReplicatedStorage, "MatchSpawnTimeLeft", 0)
 	local trashRemAttr = VideTheme.useAttribute(ReplicatedStorage, "TrashRemaining", 0)
 	local trashTotAttr = VideTheme.useAttribute(ReplicatedStorage, "TrashTotal", 0)
 	local roundStackedAttr = VideTheme.useAttribute(ReplicatedStorage, "RoundCubesStacked", 0)
-	local quotaMetAttr = VideTheme.useAttribute(ReplicatedStorage, "QuotaMet", false)
+	local roundQuotaAttr = VideTheme.useAttribute(ReplicatedStorage, "RoundQuotaCubes", 0)
 
 	-- LocalPlayer Attributes
 	local cashAttr = VideTheme.useAttribute(localPlayer, "Cash", 0)
@@ -161,7 +161,6 @@ return function(props: CombatHudProps): { Instance }
 	local barrierRepulseReadyAttr = VideTheme.useAttribute(localPlayer, "BarrierRepulseReadyAt", 0)
 	local barrierFieldAttr = VideTheme.useAttribute(localPlayer, "BarrierField", false)
 	local barrierChargeStartAttr = VideTheme.useAttribute(localPlayer, "BarrierChargeStartAt", 0)
-	local botUnitAttr = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("BotUnit"), nil :: any)
 
 	-- Track all upgrade attrs cleanly for UpgradeDock / UpgradeComputer / MaxScrap reactivity
 	local allUpgradeAttrs: { () -> any } = {}
@@ -436,38 +435,31 @@ return function(props: CombatHudProps): { Instance }
 	-- Match terminal derived values
 	local function getMatchInfo()
 		local phase = tostring(matchStateAttr() or "Waiting")
-		local timeLeft = tonumber(matchTimeLeftAttr()) or 0
 		local rem = tonumber(trashRemAttr()) or 0
 		local tot = tonumber(trashTotAttr()) or 0
 		local roundStacked = tonumber(roundStackedAttr()) or 0
-		local quotaMet = quotaMetAttr() == true
+		local quota = tonumber(roundQuotaAttr()) or 0
+		local quotaMet = quota > 0 and roundStacked >= quota
 		local compact = props.Viewport.Compact()
 		local layer = props.GridLayer()
 
 		if phase == "Active" then
 			local cleared = math.max(0, tot - rem)
 			local pct = if tot > 0 then math.floor((cleared / tot) * 100) else 0
-			local urgent = timeLeft <= 20
 			local hdr = if compact then "> SCRAP_RUN" elseif quotaMet then "> SCRAP_RUN // QUOTA MET!" else "> SCRAP_RUN // CLEAR THE YARD"
 			local st = if props.Viewport.IsTouch()
 				then string.format("JUNK: %d/%d | CUBE: %d | %d%%", rem, tot, roundStacked, pct)
 				else string.format("JUNK: %d/%d LEFT | CUBES: %d | CLEAR: %d%%", rem, tot, roundStacked, pct)
 			local col = if quotaMet then C.Cash elseif rem <= Config.MATCH_AUTO_HIGHLIGHT_REMAINING then C.Cash else C.Bright
-			local fillCol = if urgent then C.Alert elseif quotaMet then C.Cash else C.Amber
+			local fillCol = if quotaMet then C.Cash else C.Amber
 			local ratio = if tot > 0 then math.clamp(rem / tot, 0, 1) else 0
-			return hdr, timeLeft, if urgent then C.Alert else C.Ink, st, col, ratio, fillCol
+			return hdr, st, col, ratio, fillCol
 		elseif phase == "Spawning" then
-			return if compact then "> SCRAP_RUN" else "> SCRAP_RUN // DROPPING JUNK", timeLeft, C.Ink, "> DROPPING TALL TRASH MOUNTAINS...", C.Bright, 1, C.Bright
+			return if compact then "> SCRAP_RUN" else "> SCRAP_RUN // DROPPING JUNK", "> DROPPING TALL TRASH MOUNTAINS...", C.Bright, 1, C.Bright
 		elseif phase == "Cleared" then
-			return if compact then "> SCRAP_RUN" else "> SCRAP_RUN // YARD CLEARED!", timeLeft, C.Ink, string.format("CLEARED 100%%! | CUBES: %d | TOWER: L%d", roundStacked, layer), C.Cash, 1, C.Cash
-		elseif phase == "TimeUp" then
-			local cleared = math.max(0, tot - rem)
-			local pct = if tot > 0 then math.floor((cleared / tot) * 100) else 0
-			local hdr = if compact then "> SCRAP_RUN" elseif quotaMet then "> SCRAP_RUN // COMPLETE" else "> SCRAP_RUN // TIME UP"
-			local st = string.format("CLEAR: %d%% | CUBES: %d | TOWER: L%d", pct, roundStacked, layer)
-			return hdr, timeLeft, if quotaMet then C.Cash else C.Alert, st, if quotaMet then C.Cash else C.Alert, if quotaMet then 1 else 0, if quotaMet then C.Cash else C.Alert
+			return if compact then "> SCRAP_RUN" else "> SCRAP_RUN // YARD CLEARED!", string.format("CLEARED 100%%! | CUBES: %d | TOWER: L%d", roundStacked, layer), C.Cash, 1, C.Cash
 		end
-		return if compact then "> SCRAP_RUN" else "> SCRAP_RUN // STANDBY", timeLeft, C.Ink, "> WAITING FOR SCRAPPERS...", C.Amber, 0, C.Dim
+		return if compact then "> SCRAP_RUN" else "> SCRAP_RUN // STANDBY", "> WAITING FOR SCRAPPERS...", C.Amber, 0, C.Dim
 	end
 
 	-- Inventory helper builder
@@ -757,7 +749,7 @@ return function(props: CombatHudProps): { Instance }
 			ZIndex = 4,
 			Scale = props.Viewport.HudScale,
 			StrokeColor = function()
-				local _, _, _, _, _, _, fillCol = getMatchInfo()
+				local _, _, _, _, fillCol = getMatchInfo()
 				return fillCol
 			end,
 			BgColor = C.Bg,
@@ -770,7 +762,7 @@ return function(props: CombatHudProps): { Instance }
 			HeaderTextSize = 13,
 			HeaderChildren = {
 				create("TextLabel")({
-					Name = "MatchTimer",
+					Name = "SpawnTimer",
 					AnchorPoint = Vector2.new(1, 0),
 					Position = UDim2.new(1, -8, 0, 0),
 					Size = UDim2.fromOffset(72, 22),
@@ -778,13 +770,12 @@ return function(props: CombatHudProps): { Instance }
 					Font = VideTheme.Fonts.Pixel,
 					TextSize = 14,
 					TextXAlignment = Enum.TextXAlignment.Right,
-					TextColor3 = function()
-						local _, _, timerCol = getMatchInfo()
-						return timerCol
+					TextColor3 = C.Ink,
+					Visible = function()
+						return matchStateAttr() == "Spawning"
 					end,
 					Text = function()
-						local _, tLeft = getMatchInfo()
-						return formatClock(tLeft)
+						return formatClock(tonumber(spawnTimeLeftAttr()) or 0)
 					end,
 					ZIndex = 5,
 				}),
@@ -807,11 +798,11 @@ return function(props: CombatHudProps): { Instance }
 					end,
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextColor3 = function()
-						local _, _, _, _, stCol = getMatchInfo()
+						local _, _, stCol = getMatchInfo()
 						return stCol
 					end,
 					Text = function()
-						local _, _, _, st = getMatchInfo()
+						local _, st = getMatchInfo()
 						return st
 					end,
 					ZIndex = 5,
@@ -831,11 +822,11 @@ return function(props: CombatHudProps): { Instance }
 					create("Frame")({
 						Name = "MatchBarFill",
 						Size = function()
-							local _, _, _, _, _, ratio = getMatchInfo()
+							local _, _, _, ratio = getMatchInfo()
 							return UDim2.fromScale(ratio, 1)
 						end,
 						BackgroundColor3 = function()
-							local _, _, _, _, _, _, fillCol = getMatchInfo()
+							local _, _, _, _, fillCol = getMatchInfo()
 							return fillCol
 						end,
 						BorderSizePixel = 0,
@@ -1116,7 +1107,6 @@ return function(props: CombatHudProps): { Instance }
 				StrokeColor = function()
 					cashAttr()
 					touchUpgradeAttrs()
-					botUnitAttr()
 					local _, canBuyAny = UpgradeConfig.GetCheapestAffordableCost(localPlayer)
 					if canBuyAny then
 						return C.Cash

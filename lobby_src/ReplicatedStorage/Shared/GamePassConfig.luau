@@ -1,6 +1,6 @@
 --!strict
 
-export type GamePassKey = "AutoMagnet" | "DoubleCash" | "VipScrapper" | "ExtraBot"
+export type GamePassKey = "AutoMagnet" | "DoubleCash" | "VipScrapper"
 
 export type GamePassDef = {
 	Key: GamePassKey,
@@ -18,7 +18,6 @@ GamePassConfig.PASS_ORDER = {
 	"AutoMagnet",
 	"DoubleCash",
 	"VipScrapper",
-	"ExtraBot",
 } :: { GamePassKey }
 
 GamePassConfig.PASSES = {
@@ -48,15 +47,6 @@ GamePassConfig.PASSES = {
 		IconKey = "Power",
 		ColorRGB = { 255, 206, 56 },
 		Summary = "+50% Cash, +25% Speed, +50 Battery & +25% Scrap!",
-	},
-	ExtraBot = {
-		Key = "ExtraBot",
-		Name = "+1 SCRAPBOT",
-		PriceRobux = 349,
-		PassId = 0,
-		IconKey = "Compactor",
-		ColorRGB = { 255, 148, 54 },
-		Summary = "+1 Permanent Bot Slot (Max 4) & +50% Bot Cargo!",
 	},
 } :: { [GamePassKey]: GamePassDef }
 

@@ -950,8 +950,8 @@ local function initPieceInstance(
 	piece.CastShadow = maxDim >= 15.0 and layer <= 3
 
 	local isMegaBoulder = maxDim >= 13.5 and piece.Name:sub(1, 12) == "LP_ScrapCube"
-	local isHeavy = pSpec.MaxHP >= 6 or isMegaBoulder
-	local baseHp = if isMegaBoulder then math.min(24, math.round(pSpec.MaxHP * 2.0)) else pSpec.MaxHP
+	local isHeavy = pSpec.MaxHP >= TrashTypes.HEAVY_MIN_HP
+	local baseHp = if isMegaBoulder then pSpec.MaxHP + 8 else pSpec.MaxHP
 	local hpVal = math.max(1, math.round(baseHp * (hpScale or 1)))
 	local dropMin = if isMegaBoulder then pSpec.ScrapDropMin + 2 else pSpec.ScrapDropMin
 	local dropMax = if isMegaBoulder then pSpec.ScrapDropMax + 3 else pSpec.ScrapDropMax
@@ -1232,10 +1232,10 @@ function TrashService.SpawnFullYardMountains(roundNum: number?): number
 
 	-- Layers 1-6: Broad jagged landfill mountains (Round 1 trims top layers for achievable first win)
 	local trimmed = roundSpec.Round == 1 and not Config.YARD_FULL_HEIGHT_ROUND1
-	tryPlaceLayer(if trimmed then 20 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
-	tryPlaceLayer(if trimmed then 20 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
-	tryPlaceLayer(if trimmed then 21 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
-	tryPlaceLayer(if trimmed then 22 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
+	tryPlaceLayer(if trimmed then 23 else 16, 0, 2.0, 1, 0.45, 0.25, 0.68, true)
+	tryPlaceLayer(if trimmed then 24 else 16, 8, 9.0, 2, 0.60, 0.30, 0.62, true)
+	tryPlaceLayer(if trimmed then 25 else 16, 4, 17.5, 3, 0.68, 0.36, 0.60, true)
+	tryPlaceLayer(if trimmed then 26 else 17, 11, 26.5, 4, 0.72, 0.46, 0.58, true)
 	if not trimmed then
 		tryPlaceLayer(17, 3, 36.0, 5, 0.75, 0.58, 0.54, true)
 		tryPlaceLayer(18, 10, 46.0, 6, 0.78, 0.65, 0.50, true)
@@ -1589,10 +1589,6 @@ function TrashService.FindNearestPiece(pos: Vector3, maxRadius: number): BasePar
 	end
 
 	return best
-end
-
-function TrashService.DamagePieceFromBot(piece: BasePart, damage: number, sourcePos: Vector3): boolean
-	return damagePiece(piece, damage, sourcePos, nil)
 end
 
 function TrashService.HitTrashPiece(

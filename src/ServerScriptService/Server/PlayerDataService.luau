@@ -246,12 +246,6 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 		end
 	end
 
-	-- Sync bot attributes and WalkSpeed after restoring upgrades
-	local botCount = UpgradeConfig.GetBotStats(player).BotCount
-	player:SetAttribute("Bot_Owned", botCount > 0)
-	player:SetAttribute("Bot_PowerLevel", UpgradeConfig.GetLevel(player, "BotPower"))
-	player:SetAttribute("Bot_SpeedLevel", UpgradeConfig.GetLevel(player, "BotSpeed"))
-
 	local char = player.Character
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 	if hum then

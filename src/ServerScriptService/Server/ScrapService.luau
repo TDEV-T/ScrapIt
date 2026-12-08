@@ -308,6 +308,29 @@ function ScrapService.ConsumeScrapPart(part: BasePart): boolean
 	return true
 end
 
+function ScrapService.TakeScrapForBot(part: BasePart, capacity: number): (number, number)
+	if not part.Parent or part:GetAttribute("Claimed") or capacity <= 0 then
+		return 0, 0
+	end
+	local blockedUntil = (part:GetAttribute("PickupBlockedUntil") :: number?) or 0
+	if workspace:GetServerTimeNow() < blockedUntil then
+		return 0, 0
+	end
+	local count = math.max(1, (part:GetAttribute("ScrapValue") :: number?) or 1)
+	local units = math.max(count, (part:GetAttribute("CubeValueUnits") :: number?) or count)
+	local taken = math.min(capacity, count)
+	if taken == count then
+		if ScrapService.ConsumeScrapPart(part) then
+			return taken, units
+		end
+		return 0, 0
+	end
+	local takenUnits = math.max(taken, math.floor(units * taken / count))
+	part:SetAttribute("ScrapValue", count - taken)
+	part:SetAttribute("CubeValueUnits", units - takenUnits)
+	return taken, takenUnits
+end
+
 function ScrapService.PullScrapToward(center: Vector3, radius: number, pullSpeed: number)
 	if radius <= 0 then
 		return

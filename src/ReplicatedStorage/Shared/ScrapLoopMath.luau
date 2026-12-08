@@ -97,7 +97,6 @@ export type ClassBarrageSpec = {
 
 export type RoundSpec = {
 	Round: number,
-	DurationSeconds: number,
 	QuotaCubes: number,
 	HpScale: number,
 	ValueMultiplier: number,
@@ -332,8 +331,8 @@ ScrapLoopMath.FIST_DEFS = {
 		Id = "ShockKnuckle",
 		Name = "SHOCK KNUCKLE",
 		Tag = "SHK",
-		Cost = 350,
-		RequiredCubes = 6,
+		Cost = 320,
+		RequiredCubes = 5,
 		DamageBonus = 1,
 		CleaveBonus = 2,
 		CleaveRadiusBonus = 3.5,
@@ -349,7 +348,7 @@ ScrapLoopMath.FIST_DEFS = {
 		Id = "MagnetClaw",
 		Name = "MAGNET CLAW",
 		Tag = "MAG",
-		Cost = 1200,
+		Cost = 1300,
 		RequiredCubes = 20,
 		DamageBonus = 2,
 		CleaveBonus = 2,
@@ -366,8 +365,8 @@ ScrapLoopMath.FIST_DEFS = {
 		Id = "PlasmaHammer",
 		Name = "PLASMA BREAKER",
 		Tag = "PLS",
-		Cost = 3600,
-		RequiredCubes = 45,
+		Cost = 3900,
+		RequiredCubes = 40,
 		DamageBonus = 4,
 		CleaveBonus = 3,
 		CleaveRadiusBonus = 5.0,
@@ -406,7 +405,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		BarrageTitle = "SCRAP BARRAGE",
 		Description = "Starter JoJo brawler. Rapid boxing punches + Stand flurry.",
 		PerkSummary = "[LMB] MELEE  |  [F] ORA STAND RUSH (MULTI-ARM FLURRY + FINISHER)",
-		SkillUpgradeCosts = { 120, 320, 780, 1800 },
+		SkillUpgradeCosts = { 95, 330, 850, 1900 },
 		SkillValuesText = {
 			"1.6s / 5 TICKS / 8.0s CD",
 			"1.8s / 6 TICKS / 7.2s CD",
@@ -428,7 +427,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		SkillName = "SINGULARITY",
 		Description = "Gravity manipulator. Crushes junk & vacuums scrap into one spot.",
 		PerkSummary = "[LMB] MELEE  |  [F] BLACKHOLE VORTEX (PULLS SCRAP + CRUSHES TRASH)",
-		SkillUpgradeCosts = { 160, 420, 1000, 2200 },
+		SkillUpgradeCosts = { 130, 400, 980, 2100 },
 		SkillValuesText = {
 			"11m CRUSH / 18m PULL / 10.5s CD",
 			"12.5m CRUSH / 21m PULL / 9.5s CD",
@@ -450,7 +449,7 @@ ScrapLoopMath.CLASS_DEFS = {
 		SkillName = "HOLLOW PURPLE",
 		Description = "Punch up close and fire Hollow Purple through distant targets.",
 		PerkSummary = "[LMB] PUNCH  |  [F] HOLLOW PURPLE",
-		SkillUpgradeCosts = { 200, 520, 1250, 2700 },
+		SkillUpgradeCosts = { 150, 450, 1100, 2400 },
 		SkillValuesText = {
 			"7m ORB / 56m PIERCE / 10.0s CD",
 			"8m ORB / 56m PIERCE / 9.0s CD",
@@ -522,8 +521,8 @@ function ScrapLoopMath.GetClassSkillSpec(classId: ClassId, skillLevel: number, p
 			Radius = radii[lvl],
 			PullRadius = pullRadii[lvl],
 			TickCount = ticks[lvl],
-			DamagePerTick = math.max(2, math.round(baseDmg * (0.7 + 0.14 * lvl))),
-			FinisherDamage = math.max(4, math.round(baseDmg * (1.8 + 0.35 * lvl))),
+			DamagePerTick = math.max(1, math.round(baseDmg * (0.56 + 0.12 * lvl))),
+			FinisherDamage = math.max(3, math.round(baseDmg * (1.55 + 0.32 * lvl))),
 			ProjectileRange = 0,
 		}
 	elseif classId == "Gojo" then
@@ -538,8 +537,8 @@ function ScrapLoopMath.GetClassSkillSpec(classId: ClassId, skillLevel: number, p
 			Radius = radii[lvl],
 			PullRadius = 0,
 			TickCount = 4,
-			DamagePerTick = math.max(4, math.round(baseDmg * (1.5 + 0.35 * lvl))),
-			FinisherDamage = math.max(6, math.round(baseDmg * (2.4 + 0.55 * lvl))),
+			DamagePerTick = math.max(2, math.round(baseDmg * (1.2 + 0.28 * lvl))),
+			FinisherDamage = math.max(4, math.round(baseDmg * (2.1 + 0.48 * lvl))),
 			ProjectileRange = 0,
 		}
 	end
@@ -557,8 +556,8 @@ function ScrapLoopMath.GetClassSkillSpec(classId: ClassId, skillLevel: number, p
 		Radius = 7.5 + lvl * 0.7,
 		PullRadius = 0,
 		TickCount = ticks[lvl],
-		DamagePerTick = math.max(2, math.round(baseDmg * (0.85 + 0.15 * lvl))),
-		FinisherDamage = math.max(5, math.round(baseDmg * (2.2 + 0.45 * lvl))),
+		DamagePerTick = math.max(1, math.round(baseDmg * (0.75 + 0.13 * lvl))),
+		FinisherDamage = math.max(3, math.round(baseDmg * (2.0 + 0.42 * lvl))),
 		ProjectileRange = 0,
 	}
 end
@@ -775,18 +774,15 @@ end
 
 function ScrapLoopMath.GetRoundSpec(roundNum: number): RoundSpec
 	local r = math.max(1, math.floor(roundNum))
-	-- 4-minute run baseline (240s, 5-cube quota, 0.85x HP) tuned for balanced 12-15 run progression.
-	local duration = math.min(300, 240 + (r - 1) * 15)
 	local quotaCubes = 5 + (r - 1) * 3
-	local hpScale = 0.85 + (r - 1) * 0.25
+	local hpScale = 1.0 + (r - 1) * 0.25
 	local valueMult = 1.0 + (r - 1) * 0.25
 	local rareBonus = math.min(0.20, (r - 1) * 0.03)
-	local clearBonus = 120 + (r - 1) * 80
+	local clearBonus = 450 + (r - 1) * 100
 	local targetPieces = math.min(1150, 380 + (r - 1) * 160)
 
 	return {
 		Round = r,
-		DurationSeconds = duration,
 		QuotaCubes = quotaCubes,
 		HpScale = hpScale,
 		ValueMultiplier = valueMult,
@@ -952,8 +948,8 @@ end
 
 function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 	local r = math.max(1, math.floor(roundNum))
-	local breakTarget = 24 + (r - 1) * 12
-	local cubeTarget = math.max(4, math.min(14, 4 + (r - 1) * 2))
+	local breakTarget = 8 + (r - 1) * 12
+	local cubeTarget = math.min(14, 1 + (r - 1) * 2)
 	local rareTarget = 3 + (r - 1)
 	local comboTarget = math.min(18, 6 + (r - 1) * 2)
 	local heavyTarget = 3 + (r - 1)
@@ -965,16 +961,16 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("SMASH %d JUNK PIECES", breakTarget),
 			Target = breakTarget,
 			Progress = 0,
-			RewardCash = 45 + (r - 1) * 30,
+			RewardCash = 15 + (r - 1) * 30,
 			Completed = false,
 		},
 		{
 			Id = "Q_CUBES",
 			Kind = "StackCubes",
-			Title = string.format("DELIVER %d CUBES", cubeTarget),
+			Title = if cubeTarget == 1 then "DELIVER YOUR FIRST CUBE" else string.format("DELIVER %d CUBES", cubeTarget),
 			Target = cubeTarget,
 			Progress = 0,
-			RewardCash = 60 + (r - 1) * 35,
+			RewardCash = 10 + (r - 1) * 35,
 			Completed = false,
 		},
 		{
@@ -983,7 +979,7 @@ function ScrapLoopMath.BuildQuestsForRound(roundNum: number): { ShiftQuest }
 			Title = string.format("LOOT %d SPECIAL SCRAP", rareTarget),
 			Target = rareTarget,
 			Progress = 0,
-			RewardCash = 50 + (r - 1) * 30,
+			RewardCash = 20 + (r - 1) * 30,
 			Completed = false,
 		},
 		{
@@ -1014,7 +1010,7 @@ end
 function ScrapLoopMath.ComputeEndLobbyScrap(roundNum: number, cleared: boolean, quotaMet: boolean, clearedRatio: number): number
 	local r = math.max(1, math.floor(roundNum))
 	local ratio = math.clamp(clearedRatio, 0, 1)
-	local fullReward = 50 + (r - 1) * 15
+	local fullReward = 100 + (r - 1) * 15
 	if cleared then
 		return fullReward
 	elseif quotaMet then

@@ -49,6 +49,11 @@ local UPGRADE_ICON_MAP: { [UpgradeConfig.UpgradeId]: string } = {
 	PowerSaver = VideTheme.Icons.Turbo,
 	BotUnit = VideTheme.Icons.Compactor,
 	BotPower = VideTheme.Icons.Power,
+	BotAOE = VideTheme.Icons.Power,
+	CollectorUnit = VideTheme.Icons.Scrap,
+	CollectorCargo = VideTheme.Icons.Scrap,
+	DeliveryUnit = VideTheme.Icons.Compactor,
+	DeliveryCargo = VideTheme.Icons.Compactor,
 	BotSpeed = VideTheme.Icons.Turbo,
 }
 
@@ -269,15 +274,28 @@ local function EquippedClassSkillCard(cashFn: () -> number): Frame
 	})
 end
 
-local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: () -> number, botUnitAttr: () -> any): Frame
+local BOT_CARD_ROLE: { [string]: UpgradeConfig.BotRole } = {
+	BotUnit = "Scrap", BotPower = "Scrap", BotAOE = "Scrap",
+	CollectorUnit = "Collector", CollectorCargo = "Collector",
+	DeliveryUnit = "Delivery", DeliveryCargo = "Delivery",
+}
+
+local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: () -> number): Frame
 	local C = VideTheme.Colors
 	local def = UpgradeConfig.DEFS[id]
 	local lvlAttr = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName(id), nil :: any)
+	local required = def.Requires
+	local requirementAttr = if required then VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName(required), 1) else nil
+	local role = BOT_CARD_ROLE[id]
+	local isUnit = role ~= nil and UpgradeConfig.BOT_UNITS[role] == id
+	local tint = if role then UpgradeConfig.BOT_COLORS[role] else C.Dim
 	local btnRef: TextButton? = nil
 
 	local function getState()
 		lvlAttr()
-		botUnitAttr()
+		if requirementAttr then
+			requirementAttr()
+		end
 		local unlocked = UpgradeConfig.IsUnlocked(localPlayer, id)
 		local lvl = UpgradeConfig.GetLevel(localPlayer, id)
 		local cost = UpgradeConfig.GetCost(id, lvl)
@@ -289,7 +307,7 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 		LayoutOrder = order,
 		Size = UDim2.fromOffset(322, 114),
 		ZIndex = 14,
-		StrokeColor = C.Dim,
+		StrokeColor = tint,
 		BgColor = C.Bezel,
 		BgTransparency = 0.14,
 		Children = {
@@ -307,7 +325,7 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 				Font = VideTheme.Fonts.Pixel,
 				TextSize = 15,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				TextColor3 = C.Bright,
+				TextColor3 = if role then tint else C.Bright,
 				Text = def.Name,
 				ZIndex = 15,
 			}),
@@ -323,18 +341,18 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 				TextColor3 = C.Amber,
 				Text = function()
 					local _, lvl = getState()
-					return if id == "BotUnit"
-						then string.format("%d / 3", math.max(0, lvl - 1))
+					return if isUnit
+						then string.format("%d / %d", lvl - 1, def.MaxLevel - 1)
 						else string.format("LV %d/%d", lvl, def.MaxLevel)
 				end,
 				ZIndex = 15,
 			}),
 
 			VideTheme.SegmentedBar({
-				Segments = def.MaxLevel,
+				Segments = if isUnit then def.MaxLevel - 1 else def.MaxLevel,
 				Filled = function()
 					local _, lvl = getState()
-					return lvl
+					return if isUnit then lvl - 1 else lvl
 				end,
 				FillColor = function()
 					local unlocked, _, cost = getState()
@@ -356,14 +374,14 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 				Text = function()
 					local unlocked, lvl, cost = getState()
 					if not unlocked then
-						return "UNLOCK SCRAPBOT UNIT FIRST"
+						return "UNLOCK " .. UpgradeConfig.DEFS[required :: UpgradeConfig.UpgradeId].Name .. " FIRST"
 					end
 					local nowStr = def.ValuesText[lvl] or ""
 					local nextStr = def.ValuesText[lvl + 1]
 					if nextStr and cost then
 						return string.format("%s -> %s", nowStr, nextStr)
 					end
-					return if id == "BotUnit" then nowStr .. "  (FULL SQUAD)" else nowStr .. "  (MAX LEVEL)"
+					return if isUnit then nowStr .. "  (FULL SQUAD)" else nowStr .. "  (MAX LEVEL)"
 				end,
 				ZIndex = 15,
 			}),
@@ -377,13 +395,13 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 				Text = function()
 					local unlocked, _, cost = getState()
 					if not unlocked then
-						return "> NEED SCRAPBOT"
+						return "> BUY BOT FIRST"
 					elseif cost then
-						return if id == "BotUnit"
+						return if isUnit
 							then string.format("> ADD BOT  $%d", cost)
 							else string.format("> BUY  $%d", cost)
 					else
-						return if id == "BotUnit" then "> MAX SQUAD (3/3)" else "> MAXED OUT"
+						return if isUnit then "> MAX SQUAD (3/3)" else "> MAXED OUT"
 					end
 				end,
 				BackgroundColor3 = function()
@@ -1001,8 +1019,9 @@ return function(props: UpgradeBayProps): Frame
 	local cubesMadeAttr = VideTheme.useAttribute(localPlayer, "CubesMade", 0)
 	local equippedFistAttr = VideTheme.useAttribute(localPlayer, "EquippedFist", "Scrap")
 	local equippedSkinAttr = VideTheme.useAttribute(localPlayer, "EquippedFistSkin", "Default")
-	local botCargoAttr = VideTheme.useAttribute(localPlayer, "Bot_Cargo", 0)
-	local botUnitAttr = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("BotUnit"), nil :: any)
+	local scrapUnits = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("BotUnit"), 1)
+	local collectorUnits = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("CollectorUnit"), 1)
+	local deliveryUnits = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("DeliveryUnit"), 1)
 
 	local function cashFn(): number
 		local v = cashAttr()
@@ -1071,19 +1090,19 @@ return function(props: UpgradeBayProps): Frame
 	-- Tab 1: PLAYER (Status)
 	local statusChildren: { Instance } = { EquippedClassSkillCard(cashFn) }
 	for idx, id in UpgradeConfig.ORDER do
-		table.insert(statusChildren, UpgradeCard(id, idx + 1, cashFn, botUnitAttr))
+		table.insert(statusChildren, UpgradeCard(id, idx + 1, cashFn))
 	end
 
 	-- Tab 2: CRUSHER (Compactor)
 	local compactorCards: { Instance } = {}
 	for idx, id in UpgradeConfig.COMPACTOR_ORDER do
-		table.insert(compactorCards, UpgradeCard(id, idx, cashFn, botUnitAttr))
+		table.insert(compactorCards, UpgradeCard(id, idx, cashFn))
 	end
 
 	-- Tab 3: BOTS (Ability)
 	local botCards: { Instance } = {}
 	for idx, id in UpgradeConfig.ABILITY_ORDER do
-		table.insert(botCards, UpgradeCard(id, idx, cashFn, botUnitAttr))
+		table.insert(botCards, UpgradeCard(id, idx, cashFn))
 	end
 
 	-- Tab 4: FISTS
@@ -1394,7 +1413,7 @@ return function(props: UpgradeBayProps): Frame
 					Position = UDim2.fromOffset(0, 0),
 					Size = UDim2.new(1, 0, 1, -70),
 					ZIndex = 13,
-					Scroll = false,
+					Scroll = true,
 					CellSize = UDim2.fromOffset(330, 114),
 					CellPadding = UDim2.fromOffset(12, 10),
 					Children = botCards,
@@ -1416,18 +1435,12 @@ return function(props: UpgradeBayProps): Frame
 							Font = VideTheme.Fonts.Pixel,
 							TextSize = 14,
 							TextXAlignment = Enum.TextXAlignment.Left,
-							TextColor3 = function()
-								botUnitAttr()
-								return if UpgradeConfig.GetBotStats(localPlayer).Owned then C.Cash else C.Amber
-							end,
+							TextColor3 = C.Cash,
 							Text = function()
-								botUnitAttr()
-								local botStats = UpgradeConfig.GetBotStats(localPlayer)
-								local botCargo = (tonumber(botCargoAttr()) or 0)
-								if botStats.Owned then
-									return string.format("> SCRAPBOT SQUAD: %d/3 ACTIVE  |  CARGO: %d", botStats.BotCount, botCargo)
-								end
-								return "> SCRAPBOT SQUAD: 0/3 (UP TO 3 BOTS PER PLAYER)"
+								return string.format("SCRAP %d/3  |  COLLECTOR %d/3  |  DELIVERY %d/3",
+									(tonumber(scrapUnits()) or 1) - 1,
+									(tonumber(collectorUnits()) or 1) - 1,
+									(tonumber(deliveryUnits()) or 1) - 1)
 							end,
 							ZIndex = 15,
 						}),
@@ -1441,7 +1454,7 @@ return function(props: UpgradeBayProps): Frame
 							TextXAlignment = Enum.TextXAlignment.Left,
 							TextYAlignment = Enum.TextYAlignment.Top,
 							TextColor3 = C.Bright,
-							Text = "ScrapBots smash piles, gather multiple scrap items cleanly, and haul them into the Compactor!",
+							Text = "ScrapBots break junk. Collectors feed the press. Delivery Bots stack your cubes. Move Speed applies to all three.",
 							ZIndex = 15,
 						}),
 					},

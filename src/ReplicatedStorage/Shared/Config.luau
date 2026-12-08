@@ -55,10 +55,10 @@ local Config = {
 	PVP_PUNCH_COOLDOWN = 0.35,
 
 	-- DEV flags: only honoured inside Studio (RunService:IsStudio), so a forgotten flag can't reach live players
-	DEV_ABILITY_ALWAYS_ON = true, -- ability unlocked without upgrades / purchase
-	DEV_FORCE_CLASS = "Gojo" :: string?, -- Set a class ID in Studio to override the equipped class.
+	DEV_ABILITY_ALWAYS_ON = false, -- enable only for a targeted Studio skill test
+	DEV_FORCE_CLASS = nil :: string?, -- Set a class ID in Studio to override the equipped class.
 	DEV_CLASS_CYCLE_KEY = Enum.KeyCode.RightBracket, -- Studio only: press "]" to equip the next class
-	DEV_ABILITY_COOLDOWN = 3.0, -- nil = each class's real cooldown
+	DEV_ABILITY_COOLDOWN = nil :: number?, -- use each class's normal cooldown
 	BARRAGE_DAMAGE_MULT = 0.35,
 	BARRAGE_WALK_MULT = 0.5,
 	BARRAGE_POWER_DRAIN = 2.0,
@@ -89,7 +89,7 @@ local Config = {
 
 	-- Robot battery: drains off the PowerDock during an active run, death at 0
 	POWER_MAX = 100,
-	POWER_DRAIN_PER_SEC = 100 / 80,
+	POWER_DRAIN_PER_SEC = 1.0,
 	POWER_CHARGE_PER_SEC = 35,
 	LOW_POWER_GLITCH = {
 		START_RATIO = 0.30,
@@ -110,17 +110,21 @@ local Config = {
 	YARD_MIN_Z = -203,
 	YARD_MAX_Z = 185,
 	YARD_GRID_CELL_SIZE = 20,
-	YARD_EXTRA_PEAK_LAYERS = 12, -- more stacked layers, only where the pile is still below its target height (peaks)
+	YARD_EXTRA_PEAK_LAYERS = 6, -- fill peak cores without adding as much late cleanup
 	YARD_PEAK_LAYER_MIN_TARGET = 30, -- extra layers only where the target height is at least this (peak cores, not the flats)
 	YARD_PEAK_LAYER_SINK = 1.0, -- 1 = extra peak pieces rest on top (taller, looser, collapses more); 0.5 = half buried
 	YARD_FULL_HEIGHT_ROUND1 = false, -- true: round 1 also gets the dense base layers (about 2x pieces)
 	YARD_COLLAPSE_MAX_CHECKS_PER_STEP = 55,
 	YARD_MAX_BATCH_SCRAP_PARTS = 24,
 	YARD_MAX_BATCH_VFX_SAMPLES = 10,
-	MATCH_DURATION = 240,
-	RUN_DURATION = 240,
 	MATCH_SPAWN_TIME = 2.5,
-	MATCH_AUTO_HIGHLIGHT_REMAINING = 8,
+	MATCH_AUTO_HIGHLIGHT_REMAINING = 24,
+	YARD_CLEAR_MILESTONES = {
+		{ Fraction = 0.25, Cash = 75 },
+		{ Fraction = 0.50, Cash = 150 },
+		{ Fraction = 0.75, Cash = 250 },
+		{ Fraction = 0.90, Cash = 400 },
+	},
 	LOBBY_PLACE_ID = 85058233035590,
 	RETURN_TO_LOBBY_DELAY = 15,
 	COLLAPSE_GRAVITY_DURATION_MIN = 0.16,
@@ -134,12 +138,12 @@ local Config = {
 	COLLAPSE_DAMAGE_COOLDOWN = 0.6, -- seconds a player is safe after a hit (one pile = one hit)
 	COLLAPSE_HIT_PADDING = 1.5, -- studs added around the piece footprint
 	-- Junk rain: during an active shift, junk falls on players deep in the yard (warning ring first)
-	JUNK_RAIN_INTERVAL = 5, -- seconds between rolls
-	JUNK_RAIN_CHANCE = 0.55, -- chance per roll, per player in the deep yard
+	JUNK_RAIN_INTERVAL = 7, -- seconds between rolls
+	JUNK_RAIN_CHANCE = 0.40, -- chance per roll, per player in the deep yard
 	JUNK_RAIN_MIN_DIST = 70, -- studs from the yard centre (hub) before junk can fall on you
 	JUNK_RAIN_SPREAD = 4, -- studs around the player where it lands
 	JUNK_RAIN_HEIGHT = 30, -- studs above the pile it drops from
-	JUNK_RAIN_WARN_TIME = 1.1, -- seconds the warning ring shows before the drop
+	JUNK_RAIN_WARN_TIME = 1.4, -- seconds the warning ring shows before the drop
 	JUNK_RAIN_WARN_RADIUS = 4,
 
 	-- Sunny WALL-E Toy-Box Atmosphere (Starts in crisp sunny daylight, cycles gently through sunset & cobalt twilight)
@@ -167,13 +171,9 @@ local Config = {
 
 	-- Companion ScrapBot Ability (up to 3 bots per player; upgrades in Ability tab)
 	BOT_MAX_COUNT = 3,
-	BOT_PREVIEW_SPAWN_FREE = false,
-	BOT_BASE_SPEED = 12,
-	BOT_BASE_POWER = 1,
 	BOT_HOVER_HEIGHT = 0.45,
 	BOT_TURN_SPEED = 7.5,
 	BOT_YARD_CENTER = Vector3.new(-6, 0, -22),
-	BOT_WANDER_RADIUS = 36,
 	BOT_DEFAULT_FACE_IMAGE = "rbxassetid://120056176364702",
 
 	-- Overdrive & Risk-Reward tuning

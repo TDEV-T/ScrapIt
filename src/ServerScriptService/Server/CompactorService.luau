@@ -198,6 +198,7 @@ local function spawnTrashCube(
 		cube.Color = Color3.fromRGB(255, 214, 72)
 	end
 
+	cube:SetAttribute("ProducerUserId", if lastFeeder then lastFeeder.UserId else nil)
 	cube:SetAttribute("CubeValueUnits", math.max(Config.COMPACTOR_CAPACITY, batchValueUnits))
 	cube:SetAttribute("IsGoldenCube", isGolden)
 	cube:SetAttribute("CubeMutation", mutRes.CubeKind)
@@ -479,21 +480,15 @@ function CompactorService.IsBusy(): boolean
 	return state == "Compacting" or storedScrap >= Config.COMPACTOR_CAPACITY
 end
 
-function CompactorService.FeedFromBotBatch(
-	player: Player?,
-	count: number,
-	valueUnits: number?,
-	mutBatch: { [string]: number }?
-): number
-	return feedBatch(player, count, valueUnits or count, mutBatch)
-end
-
-function CompactorService.FeedFromBot(player: Player?, valueUnits: number?, mutId: string?): boolean
-	local batch: { [string]: number }? = nil
-	if mutId and mutId ~= "None" then
-		batch = { [mutId] = 1 }
+function CompactorService.FeedFromBot(player: Player, count: number, units: number, mutation: string?): (number, number)
+	local accepted = math.min(count, Config.COMPACTOR_CAPACITY - storedScrap)
+	if accepted <= 0 or state == "Compacting" then
+		return 0, 0
 	end
-	return feedBatch(player, 1, valueUnits or 1, batch) > 0
+	local acceptedUnits = math.max(accepted, math.round(units * accepted / count))
+	local mutBatch = if mutation then { [mutation] = accepted } else nil
+	local fed = feedBatch(player, accepted, acceptedUnits, mutBatch)
+	return fed, if fed > 0 then acceptedUnits else 0
 end
 
 function CompactorService.GetStackedCount(): number
@@ -549,7 +544,7 @@ function CompactorService.ResetForNewMatch(clearGrid: boolean)
 	local looseCubes = 0
 	for _, cube in CollectionService:GetTagged("TrashCube") do
 		if cube:IsA("BasePart") and cube.Parent then
-			if not cube:GetAttribute("Claimed") then
+			if not cube:GetAttribute("Claimed") or cube:GetAttribute("BotCarried") == true then
 				looseCubes += 1
 			end
 			cube:SetAttribute("Claimed", true)
@@ -601,6 +596,102 @@ function CompactorService.ResetForNewMatch(clearGrid: boolean)
 		totalStackedCubes = 0
 		updateGridDisplay()
 	end
+end
+
+local function stackCube(player: Player, avgUnits: number, avgMutMult: number, lastMutKind: string)
+	totalStackedCubes += 1
+	roundCubesStacked += 1
+	playerCubesStacked[player] = (playerCubesStacked[player] or 0) + 1
+	ReplicatedStorage:SetAttribute("RoundCubesStacked", roundCubesStacked)
+
+	local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
+	local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum)
+	local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(UpgradeConfig.GetDiscoveredCount(player))
+	local baseReward = UpgradeConfig.GetPlayerStats(player).CubeReward
+	local passCashMult = (if GamePassConfig.IsOwned(player, "DoubleCash") then 2.0 else 1.0)
+		* (if GamePassConfig.IsOwned(player, "VipScrapper") then 1.5 else 1.0)
+	local reward, isGolden = ScrapLoopMath.ComputeCubeCashReward(
+		math.round(baseReward * passCashMult),
+		roundSpec.ValueMultiplier,
+		dexMult,
+		avgUnits,
+		Config.COMPACTOR_CAPACITY,
+		avgMutMult
+	)
+
+	local endCF = computeGridSlotCFrame(totalStackedCubes)
+	if endCF then
+		local cubeSize = Config.PLACED_CUBE_SIZE
+		local placedCube = newCube(cubeSize)
+		placedCube.Name = "StackedCube_" .. tostring(totalStackedCubes)
+		placedCube.Anchored = true
+		placedCube.CanCollide = true
+		if lastMutKind ~= "None" and avgMutMult >= 1.15 then
+			placedCube:SetAttribute("Mutation", lastMutKind)
+			CollectionService:AddTag(placedCube, "MutatedTowerCube")
+			local mDef = ScrapLoopMath.MUTATION_DEFS[lastMutKind :: ScrapLoopMath.MutationId]
+			if mDef then
+				placedCube.Color = Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3])
+			else
+				for _, rec in ScrapLoopMath.FUSION_RECIPES do
+					if rec.Id == lastMutKind then
+						placedCube.Color = Color3.fromRGB(rec.ColorRGB[1], rec.ColorRGB[2], rec.ColorRGB[3])
+						break
+					end
+				end
+			end
+		elseif isGolden then
+			placedCube.Color = Color3.fromRGB(255, 214, 72)
+		end
+		local startCF = endCF * CFrame.new(0, 4.5, 0)
+		placedCube.CFrame = startCF
+		placedCube.Parent = gridStation
+
+		TweenService:Create(
+			placedCube,
+			TweenInfo.new(0.24, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),
+			{ CFrame = endCF }
+		):Play()
+
+		local label = if lastMutKind ~= "None" and avgMutMult >= 1.15
+			then string.format("%s CUBE!", string.upper(lastMutKind))
+			elseif isGolden then "GOLDEN CUBE!"
+			else "Sold & Stacked!"
+		Network.CubeSold.sendToList({ position = endCF.Position, amount = reward, label = label }, NetworkAudience.GetPlayers())
+	end
+
+	local cash = (player:GetAttribute("Cash") :: number?) or 0
+	player:SetAttribute("Cash", cash + reward)
+	QuestService.RecordProgress(player, "StackCubes", 1)
+
+	updateGridDisplay()
+end
+
+function CompactorService.GetDeliveryPosition(): Vector3?
+	return if gridBasePart then gridBasePart.Position else nil
+end
+
+function CompactorService.DeliverBotCube(player: Player, cube: BasePart, position: Vector3): boolean
+	local stationPos = CompactorService.GetDeliveryPosition()
+	if not stationPos or player:GetAttribute("DataLoaded") ~= true or not cube.Parent
+		or not CollectionService:HasTag(cube, "TrashCube") or cube:GetAttribute("BotCarried") ~= true
+		or cube:GetAttribute("ProducerUserId") ~= player.UserId then
+		return false
+	end
+	local offset = position - stationPos
+	if Vector3.new(offset.X, 0, offset.Z).Magnitude > Config.GRID_INTERACT_DISTANCE then
+		return false
+	end
+
+	local units = (cube:GetAttribute("CubeValueUnits") :: number?) or Config.COMPACTOR_CAPACITY
+	local multiplier = (cube:GetAttribute("CubeMutMult") :: number?) or 1
+	local mutation = (cube:GetAttribute("CubeMutation") :: string?) or "None"
+	cube:Destroy()
+	if mutation ~= "None" then
+		player:SetAttribute("DexMut_" .. mutation, true)
+	end
+	stackCube(player, units, multiplier, mutation)
+	return true
 end
 
 local function setupGridStation()
@@ -662,72 +753,7 @@ local function setupGridStation()
 			player:SetAttribute("LastCubeMutKind", "None")
 		end
 
-		totalStackedCubes += 1
-		roundCubesStacked += 1
-		playerCubesStacked[player] = (playerCubesStacked[player] or 0) + 1
-		ReplicatedStorage:SetAttribute("RoundCubesStacked", roundCubesStacked)
-
-		local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
-		local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum)
-		local dexMult = ScrapLoopMath.GetScrapdexBonusMultiplier(UpgradeConfig.GetDiscoveredCount(player))
-		local baseReward = UpgradeConfig.GetPlayerStats(player).CubeReward
-		local passCashMult = (if GamePassConfig.IsOwned(player, "DoubleCash") then 2.0 else 1.0)
-			* (if GamePassConfig.IsOwned(player, "VipScrapper") then 1.5 else 1.0)
-		local reward, isGolden = ScrapLoopMath.ComputeCubeCashReward(
-			math.round(baseReward * passCashMult),
-			roundSpec.ValueMultiplier,
-			dexMult,
-			avgUnits,
-			Config.COMPACTOR_CAPACITY,
-			avgMutMult
-		)
-
-		local endCF = computeGridSlotCFrame(totalStackedCubes)
-		if endCF then
-			local cubeSize = Config.PLACED_CUBE_SIZE
-			local placedCube = newCube(cubeSize)
-			placedCube.Name = "StackedCube_" .. tostring(totalStackedCubes)
-			placedCube.Anchored = true
-			placedCube.CanCollide = true
-			if lastMutKind ~= "None" and avgMutMult >= 1.15 then
-				placedCube:SetAttribute("Mutation", lastMutKind)
-				CollectionService:AddTag(placedCube, "MutatedTowerCube")
-				local mDef = ScrapLoopMath.MUTATION_DEFS[lastMutKind :: ScrapLoopMath.MutationId]
-				if mDef then
-					placedCube.Color = Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3])
-				else
-					for _, rec in ScrapLoopMath.FUSION_RECIPES do
-						if rec.Id == lastMutKind then
-							placedCube.Color = Color3.fromRGB(rec.ColorRGB[1], rec.ColorRGB[2], rec.ColorRGB[3])
-							break
-						end
-					end
-				end
-			elseif isGolden then
-				placedCube.Color = Color3.fromRGB(255, 214, 72)
-			end
-			local startCF = endCF * CFrame.new(0, 4.5, 0)
-			placedCube.CFrame = startCF
-			placedCube.Parent = gridStation
-
-			TweenService:Create(
-				placedCube,
-				TweenInfo.new(0.24, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out),
-				{ CFrame = endCF }
-			):Play()
-
-			local label = if lastMutKind ~= "None" and avgMutMult >= 1.15
-				then string.format("%s CUBE!", string.upper(lastMutKind))
-				elseif isGolden then "GOLDEN CUBE!"
-				else "Sold & Stacked!"
-			Network.CubeSold.sendToList({ position = endCF.Position, amount = reward, label = label }, NetworkAudience.GetPlayers())
-		end
-
-		local cash = (player:GetAttribute("Cash") :: number?) or 0
-		player:SetAttribute("Cash", cash + reward)
-		QuestService.RecordProgress(player, "StackCubes", 1)
-
-		updateGridDisplay()
+		stackCube(player, avgUnits, avgMutMult, lastMutKind)
 	end)
 
 	updateGridDisplay()

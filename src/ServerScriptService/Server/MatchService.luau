@@ -15,40 +15,27 @@ local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 local QuestService = require(script.Parent:WaitForChild("QuestService"))
+local ScrapBotService = require(script.Parent:WaitForChild("ScrapBotService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 local TrashService = require(script.Parent:WaitForChild("TrashService"))
 
 local MatchService = {}
 
-export type MatchPhase = "Waiting" | "Spawning" | "Active" | "Cleared" | "TimeUp"
+export type MatchPhase = "Waiting" | "Spawning" | "Active" | "Cleared"
 
 local currentPhase: MatchPhase = "Waiting"
 local currentRound = 1
 local matchBreaks: { [Player]: number } = {}
 local teleportingPlayers: { [Player]: boolean } = {}
 
-local function setMatchAttrs(
-	phase: MatchPhase,
-	timeLeft: number,
-	timeTotal: number,
-	rem: number,
-	total: number,
-	roundSpec: ScrapLoopMath.RoundSpec?
-)
+local function setMatchAttrs(phase: MatchPhase, rem: number, total: number, roundSpec: ScrapLoopMath.RoundSpec)
 	currentPhase = phase
-	local spec = roundSpec or ScrapLoopMath.GetRoundSpec(currentRound)
-	local cubesStacked = CompactorService.GetRoundCubesStacked()
-	local quotaMet = cubesStacked >= spec.QuotaCubes
-
 	ReplicatedStorage:SetAttribute("MatchState", phase)
-	ReplicatedStorage:SetAttribute("MatchTimeLeft", math.max(0, math.ceil(timeLeft)))
-	ReplicatedStorage:SetAttribute("MatchTimeTotal", math.max(1, timeTotal))
 	ReplicatedStorage:SetAttribute("TrashRemaining", math.max(0, rem))
 	ReplicatedStorage:SetAttribute("TrashTotal", math.max(0, total))
 	ReplicatedStorage:SetAttribute("CurrentRound", currentRound)
-	ReplicatedStorage:SetAttribute("RoundQuotaCubes", spec.QuotaCubes)
-	ReplicatedStorage:SetAttribute("RoundValueMult", spec.ValueMultiplier)
-	ReplicatedStorage:SetAttribute("QuotaMet", quotaMet)
+	ReplicatedStorage:SetAttribute("RoundQuotaCubes", roundSpec.QuotaCubes)
+	ReplicatedStorage:SetAttribute("RoundValueMult", roundSpec.ValueMultiplier)
 end
 
 function MatchService.GetPhase(): MatchPhase
@@ -89,12 +76,7 @@ local function returnPlayersToLobby(targets: { Player })
 	end
 end
 
-local function awardEndBonuses(
-	cleared: boolean,
-	quotaMet: boolean,
-	clearedRatio: number,
-	roundSpec: ScrapLoopMath.RoundSpec
-): ({ [string]: number }, number)
+local function awardClearBonuses(roundSpec: ScrapLoopMath.RoundSpec): ({ [string]: number }, number)
 	local bonuses: { [string]: number } = {}
 	local totalBreaks = 0
 	for plr, cnt in matchBreaks do
@@ -103,11 +85,7 @@ local function awardEndBonuses(
 		end
 	end
 
-	local base = if cleared
-		then roundSpec.ClearBonusCash
-		elseif quotaMet then math.round(roundSpec.ClearBonusCash * 0.65)
-		else math.floor(roundSpec.ClearBonusCash * 0.25 * clearedRatio)
-	local lobbyScrapGain = ScrapLoopMath.ComputeEndLobbyScrap(currentRound, cleared, quotaMet, clearedRatio)
+	local lobbyScrapGain = ScrapLoopMath.ComputeEndLobbyScrap(currentRound, true, false, 1)
 
 	for _, plr in Players:GetPlayers() do
 		if plr:GetAttribute("DataLoaded") ~= true then
@@ -119,7 +97,8 @@ local function awardEndBonuses(
 		local passScrapMult = (if hasDouble then 1.5 else 1.0) * (if hasVip then 1.25 else 1.0)
 		local contrib = matchBreaks[plr] or 0
 		local share = if totalBreaks > 0 then (contrib / totalBreaks) else 0
-		local bonus = math.round((base + math.round(roundSpec.ClearBonusCash * 0.5 * share)) * passCashMult)
+		local contributionBonus = math.round(roundSpec.ClearBonusCash * 0.5 * share)
+		local bonus = math.round((roundSpec.ClearBonusCash + contributionBonus) * passCashMult)
 		local plrScrapGain = math.max(0, math.round(lobbyScrapGain * passScrapMult))
 		if bonus > 0 then
 			local cash = (plr:GetAttribute("Cash") :: number?) or 0
@@ -129,11 +108,9 @@ local function awardEndBonuses(
 			local scrap = (plr:GetAttribute("LobbyScrap") :: number?) or 0
 			plr:SetAttribute("LobbyScrap", scrap + plrScrapGain)
 		end
-		if cleared or quotaMet then
-			local best = (plr:GetAttribute("BestRound") :: number?) or 1
-			if currentRound + 1 > best then
-				plr:SetAttribute("BestRound", currentRound + 1)
-			end
+		local best = (plr:GetAttribute("BestRound") :: number?) or 1
+		if currentRound + 1 > best then
+			plr:SetAttribute("BestRound", currentRound + 1)
 		end
 		bonuses[tostring(plr.UserId)] = bonus
 		PlayerDataService.SavePlayer(plr)
@@ -171,6 +148,23 @@ local function publishMatch(update: MatchUpdate)
 	Network.MatchUpdated.sendToList(update, NetworkAudience.GetPlayers())
 end
 
+local function awardMilestoneCash(clearedRatio: number, cash: number, roundSpec: ScrapLoopMath.RoundSpec)
+	for _, player in Players:GetPlayers() do
+		if player:GetAttribute("DataLoaded") == true then
+			player:SetAttribute("Cash", ((player:GetAttribute("Cash") :: number?) or 0) + cash)
+		end
+	end
+	Network.MatchUpdated.sendToList({
+		kind = "YardMilestone",
+		data = {
+			Round = roundSpec.Round,
+			QuotaCubes = roundSpec.QuotaCubes,
+			ClearedRatio = clearedRatio,
+			ClearBonus = cash,
+		},
+	}, NetworkAudience.GetPlayers())
+end
+
 function MatchService.SendState(player: Player)
 	if lastMatchUpdate then
 		Network.MatchUpdated.sendTo(lastMatchUpdate, player)
@@ -185,7 +179,7 @@ local function runLoop()
 			currentRound = 1
 			TrashService.ClearYard()
 			CompactorService.ResetRoundCubes()
-			setMatchAttrs("Waiting", 0, 1, 0, 0, ScrapLoopMath.GetRoundSpec(1))
+			setMatchAttrs("Waiting", 0, 0, ScrapLoopMath.GetRoundSpec(1))
 			while not hasPlayers() do
 				task.wait(0.5)
 			end
@@ -193,7 +187,6 @@ local function runLoop()
 
 		currentRound = 1
 		local roundSpec = ScrapLoopMath.GetRoundSpec(1)
-		local runDuration = Config.RUN_DURATION or roundSpec.DurationSeconds
 		table.clear(matchBreaks)
 		table.clear(teleportingPlayers)
 		CompactorService.ResetForNewMatch(true)
@@ -202,7 +195,9 @@ local function runLoop()
 
 		-- 2. Spawning phase: fixed trash yard ready to clear immediately
 		local totalPieces = TrashService.SpawnFullYardMountains(1)
-		setMatchAttrs("Spawning", Config.MATCH_SPAWN_TIME, Config.MATCH_SPAWN_TIME, totalPieces, totalPieces, roundSpec)
+		local spawnLeft = Config.MATCH_SPAWN_TIME
+		ReplicatedStorage:SetAttribute("MatchSpawnTimeLeft", math.ceil(spawnLeft))
+		setMatchAttrs("Spawning", totalPieces, totalPieces, roundSpec)
 		publishMatch({
 			kind = "Spawning",
 			data = {
@@ -214,27 +209,23 @@ local function runLoop()
 			},
 		})
 
-		local spawnLeft = Config.MATCH_SPAWN_TIME
 		while spawnLeft > 0 and hasPlayers() do
 			task.wait(0.25)
 			spawnLeft -= 0.25
-			local rem, tot = TrashService.GetCounts()
-			setMatchAttrs("Spawning", spawnLeft, Config.MATCH_SPAWN_TIME, rem, tot, roundSpec)
+			ReplicatedStorage:SetAttribute("MatchSpawnTimeLeft", math.max(0, math.ceil(spawnLeft)))
 		end
 
 		if not hasPlayers() then
 			continue
 		end
 
-		-- 3. Active phase: clear all fixed trash or play until timer runs out
-		local timeLeft = runDuration
+		-- 3. Active phase: clear all tracked trash
 		local rem, tot = TrashService.GetCounts()
-		setMatchAttrs("Active", timeLeft, runDuration, rem, tot, roundSpec)
+		setMatchAttrs("Active", rem, tot, roundSpec)
 		publishMatch({
 			kind = "MatchStart",
 			data = {
 				TotalPieces = tot,
-				Duration = runDuration,
 				ClearBonus = roundSpec.ClearBonusCash,
 				Round = 1,
 				QuotaCubes = roundSpec.QuotaCubes,
@@ -242,17 +233,24 @@ local function runLoop()
 			},
 		})
 
-		while timeLeft > 0 and hasPlayers() do
-			local curRem, curTot = TrashService.GetCounts()
-			if curTot > 0 and curRem <= 0 then
-				break
-			end
+		local milestoneIndex = 1
+		while hasPlayers() and (tot <= 0 or rem > 0) do
 			task.wait(0.25)
-			timeLeft = math.max(0, timeLeft - 0.25)
-			curRem, curTot = TrashService.GetCounts()
-			setMatchAttrs("Active", timeLeft, runDuration, curRem, curTot, roundSpec)
-			if curTot > 0 and curRem <= 0 then
-				break
+			rem, tot = TrashService.GetCounts()
+			if tot > 0 then
+				local cleared = tot - rem
+				local milestoneCash = 0
+				local milestoneRatio = 0
+				local milestone = Config.YARD_CLEAR_MILESTONES[milestoneIndex]
+				while milestone and cleared >= math.ceil(tot * milestone.Fraction) do
+					milestoneCash += milestone.Cash
+					milestoneRatio = milestone.Fraction
+					milestoneIndex += 1
+					milestone = Config.YARD_CLEAR_MILESTONES[milestoneIndex]
+				end
+				if milestoneCash > 0 then
+					awardMilestoneCash(milestoneRatio, milestoneCash, roundSpec)
+				end
 			end
 		end
 
@@ -260,34 +258,29 @@ local function runLoop()
 			continue
 		end
 
-		-- 4. End-of-Run (Cleared or TimeUp): cash out drops, rank MVP, save, then return to Lobby
-		local endRem, endTot = TrashService.GetCounts()
-		local cleared = (endTot > 0 and endRem <= 0)
-		local clearedRatio = if endTot > 0 then (endTot - endRem) / endTot else 0
-
+		-- 4. Cash out drops, rank MVP, save, then return to Lobby
 		ScrapService.CashOutAndClearGround()
 		CompactorService.ResetForNewMatch(false)
+		ScrapBotService.CashOutCollectors()
 
 		local roundStacked = CompactorService.GetRoundCubesStacked()
 		local quotaMet = roundStacked >= roundSpec.QuotaCubes
-		local bonuses, lobbyScrapGain = awardEndBonuses(cleared, quotaMet, clearedRatio, roundSpec)
+		local bonuses, lobbyScrapGain = awardClearBonuses(roundSpec)
 		local rankedPlayers, mvpName, mvpBreaks = buildRankedPlayers(bonuses)
-		local finalPhase: MatchPhase = if cleared then "Cleared" else "TimeUp"
 		local returnAt = workspace:GetServerTimeNow() + (Config.RETURN_TO_LOBBY_DELAY or 15)
-		setMatchAttrs(finalPhase, 0, runDuration, endRem, endTot, roundSpec)
+		setMatchAttrs("Cleared", rem, tot, roundSpec)
 
 		publishMatch({
-			kind = finalPhase,
+			kind = "Cleared",
 			data = {
-				Cleared = cleared,
+				Cleared = true,
 				QuotaMet = quotaMet,
 				QuotaCubes = roundSpec.QuotaCubes,
 				RoundCubes = roundStacked,
 				Round = 1,
-				ClearedRatio = clearedRatio,
-				Remaining = endRem,
-				Total = endTot,
-				TimeRemaining = math.ceil(timeLeft),
+				ClearedRatio = 1,
+				Remaining = rem,
+				Total = tot,
 				StackedCubes = CompactorService.GetStackedCount(),
 				StackedLayers = CompactorService.GetStackedLayers(),
 				Bonuses = bonuses,
@@ -324,7 +317,7 @@ function MatchService.Init()
 		if player:GetAttribute("DataLoaded") ~= true then
 			return
 		end
-		if currentPhase == "Cleared" or currentPhase == "TimeUp" then
+		if currentPhase == "Cleared" then
 			returnPlayersToLobby({ player })
 		end
 	end)
@@ -338,7 +331,7 @@ function MatchService.Init()
 		teleportingPlayers[player] = nil
 	end)
 
-	setMatchAttrs("Waiting", 0, 1, 0, 0, ScrapLoopMath.GetRoundSpec(1))
+	setMatchAttrs("Waiting", 0, 0, ScrapLoopMath.GetRoundSpec(1))
 	task.spawn(runLoop)
 end
 

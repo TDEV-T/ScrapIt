@@ -70,7 +70,6 @@ return ByteNet.defineNamespace("ScrapItIngame", function()
 					ClearedRatio = ByteNet.optional(ByteNet.float64),
 					Remaining = ByteNet.optional(ByteNet.uint32),
 					Total = ByteNet.optional(ByteNet.uint32),
-					TimeRemaining = ByteNet.optional(ByteNet.uint32),
 					StackedCubes = ByteNet.optional(ByteNet.uint32),
 					StackedLayers = ByteNet.optional(ByteNet.uint32),
 					Bonuses = ByteNet.optional(ByteNet.map(ByteNet.string, ByteNet.float64)),

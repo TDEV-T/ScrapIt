@@ -200,7 +200,7 @@ local function updateRig(rig: BotRig, dt: number, clockNow: number)
 	end
 
 	local cargo = (rig.Model:GetAttribute("BotCargo") :: number?) or 0
-	local cargoMax = math.max(1, (rig.Model:GetAttribute("BotCargoMax") :: number?) or 8)
+	local cargoMax = (rig.Model:GetAttribute("BotCargoMax") :: number?) or 0
 	local taskMode = (rig.Model:GetAttribute("BotTask") :: string?) or "Idle"
 	if cargo ~= rig.LastCargo or cargoMax ~= rig.LastCargoMax or taskMode ~= rig.LastTask then
 		rig.LastCargo = cargo
@@ -209,27 +209,28 @@ local function updateRig(rig: BotRig, dt: number, clockNow: number)
 		ensureCargoBillboard(rig)
 
 		local C = RetroTheme.Colors
-		local isFeeding = taskMode == "SeekCompactor" or taskMode == "FeedCompactor"
+		local role = rig.Model:GetAttribute("BotRole")
 		local statusText = if taskMode == "FeedCompactor"
 			then "FEEDING CRUSHER!"
 			elseif taskMode == "SeekCompactor" then "TO CRUSHER >>"
 			elseif taskMode == "SeekScrap" or taskMode == "GrabScrap" then "COLLECTING"
-			elseif taskMode == "SeekPile" or taskMode == "HarvestPile" then "MINING JUNK"
+			elseif taskMode == "SeekPile" or taskMode == "HarvestPile" then "BREAKING JUNK"
+			elseif taskMode == "SeekCube" or taskMode == "GrabCube" then "PICKING UP CUBES"
+			elseif taskMode == "SeekDelivery" or taskMode == "DeliverCube" then "DELIVERING CUBES"
 			else "STANDBY"
-		local accent = if isFeeding then C.Cash elseif cargo > 0 then C.Amber else C.Dim
+		local accent = (rig.Model:GetAttribute("BotColor") :: Color3?) or C.Amber
 
 		if rig.StatusLbl then
 			rig.StatusLbl.Text = statusText
 			rig.StatusLbl.TextColor3 = accent
 		end
 		if rig.CargoLbl then
-			rig.CargoLbl.Text = if cargo >= cargoMax
-				then string.format("FULL! %d/%d", cargo, cargoMax)
-				else string.format("%d / %d SCRAP", cargo, cargoMax)
+			rig.CargoLbl.Text = if role == "Scrap" then "SCRAPBOT"
+				else string.format("%d / %d %s", cargo, cargoMax, if role == "Delivery" then "CUBES" else "SCRAP")
 			rig.CargoLbl.TextColor3 = if cargo > 0 then C.Bright else C.Dim
 		end
 		if rig.FillBar then
-			rig.FillBar.Size = UDim2.fromScale(math.clamp(cargo / cargoMax, 0, 1), 1)
+			rig.FillBar.Size = UDim2.fromScale(math.clamp(cargo / math.max(1, cargoMax), 0, 1), 1)
 			rig.FillBar.BackgroundColor3 = accent
 		end
 		if rig.PanelStroke then
