@@ -148,8 +148,16 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 			player:SetAttribute("QuestsCompleted", math.max(0, math.floor(data.QuestsCompleted)))
 		end
 		if typeof(data.Upgrades) == "table" then
+			local savedUpgrades = data.Upgrades :: { [string]: unknown }
 			for _, id in UpgradeConfig.ALL_ORDER do
-				local raw = (data.Upgrades :: { [string]: unknown })[id]
+				local raw = savedUpgrades[id]
+				if raw == nil and id == "PunchSpeed" then
+					raw = savedUpgrades.Turbo
+				elseif raw == nil and id == "Cleave" and typeof(savedUpgrades.Power) == "number" then
+					-- The old Power track had two levels with zero cleave.
+					local oldPower = math.clamp(math.floor(savedUpgrades.Power), 1, UpgradeConfig.DEFS.Power.MaxLevel)
+					raw = if oldPower == UpgradeConfig.DEFS.Power.MaxLevel then oldPower else math.max(1, oldPower - 1)
+				end
 				if typeof(raw) == "number" then
 					local def = UpgradeConfig.DEFS[id]
 					local clamped = math.clamp(math.floor(raw), 1, def.MaxLevel)

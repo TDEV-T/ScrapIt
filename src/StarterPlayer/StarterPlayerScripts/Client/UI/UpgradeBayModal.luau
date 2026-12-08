@@ -37,6 +37,8 @@ local localPlayer = Players.LocalPlayer
 
 local UPGRADE_ICON_MAP: { [UpgradeConfig.UpgradeId]: string } = {
 	Power = VideTheme.Icons.Power,
+	Cleave = VideTheme.Icons.Power,
+	PunchSpeed = VideTheme.Icons.Turbo,
 	ScrapBag = VideTheme.Icons.Scrap,
 	CubeRack = VideTheme.Icons.Cube,
 	Magnet = VideTheme.Icons.Magnet,
@@ -92,10 +94,7 @@ end
 
 local function computeShopPosition(vpState: VideTheme.ViewportState): UDim2
 	if vpState.Compact() then
-		local vp = vpState.ViewportSize()
-		local topSafeY = vpState.TopSafeY()
-		local availH = math.max(240, vp.Y - topSafeY - 8)
-		return UDim2.new(0.5, 0, 0, topSafeY + math.floor(availH * 0.5))
+		return UDim2.new(0.5, 0, 0.5, math.floor(vpState.TopSafeY() * 0.5) - 4)
 	end
 	return UDim2.fromScale(0.5, 0.5)
 end
@@ -280,7 +279,7 @@ local BOT_CARD_ROLE: { [string]: UpgradeConfig.BotRole } = {
 	DeliveryUnit = "Delivery", DeliveryCargo = "Delivery",
 }
 
-local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: () -> number): Frame
+local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: () -> number, visible: (() -> boolean)?): Frame
 	local C = VideTheme.Colors
 	local def = UpgradeConfig.DEFS[id]
 	local lvlAttr = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName(id), nil :: any)
@@ -306,6 +305,7 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 		Name = "Card_" .. id,
 		LayoutOrder = order,
 		Size = UDim2.fromOffset(322, 114),
+		Visible = visible,
 		ZIndex = 14,
 		StrokeColor = tint,
 		BgColor = C.Bezel,
@@ -433,17 +433,20 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 					if not UpgradeConfig.IsUnlocked(localPlayer, id) then
 						SfxPlayer.Play("BagFull", 0.86, 0.45)
 						if btnRef then
-							VideTheme.PlayGlitchPulse(btnRef, C.Alert)
+							VideTheme.PlayGlitchPulse(btnRef, C.Dim)
 						end
 						return
 					end
 					local lvlNow = UpgradeConfig.GetLevel(localPlayer, id)
 					local costNow = UpgradeConfig.GetCost(id, lvlNow)
 					local cashNow = (localPlayer:GetAttribute("Cash") :: number?) or 0
-					if not costNow or cashNow < costNow then
+					if not costNow then
+						return
+					end
+					if cashNow < costNow then
 						SfxPlayer.Play("BagFull", 0.86, 0.45)
 						if btnRef then
-							VideTheme.PlayGlitchPulse(btnRef, C.Alert)
+							VideTheme.PlayGlitchPulse(btnRef, C.Dim)
 						end
 						return
 					end
@@ -457,6 +460,127 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 			}),
 		},
 	})
+end
+
+type BotTab = UpgradeConfig.BotRole | "Fleet"
+local BOT_TABS: { BotTab } = { "Scrap", "Collector", "Delivery", "Fleet" }
+local BOT_TAB_LABELS: { [BotTab]: string } = {
+	Scrap = "SCRAPBOT",
+	Collector = "COLLECTOR",
+	Delivery = "DELIVERY",
+	Fleet = "FLEET",
+}
+local BOT_TAB_INFO: { [BotTab]: string } = {
+	Scrap = "Finds junk and punches it.",
+	Collector = "Gathers loose scrap and feeds the Compactor.",
+	Delivery = "Takes your cubes to the delivery station.",
+	Fleet = "Move Speed applies to all three bot types.",
+}
+
+local function BotsPanel(open: () -> boolean, cashFn: () -> number): Frame
+	local C = VideTheme.Colors
+	local selected = source("Scrap" :: BotTab)
+	local levelAttrs: { [UpgradeConfig.BotRole]: () -> any } = {}
+	for _, role in UpgradeConfig.BOT_ROLES do
+		levelAttrs[role] = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName(UpgradeConfig.BOT_UNITS[role]), 1)
+	end
+
+	local function count(role: UpgradeConfig.BotRole): number
+		return (tonumber(levelAttrs[role]()) or 1) - 1
+	end
+
+	local function upgradesVisible(tab: BotTab): boolean
+		if tab == "Fleet" then
+			return count("Scrap") + count("Collector") + count("Delivery") > 0
+		end
+		return count(tab) > 0
+	end
+
+	local cards: { Instance } = {}
+	for index, id in UpgradeConfig.ABILITY_ORDER do
+		local role = BOT_CARD_ROLE[id]
+		local tab: BotTab = role or "Fleet"
+		local isUnit = role ~= nil and UpgradeConfig.BOT_UNITS[role] == id
+		table.insert(cards, UpgradeCard(id, index, cashFn, function()
+			return selected() == tab and (isUnit or upgradesVisible(tab))
+		end))
+	end
+
+	local grid = VideTheme.StrokeSafeGrid({
+		Name = "AbilityGridHolder",
+		Position = UDim2.fromOffset(0, 67),
+		Size = UDim2.new(1, 0, 1, -67),
+		ZIndex = 13,
+		Scroll = true,
+		CellSize = function()
+			local tab = selected()
+			return if tab == "Fleet" or not upgradesVisible(tab)
+				then UDim2.new(1, -22, 0, 114)
+				else UDim2.fromOffset(322, 114)
+		end,
+		Children = cards,
+	}) :: ScrollingFrame
+
+	local tabs: { TextButton } = {}
+	for index, tab in BOT_TABS do
+		local color = if tab == "Fleet" then C.Amber else UpgradeConfig.BOT_COLORS[tab]
+		table.insert(tabs, create("TextButton")({
+			Name = "BotTab_" .. tab,
+			Position = UDim2.new((index - 1) / #BOT_TABS, 0, 0, 0),
+			Size = UDim2.new(1 / #BOT_TABS, -6, 0, 29),
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = VideTheme.Fonts.Pixel,
+			TextSize = 12,
+			ZIndex = 15,
+			BackgroundColor3 = function()
+				return if selected() == tab then color else C.Track
+			end,
+			TextColor3 = function()
+				return if selected() == tab then C.Ink else color
+			end,
+			Text = function()
+				return if tab == "Fleet" then BOT_TAB_LABELS[tab]
+					else string.format("%s  %d/%d", BOT_TAB_LABELS[tab], count(tab), UpgradeConfig.DEFS[UpgradeConfig.BOT_UNITS[tab]].MaxLevel - 1)
+			end,
+			Activated = function()
+				if selected() ~= tab then
+					SfxPlayer.Play("UiClick")
+					selected(tab)
+					grid.CanvasPosition = Vector2.zero
+				end
+			end,
+			VideTheme.BorderStroke(color, 1),
+		}) :: TextButton)
+	end
+
+	return create("Frame")({
+		Name = "AbilityPanel",
+		Size = UDim2.new(1, -24, 1, -78),
+		Position = UDim2.fromOffset(12, 72),
+		BackgroundTransparency = 1,
+		Visible = open,
+		ZIndex = 13,
+		tabs,
+		create("TextLabel")({
+			Name = "BotRoleInfo",
+			Position = UDim2.fromOffset(4, 34),
+			Size = UDim2.new(1, -12, 0, 28),
+			BackgroundTransparency = 1,
+			Font = VideTheme.Fonts.Mono,
+			TextSize = 13,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.Bright,
+			Text = function()
+				local tab = selected()
+				local info = BOT_TAB_INFO[tab]
+				return if upgradesVisible(tab) then info else info .. " Buy your first bot to unlock upgrades."
+			end,
+			ZIndex = 14,
+		}),
+		grid,
+	}) :: Frame
 end
 
 local function FistCard(
@@ -1019,9 +1143,6 @@ return function(props: UpgradeBayProps): Frame
 	local cubesMadeAttr = VideTheme.useAttribute(localPlayer, "CubesMade", 0)
 	local equippedFistAttr = VideTheme.useAttribute(localPlayer, "EquippedFist", "Scrap")
 	local equippedSkinAttr = VideTheme.useAttribute(localPlayer, "EquippedFistSkin", "Default")
-	local scrapUnits = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("BotUnit"), 1)
-	local collectorUnits = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("CollectorUnit"), 1)
-	local deliveryUnits = VideTheme.useAttribute(localPlayer, UpgradeConfig.AttrName("DeliveryUnit"), 1)
 
 	local function cashFn(): number
 		local v = cashAttr()
@@ -1097,12 +1218,6 @@ return function(props: UpgradeBayProps): Frame
 	local compactorCards: { Instance } = {}
 	for idx, id in UpgradeConfig.COMPACTOR_ORDER do
 		table.insert(compactorCards, UpgradeCard(id, idx, cashFn))
-	end
-
-	-- Tab 3: BOTS (Ability)
-	local botCards: { Instance } = {}
-	for idx, id in UpgradeConfig.ABILITY_ORDER do
-		table.insert(botCards, UpgradeCard(id, idx, cashFn))
 	end
 
 	-- Tab 4: FISTS
@@ -1328,8 +1443,8 @@ return function(props: UpgradeBayProps): Frame
 			-- Tab 1: StatusGridHolder
 			VideTheme.StrokeSafeGrid({
 				Name = "StatusGridHolder",
-				Position = UDim2.fromOffset(12, 66),
-				Size = UDim2.new(1, -24, 1, -72),
+				Position = UDim2.fromOffset(12, 72),
+				Size = UDim2.new(1, -24, 1, -78),
 				Visible = function()
 					return activeTab() == "Status"
 				end,
@@ -1391,75 +1506,16 @@ return function(props: UpgradeBayProps): Frame
 							TextXAlignment = Enum.TextXAlignment.Left,
 							TextYAlignment = Enum.TextYAlignment.Top,
 							TextColor3 = C.Bright,
-							Text = "Base feed starts at 5x scrap! Upgrade BULK LOADER Lv.2+ for Auto-Feed when standing at the Compactor.",
+							Text = "Base feed starts at 4x scrap! Upgrade BULK LOADER Lv.2+ for Auto-Feed when standing at the Compactor.",
 							ZIndex = 15,
 						}),
 					},
 				}),
 			}),
 
-			-- Tab 3: AbilityPanel (BOTS)
-			create("Frame")({
-				Name = "AbilityPanel",
-				Size = UDim2.new(1, -24, 1, -72),
-				Position = UDim2.fromOffset(12, 66),
-				BackgroundTransparency = 1,
-				Visible = function()
-					return activeTab() == "Ability"
-				end,
-				ZIndex = 13,
-				VideTheme.StrokeSafeGrid({
-					Name = "AbilityGridHolder",
-					Position = UDim2.fromOffset(0, 0),
-					Size = UDim2.new(1, 0, 1, -70),
-					ZIndex = 13,
-					Scroll = true,
-					CellSize = UDim2.fromOffset(330, 114),
-					CellPadding = UDim2.fromOffset(12, 10),
-					Children = botCards,
-				}),
-				VideTheme.TerminalPanel({
-					Name = "BotInfoBanner",
-					AnchorPoint = Vector2.new(0, 1),
-					Position = UDim2.fromScale(0, 1),
-					Size = UDim2.new(1, 0, 0, 64),
-					ZIndex = 14,
-					StrokeColor = C.Dim,
-					BgColor = C.Bezel,
-					BgTransparency = 0.08,
-					Children = {
-						create("TextLabel")({
-							Position = UDim2.fromOffset(12, 6),
-							Size = UDim2.new(1, -24, 0, 20),
-							BackgroundTransparency = 1,
-							Font = VideTheme.Fonts.Pixel,
-							TextSize = 14,
-							TextXAlignment = Enum.TextXAlignment.Left,
-							TextColor3 = C.Cash,
-							Text = function()
-								return string.format("SCRAP %d/3  |  COLLECTOR %d/3  |  DELIVERY %d/3",
-									(tonumber(scrapUnits()) or 1) - 1,
-									(tonumber(collectorUnits()) or 1) - 1,
-									(tonumber(deliveryUnits()) or 1) - 1)
-							end,
-							ZIndex = 15,
-						}),
-						create("TextLabel")({
-							Position = UDim2.fromOffset(12, 28),
-							Size = UDim2.new(1, -24, 0, 30),
-							BackgroundTransparency = 1,
-							Font = VideTheme.Fonts.Mono,
-							TextSize = 12,
-							TextWrapped = true,
-							TextXAlignment = Enum.TextXAlignment.Left,
-							TextYAlignment = Enum.TextYAlignment.Top,
-							TextColor3 = C.Bright,
-							Text = "ScrapBots break junk. Collectors feed the press. Delivery Bots stack your cubes. Move Speed applies to all three.",
-							ZIndex = 15,
-						}),
-					},
-				}),
-			}),
+			BotsPanel(function()
+				return activeTab() == "Ability"
+			end, cashFn),
 
 			-- Tab 4: FISTS
 			VideTheme.StrokeSafeGrid({

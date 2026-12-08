@@ -390,7 +390,7 @@ function VideTheme.StrokeSafeGrid(props: {
 	Visible: Prop<boolean>?,
 	ZIndex: number?,
 	Scroll: boolean?,
-	CellSize: UDim2,
+	CellSize: Prop<UDim2>,
 	CellPadding: UDim2?,
 	Children: { any },
 }): Frame | ScrollingFrame

@@ -7,6 +7,8 @@ local ScrapLoopMath = require(script.Parent:WaitForChild("ScrapLoopMath"))
 
 export type UpgradeId =
 	"Power"
+	| "Cleave"
+	| "PunchSpeed"
 	| "ScrapBag"
 	| "CubeRack"
 	| "Magnet"
@@ -86,7 +88,7 @@ export type BotUpgradeStats = {
 
 local UpgradeConfig = {}
 
-UpgradeConfig.ORDER = { "Power", "ScrapBag", "CubeRack", "Magnet", "Turbo", "Battery", "PowerSaver" } :: { UpgradeId }
+UpgradeConfig.ORDER = { "Power", "Cleave", "PunchSpeed", "Turbo", "ScrapBag", "Magnet", "CubeRack", "Battery", "PowerSaver" } :: { UpgradeId }
 UpgradeConfig.COMPACTOR_ORDER = { "Crusher", "HopperFeed", "DoubleCrush", "MutateBoost" } :: { UpgradeId }
 UpgradeConfig.BOT_ROLES = { "Scrap", "Collector", "Delivery" } :: { BotRole }
 UpgradeConfig.BOT_UNITS = { Scrap = "BotUnit", Collector = "CollectorUnit", Delivery = "DeliveryUnit" } :: { [BotRole]: UpgradeId }
@@ -96,13 +98,15 @@ UpgradeConfig.BOT_COLORS = {
 	Delivery = Color3.fromRGB(80, 189, 255),
 } :: { [BotRole]: Color3 }
 UpgradeConfig.ABILITY_ORDER = {
-	"BotUnit", "BotPower", "BotAOE",
-	"CollectorUnit", "CollectorCargo",
-	"DeliveryUnit", "DeliveryCargo",
-	"BotSpeed",
+	"BotUnit", "CollectorUnit",
+	"BotPower", "CollectorCargo",
+	"BotAOE", "DeliveryUnit",
+	"BotSpeed", "DeliveryCargo",
 } :: { UpgradeId }
 UpgradeConfig.ALL_ORDER = {
 	"Power",
+	"Cleave",
+	"PunchSpeed",
 	"ScrapBag",
 	"CubeRack",
 	"Magnet",
@@ -124,25 +128,25 @@ UpgradeConfig.ALL_ORDER = {
 } :: { UpgradeId }
 
 local PUNCH_DAMAGE = { 1, 2, 4, 6, 8, 12, 16, 22 }
-local PUNCH_CLEAVE = { 0, 0, 1, 2, 3, 4, 5, 7 }
+local PUNCH_CLEAVE = { 0, 1, 2, 3, 4, 5, 6, 7 }
 local MAX_SCRAP = { 15, 25, 40, 60, 85, 115, 150, 190 }
 local MAX_CUBES = { 5, 8, 11, 15, 19, 24 }
-local MAGNET_RADIUS = { 0, 8, 12, 16, 21, 27, 34 }
+local MAGNET_RADIUS = { Config.SCRAP_PICKUP_RADIUS, 9, 12, 15, 19, 24, 30 }
 local INTERACT_RANGE = { 14, 16, 18, 21, 24, 28, 32 }
 local WALK_SPEED = { 17, 19, 21, 23, 25, 27, 29, 31 }
-local PUNCH_COOLDOWN = { 0.25, 0.225, 0.20, 0.18, 0.16, 0.145, 0.13, 0.115 }
+local PUNCH_COOLDOWN = { Config.PUNCH_COOLDOWN, 0.31, 0.26, 0.215, 0.18, 0.15, 0.13, 0.115 }
 local COMPACT_DURATION = { 2.0, 1.7, 1.45, 1.25, 1.05, 0.9, 0.76, 0.65 }
-local CUBE_REWARD = { 25, 35, 47, 60, 75, 92, 110, 130 }
+local CUBE_REWARD = { 25, 32, 40, 50, 60, 72, 86, 100 }
 local BULK_FEED_COUNT = { 4, 6, 8, 10 }
-local DOUBLE_CUBE_CHANCE = { 0, 0.10, 0.18, 0.26, 0.35, 0.45 }
-local MUTATION_BONUS_MULT = { 1.0, 1.12, 1.24, 1.36, 1.48, 1.60 }
+local DOUBLE_CUBE_CHANCE = { 0, 0.08, 0.14, 0.20, 0.27, 0.35 }
+local MUTATION_BONUS_MULT = { 1.0, 1.08, 1.16, 1.25, 1.35, 1.45 }
 local MAX_POWER = { 100, 125, 150, 175, 200, 230 }
 local POWER_CHARGE = { 35, 45, 55, 65, 75, 85 }
 local POWER_DRAIN_MULT = { 1.0, 0.92, 0.84, 0.77, 0.71, 0.65 }
 
 local BOT_CAPACITY = { 10, 15, 22, 30, 40, 52 }
-local BOT_HARVEST_DMG = { 3, 4, 6, 8, 12, 16 }
-local BOT_MOVE_SPEED = { 16, 19, 22, 26, 30, 35 }
+local BOT_HARVEST_DMG = { 2, 4, 6, 8, 12, 16 }
+local BOT_MOVE_SPEED = { 10, 14, 19, 24, 30, 35 }
 local BOT_HARVEST_CLEAVE = { 0, 1, 2, 3, 4, 5 }
 local BOT_CUBE_CAPACITY = { 1, 2, 3, 4, 5 }
 
@@ -153,11 +157,29 @@ UpgradeConfig.DEFS = {
 		Tag = "PWR",
 		Name = "FIST POWER",
 		MaxLevel = #PUNCH_DAMAGE,
-		Costs = { 25, 95, 240, 520, 1000, 1900, 3600 },
+		Costs = { 185, 440, 1020, 2200, 4500, 8500, 15500 },
 		ValuesText = {
-			"1 DMG", "2 DMG", "4 DMG +1 AOE", "6 DMG +2 AOE",
-			"8 DMG +3 AOE", "12 DMG +4 AOE", "16 DMG +5 AOE", "22 DMG +7 AOE",
+			"1 DMG", "2 DMG", "4 DMG", "6 DMG",
+			"8 DMG", "12 DMG", "16 DMG", "22 DMG",
 		},
+	},
+	Cleave = {
+		Id = "Cleave",
+		Category = "Status",
+		Tag = "AOE",
+		Name = "PUNCH AOE",
+		MaxLevel = #PUNCH_CLEAVE,
+		Costs = { 340, 840, 1800, 3600, 7000, 12800, 22000 },
+		ValuesText = { "SINGLE TARGET", "+1 TARGET", "+2 TARGETS", "+3 TARGETS", "+4 TARGETS", "+5 TARGETS", "+6 TARGETS", "+7 TARGETS" },
+	},
+	PunchSpeed = {
+		Id = "PunchSpeed",
+		Category = "Status",
+		Tag = "PCH",
+		Name = "PUNCH SPEED",
+		MaxLevel = #PUNCH_COOLDOWN,
+		Costs = { 220, 560, 1250, 2600, 5100, 9200, 15500 },
+		ValuesText = { "0.40s / HIT", "0.31s / HIT", "0.26s / HIT", "0.215s / HIT", "0.18s / HIT", "0.15s / HIT", "0.13s / HIT", "0.115s / HIT" },
 	},
 	ScrapBag = {
 		Id = "ScrapBag",
@@ -165,7 +187,7 @@ UpgradeConfig.DEFS = {
 		Tag = "BAG",
 		Name = "SCRAP CARGO",
 		MaxLevel = #MAX_SCRAP,
-		Costs = { 25, 80, 190, 420, 850, 1600, 2900 },
+		Costs = { 170, 400, 900, 1900, 3900, 7300, 13500 },
 		ValuesText = {
 			"15 CAP", "25 CAP", "40 CAP", "60 CAP",
 			"85 CAP", "115 CAP", "150 CAP", "190 CAP",
@@ -177,7 +199,7 @@ UpgradeConfig.DEFS = {
 		Tag = "RCK",
 		Name = "CUBE RACK",
 		MaxLevel = #MAX_CUBES,
-		Costs = { 45, 120, 280, 560, 1100 },
+		Costs = { 240, 610, 1450, 3200, 6800 },
 		ValuesText = {
 			"5 CUBES", "8 CUBES", "11 CUBES",
 			"15 CUBES", "19 CUBES", "24 CUBES",
@@ -189,22 +211,22 @@ UpgradeConfig.DEFS = {
 		Tag = "MAG",
 		Name = "AUTO MAGNET",
 		MaxLevel = #MAGNET_RADIUS,
-		Costs = { 55, 150, 340, 730, 1400, 2500 },
+		Costs = { 290, 720, 1600, 3500, 6800, 12300 },
 		ValuesText = {
-			"MANUAL [E]", "8m AUTO-VAC", "12m AUTO-VAC", "16m AUTO-VAC",
-			"21m AUTO-VAC", "27m AUTO-VAC", "34m AUTO-VAC",
+			"6 STUDS", "9 STUDS", "12 STUDS", "15 STUDS",
+			"19 STUDS", "24 STUDS", "30 STUDS",
 		},
 	},
 	Turbo = {
 		Id = "Turbo",
 		Category = "Status",
 		Tag = "TRB",
-		Name = "TURBO SERVO",
+		Name = "WALK SPEED",
 		MaxLevel = #WALK_SPEED,
-		Costs = { 40, 110, 260, 540, 1050, 1900, 3400 },
+		Costs = { 230, 590, 1300, 2800, 5500, 10000, 17000 },
 		ValuesText = {
-			"17 SPD / 0.25s", "19 SPD / 0.23s", "21 SPD / 0.20s", "23 SPD / 0.18s",
-			"25 SPD / 0.16s", "27 SPD / 0.15s", "29 SPD / 0.13s", "31 SPD / 0.12s",
+			"17 SPD", "19 SPD", "21 SPD", "23 SPD",
+			"25 SPD", "27 SPD", "29 SPD", "31 SPD",
 		},
 	},
 	Crusher = {
@@ -213,10 +235,10 @@ UpgradeConfig.DEFS = {
 		Tag = "CRS",
 		Name = "CRUSHER PRESS",
 		MaxLevel = #CUBE_REWARD,
-		Costs = { 60, 165, 380, 800, 1500, 2700, 4600 },
+		Costs = { 460, 1150, 2600, 5300, 10000, 18000, 30000 },
 		ValuesText = {
-			"$25 / 2.0s", "$35 / 1.7s", "$47 / 1.45s", "$60 / 1.25s",
-			"$75 / 1.05s", "$92 / 0.90s", "$110 / 0.76s", "$130 / 0.65s",
+			"$25 / 2.0s", "$32 / 1.7s", "$40 / 1.45s", "$50 / 1.25s",
+			"$60 / 1.05s", "$72 / 0.90s", "$86 / 0.76s", "$100 / 0.65s",
 		},
 	},
 	HopperFeed = {
@@ -225,7 +247,7 @@ UpgradeConfig.DEFS = {
 		Tag = "FED",
 		Name = "BULK LOADER",
 		MaxLevel = #BULK_FEED_COUNT,
-		Costs = { 75, 250, 750 },
+		Costs = { 440, 1650, 5100 },
 		ValuesText = {
 			"4x FEED", "6x + AUTO-FEED", "8x + AUTO-FEED", "10x INSTANT LOAD",
 		},
@@ -236,10 +258,10 @@ UpgradeConfig.DEFS = {
 		Tag = "2XC",
 		Name = "TWIN COMPACT",
 		MaxLevel = #DOUBLE_CUBE_CHANCE,
-		Costs = { 180, 450, 950, 1800, 3200 },
+		Costs = { 1250, 2900, 5800, 11500, 20500 },
 		ValuesText = {
-			"0% 2x CUBE", "10% 2x CUBE", "18% 2x CUBE",
-			"26% 2x CUBE", "35% 2x CUBE", "45% 2x CUBE",
+			"0% 2x CUBE", "8% 2x CUBE", "14% 2x CUBE",
+			"20% 2x CUBE", "27% 2x CUBE", "35% 2x CUBE",
 		},
 	},
 	MutateBoost = {
@@ -248,10 +270,10 @@ UpgradeConfig.DEFS = {
 		Tag = "MUT",
 		Name = "MUTATE CORE",
 		MaxLevel = #MUTATION_BONUS_MULT,
-		Costs = { 175, 420, 900, 1700, 3000 },
+		Costs = { 1050, 2500, 5200, 10200, 18000 },
 		ValuesText = {
-			"+0% MUT VAL", "+12% MUT VAL", "+24% MUT VAL",
-			"+36% MUT VAL", "+48% MUT VAL", "+60% MUT VAL",
+			"+0% MUT VAL", "+8% MUT VAL", "+16% MUT VAL",
+			"+25% MUT VAL", "+35% MUT VAL", "+45% MUT VAL",
 		},
 	},
 	Battery = {
@@ -260,7 +282,7 @@ UpgradeConfig.DEFS = {
 		Tag = "BAT",
 		Name = "BATTERY CELL",
 		MaxLevel = #MAX_POWER,
-		Costs = { 50, 125, 295, 630, 1200 },
+		Costs = { 245, 660, 1500, 3300, 7000 },
 		ValuesText = {
 			"100 CAP / 35/s", "125 CAP / 45/s", "150 CAP / 55/s",
 			"175 CAP / 65/s", "200 CAP / 75/s", "230 CAP / 85/s",
@@ -272,7 +294,7 @@ UpgradeConfig.DEFS = {
 		Tag = "ECO",
 		Name = "ECO SERVO",
 		MaxLevel = #POWER_DRAIN_MULT,
-		Costs = { 65, 165, 360, 750, 1400 },
+		Costs = { 330, 850, 1950, 4050, 8700 },
 		ValuesText = {
 			"100% DRAIN", "92% DRAIN", "84% DRAIN",
 			"77% DRAIN", "71% DRAIN", "65% DRAIN",
@@ -284,7 +306,7 @@ UpgradeConfig.DEFS = {
 		Tag = "BOT",
 		Name = "SCRAPBOT",
 		MaxLevel = Config.BOT_MAX_COUNT + 1,
-		Costs = { 350, 1600, 4400 },
+		Costs = { 1050, 5200, 17000 },
 		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	BotPower = {
@@ -293,8 +315,8 @@ UpgradeConfig.DEFS = {
 		Tag = "BPW",
 		Name = "SCRAPBOT DAMAGE",
 		MaxLevel = #BOT_HARVEST_DMG,
-		Costs = { 150, 360, 760, 1500, 2600 },
-		ValuesText = { "3 DMG", "4 DMG", "6 DMG", "8 DMG", "12 DMG", "16 DMG" },
+		Costs = { 700, 1800, 3900, 7900, 14500 },
+		ValuesText = { "2 DMG", "4 DMG", "6 DMG", "8 DMG", "12 DMG", "16 DMG" },
 		Requires = "BotUnit",
 	},
 	BotAOE = {
@@ -303,7 +325,7 @@ UpgradeConfig.DEFS = {
 		Tag = "AOE",
 		Name = "SCRAPBOT CLEAVE",
 		MaxLevel = #BOT_HARVEST_CLEAVE,
-		Costs = { 260, 620, 1350, 2600, 4500 },
+		Costs = { 1100, 2600, 5500, 11000, 19500 },
 		ValuesText = { "SINGLE TARGET", "+1 TARGET", "+2 TARGETS", "+3 TARGETS", "+4 TARGETS", "+5 TARGETS" },
 		Requires = "BotUnit",
 	},
@@ -313,7 +335,7 @@ UpgradeConfig.DEFS = {
 		Tag = "COL",
 		Name = "COLLECTOR BOT",
 		MaxLevel = Config.BOT_MAX_COUNT + 1,
-		Costs = { 500, 1850, 4900 },
+		Costs = { 1450, 6500, 20500 },
 		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	CollectorCargo = {
@@ -322,7 +344,7 @@ UpgradeConfig.DEFS = {
 		Tag = "CAP",
 		Name = "COLLECTOR CARGO",
 		MaxLevel = #BOT_CAPACITY,
-		Costs = { 220, 560, 1150, 2250, 3800 },
+		Costs = { 950, 2200, 4600, 8800, 15200 },
 		ValuesText = { "10 SCRAP", "15 SCRAP", "22 SCRAP", "30 SCRAP", "40 SCRAP", "52 SCRAP" },
 		Requires = "CollectorUnit",
 	},
@@ -332,7 +354,7 @@ UpgradeConfig.DEFS = {
 		Tag = "DLV",
 		Name = "DELIVERY BOT",
 		MaxLevel = Config.BOT_MAX_COUNT + 1,
-		Costs = { 650, 2200, 5500 },
+		Costs = { 2250, 9800, 28000 },
 		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	DeliveryCargo = {
@@ -341,7 +363,7 @@ UpgradeConfig.DEFS = {
 		Tag = "RCK",
 		Name = "DELIVERY CARGO",
 		MaxLevel = #BOT_CUBE_CAPACITY,
-		Costs = { 400, 950, 2100, 3900 },
+		Costs = { 1600, 3800, 8500, 16500 },
 		ValuesText = { "1 CUBE", "2 CUBES", "3 CUBES", "4 CUBES", "5 CUBES" },
 		Requires = "DeliveryUnit",
 	},
@@ -351,8 +373,8 @@ UpgradeConfig.DEFS = {
 		Tag = "BSP",
 		Name = "ALL BOT MOVE SPEED",
 		MaxLevel = #BOT_MOVE_SPEED,
-		Costs = { 125, 300, 680, 1300, 2250 },
-		ValuesText = { "16 SPD", "19 SPD", "22 SPD", "26 SPD", "30 SPD", "35 SPD" },
+		Costs = { 650, 1750, 3800, 7800, 14000 },
+		ValuesText = { "10 SPD", "14 SPD", "19 SPD", "24 SPD", "30 SPD", "35 SPD" },
 	},
 } :: { [UpgradeId]: UpgradeDef }
 
@@ -476,7 +498,9 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 	local bag = UpgradeConfig.GetLevel(player, "ScrapBag")
 	local rck = UpgradeConfig.GetLevel(player, "CubeRack")
 	local mag = UpgradeConfig.GetLevel(player, "Magnet")
-	local trb = UpgradeConfig.GetLevel(player, "Turbo")
+	local moveLevel = UpgradeConfig.GetLevel(player, "Turbo")
+	local punchSpeed = UpgradeConfig.GetLevel(player, "PunchSpeed")
+	local cleave = UpgradeConfig.GetLevel(player, "Cleave")
 	local crs = UpgradeConfig.GetLevel(player, "Crusher")
 	local fed = UpgradeConfig.GetLevel(player, "HopperFeed")
 	local dbl = UpgradeConfig.GetLevel(player, "DoubleCrush")
@@ -500,8 +524,8 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 		classId,
 		if IS_STUDIO and Config.DEV_ABILITY_ALWAYS_ON then UpgradeConfig.DEFS.Power.MaxLevel else pwr,
 		UpgradeConfig.DEFS.Power.MaxLevel,
-		trb,
-		UpgradeConfig.DEFS.Turbo.MaxLevel,
+		punchSpeed,
+		UpgradeConfig.DEFS.PunchSpeed.MaxLevel,
 		isOverdrive
 	)
 
@@ -515,14 +539,14 @@ function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
 
 	return {
 		PunchDamage = PUNCH_DAMAGE[pwr] + fist.DamageBonus + odDmg,
-		PunchCleaveCount = PUNCH_CLEAVE[pwr] + fist.CleaveBonus,
+		PunchCleaveCount = PUNCH_CLEAVE[cleave] + fist.CleaveBonus,
 		PunchCleaveRadius = 7.5 + fist.CleaveRadiusBonus,
-		PunchCooldown = PUNCH_COOLDOWN[trb] * odCdMult,
+		PunchCooldown = PUNCH_COOLDOWN[punchSpeed] * odCdMult,
 		MaxScrap = MAX_SCRAP[bag],
 		MaxCubes = MAX_CUBES[rck],
 		MagnetRadius = MAGNET_RADIUS[mag] + passMagnetBonus,
 		InteractRange = INTERACT_RANGE[mag] + (if hasAutoMagnet then 4 else 0),
-		WalkSpeed = (WALK_SPEED[trb] + odSpeed) * passSpeedMult,
+		WalkSpeed = (WALK_SPEED[moveLevel] + odSpeed) * passSpeedMult,
 		CompactDuration = COMPACT_DURATION[crs],
 		CubeReward = CUBE_REWARD[crs],
 		BulkFeedCount = BULK_FEED_COUNT[fed],

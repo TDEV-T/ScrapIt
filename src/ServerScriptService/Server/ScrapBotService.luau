@@ -325,7 +325,7 @@ local function stepCollector(bot: ActiveBot, stats: BotStats, dt: number)
 					setTask(bot, "SeekScrap", "HoverMove")
 				elseif bot.TaskTimer <= 0 then
 					local rawMutation = target:GetAttribute("Mutation")
-					local count, units = ScrapService.TakeScrapForBot(target, stats.ScrapCapacity - bot.Cargo)
+					local count, units = ScrapService.TakeScrap(target, stats.ScrapCapacity - bot.Cargo)
 					if count > 0 then
 						local mutation = if typeof(rawMutation) == "string" and rawMutation ~= "None" then rawMutation else nil
 						table.insert(bot.Scrap, { Count = count, Units = units, Mutation = mutation })

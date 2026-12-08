@@ -731,6 +731,7 @@ function HUDController.Init()
 				end
 			end
 
+<<<<<<< HEAD
 			if ctx.Kind == "Scrap" then
 				local mut = if ctx.Target then (ctx.Target:GetAttribute("Mutation") :: string?) else nil
 				local mDef = if mut and mut ~= "None" then ScrapLoopMath.MUTATION_DEFS[mut :: ScrapLoopMath.MutationId] else nil
@@ -743,6 +744,9 @@ function HUDController.Init()
 				pushAction(showTouchAction, "SCRAP", VideTheme.Icons.Scrap, col)
 				return
 			elseif ctx.Kind == "TrashCube" then
+=======
+			if ctx.Kind == "TrashCube" then
+>>>>>>> 1bb5de0b92dee396f947502bdc3e037eb456d62e
 				local cMut = if ctx.Target then (ctx.Target:GetAttribute("CubeMutDisplay") :: string?) else nil
 				local cMult = if ctx.Target then (ctx.Target:GetAttribute("CubeMutMult") :: number?) else nil
 				local hasMut = typeof(cMut) == "string" and cMut ~= "NORMAL" and cMut ~= "None"
@@ -794,19 +798,7 @@ function HUDController.Init()
 				return
 			end
 
-			local nearbyScrapReady = false
-			if showTouchAction then
-				local scrapCount = (localPlayer:GetAttribute("Scrap") :: number?) or 0
-				local maxScrap = UpgradeConfig.GetPlayerStats(localPlayer).MaxScrap
-				if scrapCount < maxScrap and GrabController.HasNearbyScrap() then
-					nearbyScrapReady = true
-				end
-			end
-			if nearbyScrapReady then
-				pushAction(true, "GRAB", VideTheme.Icons.Scrap, C.Bright)
-			else
-				pushAction(false, "GRAB", VideTheme.Icons.Scrap, C.Bright)
-			end
+			pushAction(false, "", VideTheme.Icons.Scrap, C.Bright)
 
 			local hoveredTrash = PunchController.GetHoveredTrash()
 			if hoveredTrash then

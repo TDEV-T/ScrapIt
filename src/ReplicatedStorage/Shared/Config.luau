@@ -74,12 +74,14 @@ local Config = {
 	BARRAGE_FX_SHOCK_RADIUS = 12,
 	BARRAGE_FX_MAX_PARTS = 40,
 	PUNCH_RADIUS = 1.4,
-	PUNCH_COOLDOWN = 0.25,
+	PUNCH_COOLDOWN = 0.40,
 	PUNCH_DAMAGE = 1,
 	CUBE_PUNCH_IMPULSE = 55,
 
 	-- Look-to-interact pickup
 	INTERACT_RANGE = 14,
+	SCRAP_PICKUP_RADIUS = 6,
+	SCRAP_PICKUP_TOLERANCE = 2,
 	INTERACT_RADIUS = 1.6,
 	MAX_SCRAP = 15,
 	MAX_CUBES = 6,
@@ -110,20 +112,22 @@ local Config = {
 	YARD_MIN_Z = -203,
 	YARD_MAX_Z = 185,
 	YARD_GRID_CELL_SIZE = 20,
-	YARD_EXTRA_PEAK_LAYERS = 6, -- fill peak cores without adding as much late cleanup
-	YARD_PEAK_LAYER_MIN_TARGET = 30, -- extra layers only where the target height is at least this (peak cores, not the flats)
+	YARD_EXTRA_PEAK_LAYERS = 10,
+	YARD_PEAK_LAYER_MIN_TARGET = 52,
 	YARD_PEAK_LAYER_SINK = 1.0, -- 1 = extra peak pieces rest on top (taller, looser, collapses more); 0.5 = half buried
 	YARD_FULL_HEIGHT_ROUND1 = false, -- true: round 1 also gets the dense base layers (about 2x pieces)
 	YARD_COLLAPSE_MAX_CHECKS_PER_STEP = 55,
+	YARD_COLLAPSE_TIME_BUDGET = 0.0015, -- Seconds of support checks and fall setup per server frame
+	YARD_COLLAPSE_MAX_ACTIVE_FALLS = 12,
 	YARD_MAX_BATCH_SCRAP_PARTS = 24,
 	YARD_MAX_BATCH_VFX_SAMPLES = 10,
 	MATCH_SPAWN_TIME = 2.5,
 	MATCH_AUTO_HIGHLIGHT_REMAINING = 24,
 	YARD_CLEAR_MILESTONES = {
-		{ Fraction = 0.25, Cash = 75 },
-		{ Fraction = 0.50, Cash = 150 },
-		{ Fraction = 0.75, Cash = 250 },
-		{ Fraction = 0.90, Cash = 400 },
+		{ Fraction = 0.25, Cash = 90 },
+		{ Fraction = 0.50, Cash = 200 },
+		{ Fraction = 0.75, Cash = 400 },
+		{ Fraction = 0.90, Cash = 700 },
 	},
 	LOBBY_PLACE_ID = 85058233035590,
 	RETURN_TO_LOBBY_DELAY = 15,

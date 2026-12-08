@@ -308,7 +308,7 @@ function ScrapService.ConsumeScrapPart(part: BasePart): boolean
 	return true
 end
 
-function ScrapService.TakeScrapForBot(part: BasePart, capacity: number): (number, number)
+function ScrapService.TakeScrap(part: BasePart, capacity: number): (number, number)
 	if not part.Parent or part:GetAttribute("Claimed") or capacity <= 0 then
 		return 0, 0
 	end
@@ -462,12 +462,13 @@ function ScrapService.Init()
 
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not root then
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not root or not humanoid or humanoid.Health <= 0 then
 			return
 		end
 
 		local stats = UpgradeConfig.GetPlayerStats(player)
-		local validRadius = math.max(Config.SERVER_PICKUP_VALIDATE_RADIUS, stats.InteractRange + 8, stats.MagnetRadius + 10)
+		local validRadius = math.max(stats.MagnetRadius, stats.PullOnBreakRadius) + Config.SCRAP_PICKUP_TOLERANCE
 		if (root.Position - part.Position).Magnitude > validRadius then
 			return
 		end
@@ -485,40 +486,33 @@ function ScrapService.Init()
 			else "Standard"
 		local spec = ScrapLoopMath.SPECIAL_DEFS[kind]
 
-		local chunkVal = math.max(1, math.floor((part:GetAttribute("ScrapValue") :: number?) or spec.ScrapUnits))
-		local cubeUnits = math.max(chunkVal, math.floor((part:GetAttribute("CubeValueUnits") :: number?) or spec.CubeValueUnits))
 		local partPos = part.Position
-		local gainedUnits = 0
-
-		if chunkVal <= spaceLeft then
-			if ScrapService.ConsumeScrapPart(part) then
-				gainedUnits = chunkVal
-				player:SetAttribute("Scrap", currentScrap + chunkVal)
-				local pool = (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap
-				player:SetAttribute("ScrapValuePool", pool + cubeUnits)
-			end
-		else
-			part:SetAttribute("ScrapValue", chunkVal - spaceLeft)
-			gainedUnits = spaceLeft
-			player:SetAttribute("Scrap", currentScrap + spaceLeft)
-			local pool = (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap
-			player:SetAttribute("ScrapValuePool", pool + spaceLeft)
-		end
-
 		local rawMut = part:GetAttribute("Mutation")
+		local firstPickup = part:GetAttribute("PickupBonusClaimed") ~= true
+		local gainedUnits, cubeUnits = ScrapService.TakeScrap(part, spaceLeft)
+		if gainedUnits <= 0 then
+			return
+		end
+		if part.Parent then
+			part:SetAttribute("PickupBonusClaimed", true)
+		end
+		player:SetAttribute("Scrap", currentScrap + gainedUnits)
+		local pool = (player:GetAttribute("ScrapValuePool") :: number?) or currentScrap
+		player:SetAttribute("ScrapValuePool", pool + cubeUnits)
+
 		local mut: ScrapLoopMath.MutationId = if typeof(rawMut) == "string"
 				and ScrapLoopMath.MUTATION_DEFS[rawMut :: ScrapLoopMath.MutationId]
 			then rawMut :: ScrapLoopMath.MutationId
 			else "None"
 
-		if gainedUnits > 0 and mut ~= "None" then
+		if mut ~= "None" then
 			local attr = "BagMut_" .. mut
 			local prevMut = (player:GetAttribute(attr) :: number?) or 0
 			player:SetAttribute(attr, prevMut + gainedUnits)
 			player:SetAttribute("DexMut_" .. mut, true)
 		end
 
-		if gainedUnits > 0 and kind ~= "Standard" then
+		if firstPickup and kind ~= "Standard" then
 			player:SetAttribute("Dex_" .. kind, true)
 			local roundNum = (ReplicatedStorage:GetAttribute("CurrentRound") :: number?) or 1
 			local roundSpec = ScrapLoopMath.GetRoundSpec(roundNum)
@@ -531,7 +525,7 @@ function ScrapService.Init()
 			local batGain = if spec.BatteryRestore > 0 then PowerService.RestorePower(player, spec.BatteryRestore) else 0
 			QuestService.RecordProgress(player, "CollectRare", 1)
 			Network.SpecialScrapPicked.sendTo({ kind = kind, position = partPos, cash = cashGain, battery = batGain }, player)
-		elseif gainedUnits > 0 and (mut == "Molten" or mut == "Void") then
+		elseif firstPickup and (mut == "Molten" or mut == "Void") then
 			QuestService.RecordProgress(player, "CollectRare", 1)
 		end
 	end)

@@ -122,7 +122,7 @@ local spinHighlightCid = source(nil :: string?)
 local spinWinnerCid = source(nil :: string?)
 local rollPreviewImgId = source(LobbyConfig.CLASSES.Fighter.PortraitImage)
 local rollPreviewStrokeCol = source(C.Gold)
-local resultBannerText = source("DUPLICATES UPGRADE SKILL LV + REFUND 20 SCRAP!")
+local resultBannerText = source("DUPLICATES REFUND SCRAP. UPGRADE SKILLS INGAME.")
 local resultBannerCol = source(C.Cream)
 
 local latestPods = source({} :: { Network.PodSnapshot })
@@ -465,7 +465,7 @@ Vide.mount(function()
 			if data.IsNew then
 				resultBannerText(string.format("UNLOCKED [%s] %s! (AUTO-EQUIPPED)", string.upper(winDef.Rarity), winDef.Name))
 			else
-				resultBannerText(string.format("%s DUPE -> SKILL LV.%d (+%d SCRAP REFUND)", winDef.Name, data.SkillLevel, data.RefundScrap))
+				resultBannerText(string.format("%s DUPE  |  +%d SCRAP REFUND", winDef.Name, data.RefundScrap))
 			end
 			isRollingClass(false)
 		end)
