@@ -85,6 +85,8 @@ function VideTheme.useViewport()
 	hookCamera()
 	local camConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(hookCamera)
 	local inputConn = UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(syncAll)
+	local insetConn = GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(syncAll)
+	task.delay(0.25, syncAll)
 
 	local compact = derive(function()
 		return touchState() or vpSize().X < 920
@@ -103,6 +105,7 @@ function VideTheme.useViewport()
 		end
 		camConn:Disconnect()
 		inputConn:Disconnect()
+		insetConn:Disconnect()
 	end)
 
 	return {
@@ -143,7 +146,7 @@ end
 
 function VideTheme.PixelIcon(props: {
 	Image: Prop<string>,
-	Size: Prop<UDim2>,
+	Size: Prop<UDim2 | number>,
 	Position: Prop<UDim2>?,
 	AnchorPoint: Vector2?,
 	ImageColor3: Prop<Color3>?,
@@ -151,9 +154,22 @@ function VideTheme.PixelIcon(props: {
 	Visible: Prop<boolean>?,
 	ZIndex: number?,
 }): ImageLabel
+	local sz = props.Size
+	local szProp: Prop<UDim2>
+	if typeof(sz) == "number" then
+		szProp = UDim2.fromOffset(sz, sz)
+	elseif typeof(sz) == "function" then
+		local szFn = sz :: () -> any
+		szProp = function(): UDim2
+			local v = szFn()
+			return if typeof(v) == "number" then UDim2.fromOffset(v, v) else v
+		end
+	else
+		szProp = sz :: Prop<UDim2>
+	end
 	return create "ImageLabel" {
 		BackgroundTransparency = 1,
-		Size = props.Size,
+		Size = szProp,
 		Position = props.Position or UDim2.fromOffset(0, 0),
 		AnchorPoint = props.AnchorPoint or Vector2.zero,
 		Image = props.Image,

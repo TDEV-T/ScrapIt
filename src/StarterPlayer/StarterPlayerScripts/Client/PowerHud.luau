@@ -48,7 +48,7 @@ function PowerHud.Init()
 
 		local panelPos = derive(function()
 			if vp.Compact() then
-				local invBottomY = math.ceil(vp.TopSafeY() + 68 * vp.HudScale() + 5)
+				local invBottomY = math.ceil(vp.TopSafeY() + 68 * vp.HudScale() + 8)
 				return UDim2.new(1, -10, 0, invBottomY)
 			end
 			return UDim2.new(1, -20, 0, 66)
@@ -176,7 +176,7 @@ function PowerHud.Init()
 
 		task.defer(function()
 			if panel.Parent then
-				VideTheme.PlayGlitchIn(panel, panelPos(), 0.14, C.Amber)
+				VideTheme.PlayGlitchPulse(panel, C.Amber)
 			end
 		end)
 

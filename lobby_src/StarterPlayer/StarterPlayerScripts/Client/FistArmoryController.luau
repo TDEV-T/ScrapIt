@@ -3,457 +3,168 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local SoundService = game:GetService("SoundService")
-local UserInputService = game:GetService("UserInputService")
 
-local Janitor = require(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("janitor"))
+local Packages = ReplicatedStorage:WaitForChild("Packages")
+local Vide = require(Packages:WaitForChild("vide"))
+
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
 local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
+local LobbyVideTheme = require(Shared:WaitForChild("LobbyVideTheme"))
 local Network = require(Shared:WaitForChild("Network"))
-local ToyTheme = require(Shared:WaitForChild("ToyTheme"))
 
-local FistArmoryController = {}
+local create = Vide.create
+local source = Vide.source
+local effect = Vide.effect
+local cleanup = Vide.cleanup
+local action = Vide.action
 
-type InitContext = {
-	Gui: ScreenGui,
-	SideDock: Frame,
-	MakeSideTile: (name: string, order: number, bgCol: Color3, borderCol: Color3, iconId: string, labelText: string, keyTag: string) -> TextButton,
-	Cleanup: any,
+export type ArmoryTab = "Gacha" | "Shop"
+
+export type ArmoryProps = {
+	Open: () -> boolean,
+	ActiveTab: () -> ArmoryTab,
+	SetTab: (ArmoryTab) -> (),
+	OnClose: () -> (),
+	Viewport: LobbyVideTheme.ViewportState,
 	ShowToast: (msg: string, isError: boolean) -> (),
 	PlaySound: (soundId: string, volume: number, speed: number?) -> (),
-	CloseOtherModals: () -> (),
-	OnVisibilityChanged: () -> (),
 }
 
-local player = Players.LocalPlayer
-local C = ToyTheme.Colors
+local localPlayer = Players.LocalPlayer
+local C = LobbyVideTheme.Colors
 
-local armoryModal: Frame? = nil
-
-function FistArmoryController.IsOpen(): boolean
-	return armoryModal ~= nil and armoryModal.Visible
+local function computeCenterOffset(model: Model): (CFrame, Vector3)
+	local bboxCF, bboxSize = model:GetBoundingBox()
+	return model:GetPivot():ToObjectSpace(bboxCF), bboxSize
 end
 
-function FistArmoryController.Close()
-	if armoryModal then
-		armoryModal.Visible = false
+local function getRarityColor(rarity: FistSkinConfig.SkinRarity): Color3
+	local rgb = FistSkinConfig.RARITY_COLORS[rarity] or { 200, 200, 200 }
+	return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+end
+
+local function StaticSkinBadge(skinId: FistSkinConfig.FistSkinId, sizePx: number, pos: UDim2, zIdx: number): Frame
+	local def = FistSkinConfig.SKINS[skinId]
+	local accentCol = if def then Color3.fromRGB(def.AccentRGB[1], def.AccentRGB[2], def.AccentRGB[3]) else C.Gold
+	local tmpl = FistSkinConfig.FindHead(skinId)
+
+	local preview: Instance
+	if tmpl and tmpl:IsA("Model") then
+		preview = create("ViewportFrame")({
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Ambient = Color3.fromRGB(190, 200, 225),
+			LightColor = Color3.fromRGB(255, 244, 220),
+			LightDirection = Vector3.new(-1, -1.4, -1),
+			ZIndex = zIdx + 1,
+			action(function(vpInst: Instance)
+				local vp = vpInst :: ViewportFrame
+				local wm = Instance.new("WorldModel")
+				wm.Parent = vp
+				local cam = Instance.new("Camera")
+				cam.FieldOfView = 42
+				cam.Parent = vp
+				vp.CurrentCamera = cam
+
+				local clone = tmpl:Clone()
+				for _, d in clone:GetDescendants() do
+					if d:IsA("BasePart") then
+						d.Anchored = true
+						d.CanCollide = false
+					end
+				end
+				clone:PivotTo(CFrame.identity)
+				clone.Parent = wm
+				local centerOffset, bboxSize = computeCenterOffset(clone)
+				local radius = math.max(0.42, bboxSize.Magnitude * 0.5)
+				local dist = (radius / math.tan(math.rad(cam.FieldOfView * 0.5))) * 1.18
+				cam.CFrame = CFrame.lookAt(Vector3.new(dist * 0.52, dist * 0.24, -dist * 0.86), Vector3.zero)
+				clone:PivotTo(CFrame.Angles(0, math.rad(25), 0) * centerOffset:Inverse())
+			end),
+		})
+	else
+		preview = LobbyVideTheme.PixelIcon({
+			Image = LobbyVideTheme.Icons.Power,
+			Size = math.max(18, sizePx - 10),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			ImageColor3 = accentCol,
+			ZIndex = zIdx + 1,
+		})
 	end
+
+	return LobbyVideTheme.TerminalPanel({
+		Position = pos,
+		Size = UDim2.fromOffset(sizePx, sizePx),
+		ZIndex = zIdx,
+		StrokeColor = accentCol,
+		BgColor = C.Track,
+		BgTransparency = 0,
+		Children = { preview },
+	})
 end
 
-function FistArmoryController.Init(ctx: InitContext)
-	local gui = ctx.Gui
-	local cleanup = ctx.Cleanup
+return function(props: ArmoryProps): Frame
+	local eqSkinAttr = LobbyVideTheme.useAttribute(localPlayer, "EquippedFistSkin", FistSkinConfig.DEFAULT_SKIN)
+	local scrapAttr = LobbyVideTheme.useAttribute(localPlayer, "LobbyScrap", 0)
+	local pityAttr = LobbyVideTheme.useAttribute(localPlayer, "FistSkinPity", 0)
+	local queuedCashAttr = LobbyVideTheme.useAttribute(localPlayer, "QueuedShiftCash", 0)
+	local queuedLuckAttr = LobbyVideTheme.useAttribute(localPlayer, "QueuedShiftLuck", 0)
+	local queuedBatAttr = LobbyVideTheme.useAttribute(localPlayer, "QueuedShiftBattery", 0)
 
-	-- 1. Left-Edge Vertical Dock Tiles (SKINS & SHOP) matching SideMenuDock
-	local gachaBtn = ctx.MakeSideTile(
-		"OpenFistGachaButton",
-		2,
-		Color3.fromRGB(24, 58, 44),
-		C.Mint,
-		"rbxassetid://110063946454732",
-		"SKINS",
-		"[F]"
+	local initEq = tostring(eqSkinAttr())
+	local selectedSkin = source(
+		if FistSkinConfig.IsValidSkinId(initEq) then (initEq :: FistSkinConfig.FistSkinId) else FistSkinConfig.DEFAULT_SKIN
 	)
+	local previewSkin = source(selectedSkin())
+	local isRolling = source(false)
+	local rollStatusText = source("DUPES REFUND SCRAP!")
+	local rollStatusCol = source(C.Cream)
 
-	local shopBtn = ctx.MakeSideTile(
-		"OpenShopButton",
-		3,
-		Color3.fromRGB(132, 28, 86),
-		Color3.fromRGB(255, 118, 198),
-		"rbxassetid://70510990025718",
-		"SHOP",
-		"[B]"
-	)
+	local function scrapCount(): number
+		return tonumber(scrapAttr()) or 0
+	end
 
-	-- 2. Armory & Shop Modal (760 x 540)
-	local modal = Instance.new("Frame")
-	modal.Name = "FistArmoryModal"
-	modal.AnchorPoint = Vector2.new(0.5, 0.5)
-	modal.Position = UDim2.fromScale(0.5, 0.5)
-	modal.Size = UDim2.fromOffset(760, 540)
-	modal.Visible = false
-	modal.ZIndex = 15
-	modal.Parent = gui
-	armoryModal = modal
-	local modalScale = Instance.new("UIScale")
-	modalScale.Parent = modal
-	ToyTheme.StylePanel(modal, C.Mint, C.Bg, 0.08)
-	ToyTheme.AddScanlines(modal, 24)
-	ToyTheme.AddCornerTicks(modal, C.Mint, 5)
-	ToyTheme.AddHeaderSlab(modal, "> ARMORY // FIST_SKINS & SHOP", 28)
+	local function equippedSkinId(): FistSkinConfig.FistSkinId
+		local s = tostring(eqSkinAttr())
+		return if FistSkinConfig.IsValidSkinId(s) then (s :: FistSkinConfig.FistSkinId) else FistSkinConfig.DEFAULT_SKIN
+	end
 
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.AnchorPoint = Vector2.new(1, 0)
-	closeBtn.Position = UDim2.new(1, -4, 0, 2)
-	closeBtn.Size = UDim2.fromOffset(30, 24)
-	closeBtn.BackgroundColor3 = C.Ink
-	closeBtn.Font = ToyTheme.Fonts.Mono
-	closeBtn.TextSize = 14
-	closeBtn.TextColor3 = C.Cream
-	closeBtn.Text = "[X]"
-	closeBtn.ZIndex = 17
-	closeBtn.Parent = modal
+	local skinOwnedAttrs: { [FistSkinConfig.FistSkinId]: () -> any } = {}
+	for _, sid in FistSkinConfig.SKIN_ORDER do
+		skinOwnedAttrs[sid] = LobbyVideTheme.useAttribute(localPlayer, "Skin_" .. sid, nil :: any)
+	end
+	local function isSkinOwned(sid: FistSkinConfig.FistSkinId): boolean
+		local fn = skinOwnedAttrs[sid]
+		if fn then
+			fn()
+		end
+		return sid == FistSkinConfig.DEFAULT_SKIN or localPlayer:GetAttribute("Skin_" .. sid) == true
+	end
 
-	-- Top Tab Bar + Scrap Readout
-	local tabBar = Instance.new("Frame")
-	tabBar.Position = UDim2.fromOffset(14, 34)
-	tabBar.Size = UDim2.new(1, -28, 0, 34)
-	tabBar.BackgroundTransparency = 1
-	tabBar.ZIndex = 16
-	tabBar.Parent = modal
-
-	local tabGachaBtn = Instance.new("TextButton")
-	tabGachaBtn.Position = UDim2.fromOffset(0, 0)
-	tabGachaBtn.Size = UDim2.fromOffset(214, 34)
-	tabGachaBtn.Text = ""
-	tabGachaBtn.ZIndex = 16
-	tabGachaBtn.Parent = tabBar
-	ToyTheme.StylePanel(tabGachaBtn, C.Mint, C.Mint, 0)
-
-	local tabGachaIcon = ToyTheme.MakeIcon(tabGachaBtn, ToyTheme.Icons.Power, 20, UDim2.new(0, 8, 0.5, 0), 17, C.Ink)
-	tabGachaIcon.AnchorPoint = Vector2.new(0, 0.5)
-
-	local tabGachaLbl = Instance.new("TextLabel")
-	tabGachaLbl.Position = UDim2.fromOffset(32, 0)
-	tabGachaLbl.Size = UDim2.new(1, -38, 1, 0)
-	tabGachaLbl.BackgroundTransparency = 1
-	tabGachaLbl.Font = ToyTheme.Fonts.Pixel
-	tabGachaLbl.TextSize = 13
-	tabGachaLbl.TextXAlignment = Enum.TextXAlignment.Left
-	tabGachaLbl.TextColor3 = C.Ink
-	tabGachaLbl.Text = "FIST SKINS"
-	tabGachaLbl.ZIndex = 17
-	tabGachaLbl.Parent = tabGachaBtn
-
-	local tabShopBtn = Instance.new("TextButton")
-	tabShopBtn.Position = UDim2.fromOffset(224, 0)
-	tabShopBtn.Size = UDim2.fromOffset(214, 34)
-	tabShopBtn.Text = ""
-	tabShopBtn.ZIndex = 16
-	tabShopBtn.Parent = tabBar
-	ToyTheme.StylePanel(tabShopBtn, C.Border, C.Bezel, 0)
-
-	local tabShopIcon = ToyTheme.MakeIcon(tabShopBtn, ToyTheme.Icons.Cash, 20, UDim2.new(0, 8, 0.5, 0), 17, C.Cream)
-	tabShopIcon.AnchorPoint = Vector2.new(0, 0.5)
-
-	local tabShopLbl = Instance.new("TextLabel")
-	tabShopLbl.Position = UDim2.fromOffset(32, 0)
-	tabShopLbl.Size = UDim2.new(1, -38, 1, 0)
-	tabShopLbl.BackgroundTransparency = 1
-	tabShopLbl.Font = ToyTheme.Fonts.Pixel
-	tabShopLbl.TextSize = 13
-	tabShopLbl.TextXAlignment = Enum.TextXAlignment.Left
-	tabShopLbl.TextColor3 = C.Cream
-	tabShopLbl.Text = "SHOP & PASSES"
-	tabShopLbl.ZIndex = 17
-	tabShopLbl.Parent = tabShopBtn
-
-	local modalScrapIcon = ToyTheme.MakeIcon(tabBar, ToyTheme.Icons.Scrap, 20, UDim2.new(1, -240, 0.5, 0), 17)
-	modalScrapIcon.AnchorPoint = Vector2.new(1, 0.5)
-
-	local modalScrapLbl = Instance.new("TextLabel")
-	modalScrapLbl.AnchorPoint = Vector2.new(1, 0)
-	modalScrapLbl.Position = UDim2.new(1, 0, 0, 0)
-	modalScrapLbl.Size = UDim2.fromOffset(236, 34)
-	modalScrapLbl.BackgroundTransparency = 1
-	modalScrapLbl.Font = ToyTheme.Fonts.Pixel
-	modalScrapLbl.TextSize = 15
-	modalScrapLbl.TextXAlignment = Enum.TextXAlignment.Right
-	modalScrapLbl.TextColor3 = C.Gold
-	modalScrapLbl.Text = "SCRAP: 50 | INGAME ONLY"
-	modalScrapLbl.ZIndex = 16
-	modalScrapLbl.Parent = tabBar
-
-	-- Left Column: 3D Fist Model Preview + Equip/Sell + Gacha Roll
-	local leftPane = Instance.new("Frame")
-	leftPane.Position = UDim2.fromOffset(14, 76)
-	leftPane.Size = UDim2.fromOffset(252, 450)
-	leftPane.ZIndex = 16
-	leftPane.Parent = modal
-	ToyTheme.StylePanel(leftPane, C.Border, C.Bezel, 0.06)
-
-	local vpFrame = Instance.new("ViewportFrame")
-	vpFrame.Name = "FistPreview3D"
-	vpFrame.Position = UDim2.fromOffset(10, 10)
-	vpFrame.Size = UDim2.fromOffset(232, 186)
-	vpFrame.BackgroundColor3 = C.Track
-	vpFrame.BorderSizePixel = 0
-	vpFrame.Ambient = Color3.fromRGB(185, 195, 220)
-	vpFrame.LightColor = Color3.fromRGB(255, 240, 215)
-	vpFrame.LightDirection = Vector3.new(-1, -1.5, -1)
-	vpFrame.ZIndex = 17
-	vpFrame.Parent = leftPane
-
-	local vpStroke = Instance.new("UIStroke")
-	vpStroke.Name = "PreviewBorder"
-	vpStroke.Color = C.Gold
-	vpStroke.Thickness = 2
-	vpStroke.Parent = vpFrame
-
-	local vpWorld = Instance.new("WorldModel")
-	vpWorld.Parent = vpFrame
-
-	local vpCam = Instance.new("Camera")
-	vpCam.FieldOfView = 40
-	vpCam.CFrame = CFrame.lookAt(Vector3.new(0.65, 0.28, -1.15), Vector3.new(0, 0.04, 0))
-	vpCam.Parent = vpFrame
-	vpFrame.CurrentCamera = vpCam
-
-	local vpTag = Instance.new("TextLabel")
-	vpTag.Position = UDim2.fromOffset(6, 4)
-	vpTag.Size = UDim2.new(1, -12, 0, 18)
-	vpTag.BackgroundTransparency = 1
-	vpTag.Font = ToyTheme.Fonts.Mono
-	vpTag.TextSize = 11
-	vpTag.TextXAlignment = Enum.TextXAlignment.Left
-	vpTag.TextColor3 = C.Gold
-	vpTag.Text = "3D MODEL // VISIBLE INGAME"
-	vpTag.ZIndex = 18
-	vpTag.Parent = vpFrame
-
-	local selNameLbl = Instance.new("TextLabel")
-	selNameLbl.Position = UDim2.fromOffset(10, 202)
-	selNameLbl.Size = UDim2.new(1, -20, 0, 24)
-	selNameLbl.BackgroundTransparency = 1
-	selNameLbl.Font = ToyTheme.Fonts.Pixel
-	selNameLbl.TextSize = 15
-	selNameLbl.TextXAlignment = Enum.TextXAlignment.Left
-	selNameLbl.TextColor3 = C.Cream
-	selNameLbl.Text = "CRIMSON JABBER"
-	selNameLbl.ZIndex = 17
-	selNameLbl.Parent = leftPane
-
-	local selRarityLbl = Instance.new("TextLabel")
-	selRarityLbl.Position = UDim2.fromOffset(10, 224)
-	selRarityLbl.Size = UDim2.new(1, -20, 0, 18)
-	selRarityLbl.BackgroundTransparency = 1
-	selRarityLbl.Font = ToyTheme.Fonts.Mono
-	selRarityLbl.TextSize = 12
-	selRarityLbl.TextXAlignment = Enum.TextXAlignment.Left
-	selRarityLbl.TextColor3 = C.Cyan
-	selRarityLbl.Text = "COMMON | STARTER"
-	selRarityLbl.ZIndex = 17
-	selRarityLbl.Parent = leftPane
-
-	local selDescLbl = Instance.new("TextLabel")
-	selDescLbl.Position = UDim2.fromOffset(10, 244)
-	selDescLbl.Size = UDim2.new(1, -20, 0, 44)
-	selDescLbl.BackgroundTransparency = 1
-	selDescLbl.Font = ToyTheme.Fonts.Mono
-	selDescLbl.TextSize = 12
-	selDescLbl.TextWrapped = true
-	selDescLbl.TextXAlignment = Enum.TextXAlignment.Left
-	selDescLbl.TextYAlignment = Enum.TextYAlignment.Top
-	selDescLbl.TextColor3 = C.Cream
-	selDescLbl.Text = ""
-	selDescLbl.ZIndex = 17
-	selDescLbl.Parent = leftPane
-
-	local selActionBtn = Instance.new("TextButton")
-	selActionBtn.Position = UDim2.fromOffset(10, 294)
-	selActionBtn.Size = UDim2.fromOffset(138, 34)
-	selActionBtn.Font = ToyTheme.Fonts.Pixel
-	selActionBtn.TextSize = 12
-	selActionBtn.TextColor3 = C.Ink
-	selActionBtn.Text = "> EQUIP"
-	selActionBtn.ZIndex = 17
-	selActionBtn.Parent = leftPane
-	ToyTheme.StylePanel(selActionBtn, C.Ink, C.Mint, 0)
-
-	local selSellBtn = Instance.new("TextButton")
-	selSellBtn.Position = UDim2.fromOffset(154, 294)
-	selSellBtn.Size = UDim2.fromOffset(88, 34)
-	selSellBtn.Font = ToyTheme.Fonts.Mono
-	selSellBtn.TextSize = 12
-	selSellBtn.TextColor3 = C.Cream
-	selSellBtn.Text = "SELL"
-	selSellBtn.ZIndex = 17
-	selSellBtn.Parent = leftPane
-	ToyTheme.StylePanel(selSellBtn, C.Alert, C.Track, 0)
-
-	local rollBox = Instance.new("Frame")
-	rollBox.Position = UDim2.fromOffset(10, 338)
-	rollBox.Size = UDim2.new(1, -20, 0, 102)
-	rollBox.ZIndex = 17
-	rollBox.Parent = leftPane
-	ToyTheme.StylePanel(rollBox, C.Gold, C.Track, 0.05)
-
-	local pityLbl = Instance.new("TextLabel")
-	pityLbl.Position = UDim2.fromOffset(8, 6)
-	pityLbl.Size = UDim2.new(1, -16, 0, 18)
-	pityLbl.BackgroundTransparency = 1
-	pityLbl.Font = ToyTheme.Fonts.Mono
-	pityLbl.TextSize = 11
-	pityLbl.TextXAlignment = Enum.TextXAlignment.Left
-	pityLbl.TextColor3 = C.Gold
-	pityLbl.Text = "PITY: 0/20 (RARE@5 EPIC@10)"
-	pityLbl.ZIndex = 18
-	pityLbl.Parent = rollBox
-
-	local rollBtn = Instance.new("TextButton")
-	rollBtn.Position = UDim2.fromOffset(8, 28)
-	rollBtn.Size = UDim2.new(1, -16, 0, 40)
-	rollBtn.Font = ToyTheme.Fonts.Pixel
-	rollBtn.TextSize = 14
-	rollBtn.TextColor3 = C.Ink
-	rollBtn.Text = string.format("ROLL SKIN (%d SCRAP)", FistSkinConfig.ROLL_COST)
-	rollBtn.ZIndex = 18
-	rollBtn.Parent = rollBox
-	ToyTheme.StylePanel(rollBtn, C.Ink, C.Mint, 0)
-
-	local rollStatusLbl = Instance.new("TextLabel")
-	rollStatusLbl.Position = UDim2.fromOffset(8, 72)
-	rollStatusLbl.Size = UDim2.new(1, -16, 0, 24)
-	rollStatusLbl.BackgroundTransparency = 1
-	rollStatusLbl.Font = ToyTheme.Fonts.Mono
-	rollStatusLbl.TextSize = 11
-	rollStatusLbl.TextWrapped = true
-	rollStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
-	rollStatusLbl.TextColor3 = C.Cream
-	rollStatusLbl.Text = "DUPES REFUND SCRAP!"
-	rollStatusLbl.ZIndex = 18
-	rollStatusLbl.Parent = rollBox
-
-	-- Right Column: Tab 1 (Gacha Locker Grid) & Tab 2 (Scrap Shop)
-	local rightContainer = Instance.new("Frame")
-	rightContainer.Position = UDim2.fromOffset(274, 76)
-	rightContainer.Size = UDim2.new(1, -288, 0, 450)
-	rightContainer.BackgroundTransparency = 1
-	rightContainer.ZIndex = 16
-	rightContainer.Parent = modal
-
-	local lockerScroll = Instance.new("ScrollingFrame")
-	lockerScroll.Name = "GachaLockerScroll"
-	lockerScroll.Size = UDim2.fromScale(1, 1)
-	lockerScroll.BackgroundTransparency = 1
-	lockerScroll.BorderSizePixel = 0
-	lockerScroll.CanvasSize = UDim2.new()
-	lockerScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	lockerScroll.ScrollBarThickness = 5
-	lockerScroll.ScrollBarImageColor3 = C.Mint
-	lockerScroll.ZIndex = 16
-	lockerScroll.Parent = rightContainer
-
-	local lockerPad = Instance.new("UIPadding")
-	lockerPad.PaddingLeft = UDim.new(0, 4)
-	lockerPad.PaddingRight = UDim.new(0, 10)
-	lockerPad.PaddingTop = UDim.new(0, 4)
-	lockerPad.PaddingBottom = UDim.new(0, 4)
-	lockerPad.Parent = lockerScroll
-
-	local lockerGrid = Instance.new("UIGridLayout")
-	lockerGrid.CellSize = UDim2.fromOffset(220, 108)
-	lockerGrid.CellPadding = UDim2.fromOffset(10, 10)
-	lockerGrid.SortOrder = Enum.SortOrder.LayoutOrder
-	lockerGrid.Parent = lockerScroll
-
-	local shopScroll = Instance.new("ScrollingFrame")
-	shopScroll.Name = "ScrapShopScroll"
-	shopScroll.Size = UDim2.fromScale(1, 1)
-	shopScroll.BackgroundTransparency = 1
-	shopScroll.BorderSizePixel = 0
-	shopScroll.CanvasSize = UDim2.new()
-	shopScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	shopScroll.ScrollBarThickness = 5
-	shopScroll.ScrollBarImageColor3 = C.Cyan
-	shopScroll.Visible = false
-	shopScroll.ZIndex = 16
-	shopScroll.Parent = rightContainer
-
-	local shopPad = Instance.new("UIPadding")
-	shopPad.PaddingLeft = UDim.new(0, 4)
-	shopPad.PaddingRight = UDim.new(0, 10)
-	shopPad.PaddingTop = UDim.new(0, 4)
-	shopPad.PaddingBottom = UDim.new(0, 4)
-	shopPad.Parent = shopScroll
-
-	local shopLayout = Instance.new("UIListLayout")
-	shopLayout.Padding = UDim.new(0, 8)
-	shopLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	shopLayout.Parent = shopScroll
-
-	local activeTab: "Gacha" | "Shop" = "Gacha"
-	local selectedSkinId: FistSkinConfig.FistSkinId = FistSkinConfig.DEFAULT_SKIN
-	local isRolling = false
+	-- 3D Viewport preview spin + world FistStation SpinShowcase
+	local modalRef: Frame? = nil
+	local vpWorldRef: WorldModel? = nil
+	local vpCamRef: Camera? = nil
 	local previewModel: Model? = nil
-	local previewCenterOffset: CFrame = CFrame.identity
+	local previewCenterOffset = CFrame.identity
 	local previewAngle = 0
+	local rollTimeoutThread: thread? = nil
 
-	local function computeCenterOffset(model: Model): (CFrame, Vector3)
-		local bboxCF, bboxSize = model:GetBoundingBox()
-		return model:GetPivot():ToObjectSpace(bboxCF), bboxSize
-	end
-
-	local function getRarityColor(rarity: FistSkinConfig.SkinRarity): Color3
-		local rgb = FistSkinConfig.RARITY_COLORS[rarity] or { 200, 200, 200 }
-		return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
-	end
-
-	local function isSkinOwned(skinId: FistSkinConfig.FistSkinId): boolean
-		return skinId == FistSkinConfig.DEFAULT_SKIN or player:GetAttribute("Skin_" .. skinId) == true
-	end
-
-	local function setPreviewModel(skinId: FistSkinConfig.FistSkinId)
+	local function loadPreviewModel(skinId: FistSkinConfig.FistSkinId)
 		if previewModel then
 			previewModel:Destroy()
 			previewModel = nil
 		end
 		previewCenterOffset = CFrame.identity
+		local wm = vpWorldRef
+		local cam = vpCamRef
+		if not wm or not cam then
+			return
+		end
 		local tmpl = FistSkinConfig.FindHead(skinId)
 		if tmpl and tmpl:IsA("Model") then
-			local clone = tmpl:Clone()
-			for _, d in clone:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.Anchored = true
-					d.CanCollide = false
-				end
-			end
-			clone:PivotTo(CFrame.identity)
-			clone.Parent = vpWorld
-			local centerOffset, bboxSize = computeCenterOffset(clone)
-			previewCenterOffset = centerOffset
-			previewModel = clone
-			local radius = math.max(0.45, bboxSize.Magnitude * 0.5)
-			local dist = (radius / math.tan(math.rad(vpCam.FieldOfView * 0.5))) * 1.25
-			vpCam.CFrame = CFrame.lookAt(Vector3.new(dist * 0.52, dist * 0.24, -dist * 0.86), Vector3.zero)
-			clone:PivotTo(CFrame.Angles(0, previewAngle, 0) * centerOffset:Inverse())
-		end
-		local def = FistSkinConfig.SKINS[skinId]
-		if def then
-			vpStroke.Color = getRarityColor(def.Rarity)
-		end
-	end
-
-	local function createSkinBadgeIcon(parent: Instance, skinId: FistSkinConfig.FistSkinId, sizePx: number, pos: UDim2, zIdx: number)
-		local def = FistSkinConfig.SKINS[skinId]
-		local accentCol = if def then Color3.fromRGB(def.AccentRGB[1], def.AccentRGB[2], def.AccentRGB[3]) else C.Gold
-		local box = Instance.new("Frame")
-		box.Position = pos
-		box.Size = UDim2.fromOffset(sizePx, sizePx)
-		box.ZIndex = zIdx
-		box.Parent = parent
-		ToyTheme.StylePanel(box, accentCol, C.Track, 0)
-
-		local tmpl = FistSkinConfig.FindHead(skinId)
-		if tmpl and tmpl:IsA("Model") then
-			local vp = Instance.new("ViewportFrame")
-			vp.Size = UDim2.fromScale(1, 1)
-			vp.BackgroundTransparency = 1
-			vp.Ambient = Color3.fromRGB(190, 200, 225)
-			vp.LightColor = Color3.fromRGB(255, 244, 220)
-			vp.LightDirection = Vector3.new(-1, -1.4, -1)
-			vp.ZIndex = zIdx + 1
-			vp.Parent = box
-
-			local wm = Instance.new("WorldModel")
-			wm.Parent = vp
-
-			local cam = Instance.new("Camera")
-			cam.FieldOfView = 42
-			cam.Parent = vp
-			vp.CurrentCamera = cam
-
 			local clone = tmpl:Clone()
 			for _, d in clone:GetDescendants() do
 				if d:IsA("BasePart") then
@@ -464,626 +175,37 @@ function FistArmoryController.Init(ctx: InitContext)
 			clone:PivotTo(CFrame.identity)
 			clone.Parent = wm
 			local centerOffset, bboxSize = computeCenterOffset(clone)
-			local radius = math.max(0.42, bboxSize.Magnitude * 0.5)
-			local dist = (radius / math.tan(math.rad(cam.FieldOfView * 0.5))) * 1.18
+			previewCenterOffset = centerOffset
+			previewModel = clone
+			local radius = math.max(0.45, bboxSize.Magnitude * 0.5)
+			local dist = (radius / math.tan(math.rad(cam.FieldOfView * 0.5))) * 1.25
 			cam.CFrame = CFrame.lookAt(Vector3.new(dist * 0.52, dist * 0.24, -dist * 0.86), Vector3.zero)
-			clone:PivotTo(CFrame.Angles(0, math.rad(25), 0) * centerOffset:Inverse())
-		else
-			local ico = ToyTheme.MakeIcon(box, ToyTheme.Icons.Power, math.max(18, sizePx - 10), UDim2.fromScale(0.5, 0.5), zIdx + 1, accentCol)
-			ico.AnchorPoint = Vector2.new(0.5, 0.5)
-		end
-		return box
-	end
-
-	-- Locker Cards
-	local lockerCards: { [FistSkinConfig.FistSkinId]: { Card: Frame, StatusLbl: TextLabel, Btn: TextButton } } = {}
-	for idx, sid in FistSkinConfig.SKIN_ORDER do
-		local def = FistSkinConfig.SKINS[sid]
-		local rCol = getRarityColor(def.Rarity)
-
-		local card = Instance.new("Frame")
-		card.Name = "SkinCard_" .. sid
-		card.LayoutOrder = idx
-		card.ZIndex = 17
-		card.Parent = lockerScroll
-		ToyTheme.StylePanel(card, rCol, C.Bezel, 0.06)
-
-		createSkinBadgeIcon(card, sid, 42, UDim2.fromOffset(8, 8), 18)
-
-		local nameLbl = Instance.new("TextLabel")
-		nameLbl.Position = UDim2.fromOffset(58, 6)
-		nameLbl.Size = UDim2.new(1, -66, 0, 22)
-		nameLbl.BackgroundTransparency = 1
-		nameLbl.Font = ToyTheme.Fonts.Pixel
-		nameLbl.TextSize = 13
-		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-		nameLbl.TextColor3 = C.Cream
-		nameLbl.Text = def.Name
-		nameLbl.ZIndex = 18
-		nameLbl.Parent = card
-
-		local oddsText = if def.ShopExclusive
-			then "SHOP EXCLUSIVE"
-			elseif def.Weight > 0 then string.format("%s | %.1f%%", string.upper(def.Rarity), FistSkinConfig.GetOddsPercent(sid))
-			else "STARTER"
-
-		local statusLbl = Instance.new("TextLabel")
-		statusLbl.Position = UDim2.fromOffset(58, 30)
-		statusLbl.Size = UDim2.new(1, -66, 0, 20)
-		statusLbl.BackgroundTransparency = 1
-		statusLbl.Font = ToyTheme.Fonts.Mono
-		statusLbl.TextSize = 12
-		statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-		statusLbl.TextColor3 = rCol
-		statusLbl.Text = oddsText
-		statusLbl.ZIndex = 18
-		statusLbl.Parent = card
-
-		local btn = Instance.new("TextButton")
-		btn.Position = UDim2.fromOffset(8, 62)
-		btn.Size = UDim2.new(1, -16, 0, 34)
-		btn.Font = ToyTheme.Fonts.Pixel
-		btn.TextSize = 12
-		btn.TextColor3 = C.Ink
-		btn.Text = "PREVIEW"
-		btn.ZIndex = 18
-		btn.Parent = card
-		ToyTheme.StylePanel(btn, C.Ink, C.Cyan, 0)
-
-		btn.Activated:Connect(function()
-			selectedSkinId = sid
-			setPreviewModel(sid)
-			ctx.PlaySound("rbxassetid://9114057128", 0.16, 1.05)
-			if isSkinOwned(sid) then
-				Network.EquipFistSkin.send(sid)
-			elseif def.ShopCost then
-				Network.BuyFistSkin.send(sid)
-			end
-		end)
-
-		lockerCards[sid] = { Card = card, StatusLbl = statusLbl, Btn = btn }
-	end
-
-	-- Clean Full-Width Shop (Gamepasses 2x2 + Next-Shift Supplies 3-Col)
-	local function addShopHeader(order: number, title: string, color: Color3)
-		local hdr = Instance.new("TextLabel")
-		hdr.LayoutOrder = order
-		hdr.Size = UDim2.new(1, -4, 0, 24)
-		hdr.BackgroundColor3 = C.Track
-		hdr.BorderSizePixel = 0
-		hdr.Font = ToyTheme.Fonts.Pixel
-		hdr.TextSize = 13
-		hdr.TextXAlignment = Enum.TextXAlignment.Left
-		hdr.TextColor3 = color
-		hdr.Text = "  " .. title
-		hdr.ZIndex = 17
-		hdr.Parent = shopScroll
-	end
-
-	addShopHeader(1, "> PERMANENT GAMEPASSES (ACTIVE EVERY SHIFT)", C.Gold)
-
-	local passGridFrame = Instance.new("Frame")
-	passGridFrame.LayoutOrder = 2
-	passGridFrame.Size = UDim2.new(1, -4, 0, 232)
-	passGridFrame.BackgroundTransparency = 1
-	passGridFrame.ZIndex = 17
-	passGridFrame.Parent = shopScroll
-
-	local passGridLayout = Instance.new("UIGridLayout")
-	passGridLayout.CellSize = UDim2.fromOffset(358, 110)
-	passGridLayout.CellPadding = UDim2.fromOffset(10, 10)
-	passGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	passGridLayout.Parent = passGridFrame
-
-	local passButtons: { [GamePassConfig.PassKey]: { Btn: TextButton, Col: Color3, Def: GamePassConfig.GamePassDef } } = {}
-	for idx, passKey in GamePassConfig.PASS_ORDER do
-		local def = GamePassConfig.PASSES[passKey]
-		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
-		local iconId = (ToyTheme.Icons :: { [string]: string })[def.IconKey] or ToyTheme.Icons.Power
-
-		local card = Instance.new("Frame")
-		card.Name = "GamePassCard_" .. passKey
-		card.LayoutOrder = idx
-		card.ZIndex = 17
-		card.Parent = passGridFrame
-		ToyTheme.StylePanel(card, col, C.Bezel, 0.06)
-
-		local iconBox = Instance.new("Frame")
-		iconBox.Position = UDim2.fromOffset(10, 10)
-		iconBox.Size = UDim2.fromOffset(48, 48)
-		iconBox.ZIndex = 18
-		iconBox.Parent = card
-		ToyTheme.StylePanel(iconBox, col, C.Track, 0)
-		local pIcon = ToyTheme.MakeIcon(iconBox, iconId, 34, UDim2.fromScale(0.5, 0.5), 19, col)
-		pIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-
-		local tLbl = Instance.new("TextLabel")
-		tLbl.Position = UDim2.fromOffset(66, 8)
-		tLbl.Size = UDim2.new(1, -152, 0, 20)
-		tLbl.BackgroundTransparency = 1
-		tLbl.Font = ToyTheme.Fonts.Pixel
-		tLbl.TextSize = 14
-		tLbl.TextXAlignment = Enum.TextXAlignment.Left
-		tLbl.TextColor3 = col
-		tLbl.Text = def.Name
-		tLbl.ZIndex = 18
-		tLbl.Parent = card
-
-		local tagLbl = Instance.new("TextLabel")
-		tagLbl.AnchorPoint = Vector2.new(1, 0)
-		tagLbl.Position = UDim2.new(1, -10, 0, 10)
-		tagLbl.Size = UDim2.fromOffset(78, 16)
-		tagLbl.BackgroundTransparency = 1
-		tagLbl.Font = ToyTheme.Fonts.Mono
-		tagLbl.TextSize = 11
-		tagLbl.TextXAlignment = Enum.TextXAlignment.Right
-		tagLbl.TextColor3 = C.Gold
-		tagLbl.Text = "PERMANENT"
-		tagLbl.ZIndex = 18
-		tagLbl.Parent = card
-
-		local dLbl = Instance.new("TextLabel")
-		dLbl.Position = UDim2.fromOffset(66, 30)
-		dLbl.Size = UDim2.new(1, -76, 0, 34)
-		dLbl.BackgroundTransparency = 1
-		dLbl.Font = ToyTheme.Fonts.Mono
-		dLbl.TextSize = 12
-		dLbl.TextWrapped = true
-		dLbl.TextXAlignment = Enum.TextXAlignment.Left
-		dLbl.TextYAlignment = Enum.TextYAlignment.Top
-		dLbl.TextColor3 = C.Cream
-		dLbl.Text = def.Summary
-		dLbl.ZIndex = 18
-		dLbl.Parent = card
-
-		local buyBtn = Instance.new("TextButton")
-		buyBtn.AnchorPoint = Vector2.new(1, 1)
-		buyBtn.Position = UDim2.new(1, -10, 1, -8)
-		buyBtn.Size = UDim2.fromOffset(162, 30)
-		buyBtn.Font = ToyTheme.Fonts.Pixel
-		buyBtn.TextSize = 12
-		buyBtn.TextColor3 = C.Ink
-		buyBtn.Text = string.format("BUY R$ %d", def.PriceRobux)
-		buyBtn.ZIndex = 18
-		buyBtn.Parent = card
-		ToyTheme.StylePanel(buyBtn, C.Ink, col, 0)
-
-		buyBtn.Activated:Connect(function()
-			ctx.PlaySound("rbxassetid://9114057128", 0.18, 1.05)
-			Network.PromptGamePass.send(passKey)
-		end)
-
-		passButtons[passKey] = { Btn = buyBtn, Col = col, Def = def }
-	end
-
-	addShopHeader(10, "> NEXT-SHIFT SUPPLIES (BUY WITH LOBBY SCRAP)", C.Cyan)
-
-	local boostGridFrame = Instance.new("Frame")
-	boostGridFrame.LayoutOrder = 12
-	boostGridFrame.Size = UDim2.new(1, -4, 0, 146)
-	boostGridFrame.BackgroundTransparency = 1
-	boostGridFrame.ZIndex = 17
-	boostGridFrame.Parent = shopScroll
-
-	local boostGridLayout = Instance.new("UIGridLayout")
-	boostGridLayout.CellSize = UDim2.fromOffset(235, 140)
-	boostGridLayout.CellPadding = UDim2.fromOffset(10, 8)
-	boostGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	boostGridLayout.Parent = boostGridFrame
-
-	local shopItemButtons: { [FistSkinConfig.ShopItemId]: { Btn: TextButton, StockLbl: TextLabel } } = {}
-	for idx, itemId in FistSkinConfig.SHOP_ITEM_ORDER do
-		local def = FistSkinConfig.SHOP_ITEMS[itemId]
-		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
-
-		local row = Instance.new("Frame")
-		row.LayoutOrder = idx
-		row.ZIndex = 17
-		row.Parent = boostGridFrame
-		ToyTheme.StylePanel(row, col, C.Bezel, 0.06)
-
-		local iconBox = Instance.new("Frame")
-		iconBox.Position = UDim2.fromOffset(8, 8)
-		iconBox.Size = UDim2.fromOffset(38, 38)
-		iconBox.ZIndex = 18
-		iconBox.Parent = row
-		ToyTheme.StylePanel(iconBox, col, C.Track, 0)
-		local itemIconId = if itemId == "ShiftFloat"
-			then ToyTheme.Icons.Cash
-			elseif itemId == "LuckyCharm" then ToyTheme.Icons.Magnet
-			else ToyTheme.Icons.Power
-		local itemIcon = ToyTheme.MakeIcon(iconBox, itemIconId, 28, UDim2.fromScale(0.5, 0.5), 19)
-		itemIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-
-		local tLbl = Instance.new("TextLabel")
-		tLbl.Position = UDim2.fromOffset(52, 8)
-		tLbl.Size = UDim2.new(1, -60, 0, 18)
-		tLbl.BackgroundTransparency = 1
-		tLbl.Font = ToyTheme.Fonts.Pixel
-		tLbl.TextSize = 13
-		tLbl.TextXAlignment = Enum.TextXAlignment.Left
-		tLbl.TextColor3 = col
-		tLbl.Text = def.Name
-		tLbl.ZIndex = 18
-		tLbl.Parent = row
-
-		local stockLbl = Instance.new("TextLabel")
-		stockLbl.Position = UDim2.fromOffset(52, 27)
-		stockLbl.Size = UDim2.new(1, -60, 0, 16)
-		stockLbl.BackgroundTransparency = 1
-		stockLbl.Font = ToyTheme.Fonts.Mono
-		stockLbl.TextSize = 11
-		stockLbl.TextXAlignment = Enum.TextXAlignment.Left
-		stockLbl.TextColor3 = C.Gold
-		stockLbl.Text = "STOCK: 0/" .. tostring(def.MaxStock)
-		stockLbl.ZIndex = 18
-		stockLbl.Parent = row
-
-		local dLbl = Instance.new("TextLabel")
-		dLbl.Position = UDim2.fromOffset(8, 52)
-		dLbl.Size = UDim2.new(1, -16, 0, 44)
-		dLbl.BackgroundTransparency = 1
-		dLbl.Font = ToyTheme.Fonts.Mono
-		dLbl.TextSize = 12
-		dLbl.TextWrapped = true
-		dLbl.TextXAlignment = Enum.TextXAlignment.Left
-		dLbl.TextYAlignment = Enum.TextYAlignment.Top
-		dLbl.TextColor3 = C.Cream
-		dLbl.Text = def.Description
-		dLbl.ZIndex = 18
-		dLbl.Parent = row
-
-		local buyBtn = Instance.new("TextButton")
-		buyBtn.Position = UDim2.fromOffset(8, 100)
-		buyBtn.Size = UDim2.new(1, -16, 0, 32)
-		buyBtn.Font = ToyTheme.Fonts.Pixel
-		buyBtn.TextSize = 12
-		buyBtn.TextColor3 = C.Ink
-		buyBtn.Text = string.format("BUY (%d)", def.Cost)
-		buyBtn.ZIndex = 18
-		buyBtn.Parent = row
-		ToyTheme.StylePanel(buyBtn, C.Ink, C.Mint, 0)
-
-		buyBtn.Activated:Connect(function()
-			ctx.PlaySound("rbxassetid://9114057128", 0.18, 1.0)
-			Network.BuyShopItem.send(itemId)
-		end)
-
-		shopItemButtons[itemId] = { Btn = buyBtn, StockLbl = stockLbl }
-	end
-
-	local function setTab(tab: "Gacha" | "Shop")
-		activeTab = tab
-		leftPane.Visible = (tab == "Gacha")
-		rightContainer.Position = if tab == "Gacha" then UDim2.fromOffset(274, 76) else UDim2.fromOffset(14, 76)
-		rightContainer.Size = if tab == "Gacha" then UDim2.new(1, -288, 0, 450) else UDim2.new(1, -28, 0, 450)
-		lockerScroll.Visible = (tab == "Gacha")
-		shopScroll.Visible = (tab == "Shop")
-		tabGachaBtn.BackgroundColor3 = if tab == "Gacha" then C.Mint else C.Bezel
-		tabGachaLbl.TextColor3 = if tab == "Gacha" then C.Ink else C.Cream
-		tabGachaIcon.ImageColor3 = if tab == "Gacha" then C.Ink else C.Mint
-		tabShopBtn.BackgroundColor3 = if tab == "Shop" then C.Cyan else C.Bezel
-		tabShopLbl.TextColor3 = if tab == "Shop" then C.Ink else C.Cream
-		tabShopIcon.ImageColor3 = if tab == "Shop" then C.Ink else C.Cyan
-	end
-
-	local function refreshUI()
-		local scrap = math.floor((player:GetAttribute("LobbyScrap") :: number?) or 0)
-		local pity = math.floor((player:GetAttribute("FistSkinPity") :: number?) or 0)
-		local equipped = (player:GetAttribute("EquippedFistSkin") :: string?) or FistSkinConfig.DEFAULT_SKIN
-
-		modalScrapLbl.Text = string.format("SCRAP: %d | INGAME ONLY", scrap)
-		pityLbl.Text = string.format("PITY: %d/%d (RARE@%d EPIC@%d)", pity, FistSkinConfig.PITY_MYTHIC, FistSkinConfig.PITY_RARE, FistSkinConfig.PITY_EPIC)
-		if not isRolling then
-			rollBtn.Text = string.format("ROLL SKIN (%d SCRAP)", FistSkinConfig.ROLL_COST)
-			rollBtn.BackgroundColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Mint else C.Track
-			rollBtn.TextColor3 = if scrap >= FistSkinConfig.ROLL_COST then C.Ink else C.Cream
-		end
-
-		-- Selected Preview Panel
-		local selDef = FistSkinConfig.SKINS[selectedSkinId] or FistSkinConfig.SKINS[FistSkinConfig.DEFAULT_SKIN]
-		local selOwned = isSkinOwned(selectedSkinId)
-		local selEquipped = (equipped == selectedSkinId)
-		local rCol = getRarityColor(selDef.Rarity)
-		selNameLbl.Text = selDef.Name
-		selNameLbl.TextColor3 = rCol
-		selRarityLbl.Text = string.format("%s | %s", string.upper(selDef.Rarity), if selOwned then "OWNED" elseif selDef.ShopExclusive then "SHOP EXCLUSIVE" else "GACHA")
-		selRarityLbl.TextColor3 = rCol
-		selDescLbl.Text = selDef.Description
-
-		if selEquipped then
-			selActionBtn.Text = "EQUIPPED"
-			selActionBtn.BackgroundColor3 = C.Track
-			selActionBtn.TextColor3 = C.Mint
-		elseif selOwned then
-			selActionBtn.Text = "> EQUIP"
-			selActionBtn.BackgroundColor3 = C.Mint
-			selActionBtn.TextColor3 = C.Ink
-		elseif selDef.ShopCost then
-			selActionBtn.Text = string.format("BUY (%d)", selDef.ShopCost)
-			selActionBtn.BackgroundColor3 = if scrap >= selDef.ShopCost then C.Gold else C.Track
-			selActionBtn.TextColor3 = if scrap >= selDef.ShopCost then C.Ink else C.Cream
-		else
-			selActionBtn.Text = "GACHA ONLY"
-			selActionBtn.BackgroundColor3 = C.Track
-			selActionBtn.TextColor3 = C.Border
-		end
-
-		local canSell, refund = FistSkinConfig.GetCanSellSkin(selectedSkinId, selOwned)
-		selSellBtn.Visible = canSell
-		if canSell then
-			selSellBtn.Text = string.format("SELL +%d", refund)
-		end
-
-		-- Update Locker Cards
-		for _, sid in FistSkinConfig.SKIN_ORDER do
-			local refs = lockerCards[sid]
-			local def = FistSkinConfig.SKINS[sid]
-			if refs then
-				local owned = isSkinOwned(sid)
-				local isEq = (equipped == sid)
-				if isEq then
-					refs.Btn.Text = "EQUIPPED"
-					refs.Btn.BackgroundColor3 = C.Track
-					refs.Btn.TextColor3 = C.Mint
-				elseif owned then
-					refs.Btn.Text = "> EQUIP"
-					refs.Btn.BackgroundColor3 = C.Mint
-					refs.Btn.TextColor3 = C.Ink
-				elseif def.ShopCost then
-					refs.Btn.Text = string.format("BUY (%d)", def.ShopCost)
-					refs.Btn.BackgroundColor3 = if scrap >= def.ShopCost then C.Gold else C.Track
-					refs.Btn.TextColor3 = if scrap >= def.ShopCost then C.Ink else C.Cream
-				else
-					refs.Btn.Text = "PREVIEW"
-					refs.Btn.BackgroundColor3 = C.Track
-					refs.Btn.TextColor3 = C.Cyan
-				end
-			end
-		end
-
-		-- Update Shop Consumables
-		local cashStock = math.floor((player:GetAttribute("QueuedShiftCash") :: number?) or 0)
-		local luckStock = math.floor((player:GetAttribute("QueuedShiftLuck") :: number?) or 0)
-		local batStock = math.floor((player:GetAttribute("QueuedShiftBattery") :: number?) or 0)
-		local stockMap: { [FistSkinConfig.ShopItemId]: { Cur: number, Max: number } } = {
-			ShiftFloat = { Cur = math.floor(cashStock / 150), Max = 3 },
-			LuckyCharm = { Cur = luckStock, Max = 1 },
-			OverchargeCell = { Cur = batStock, Max = 1 },
-		}
-		for _, itemId in FistSkinConfig.SHOP_ITEM_ORDER do
-			local refs = shopItemButtons[itemId]
-			local def = FistSkinConfig.SHOP_ITEMS[itemId]
-			local st = stockMap[itemId]
-			if refs and st then
-				refs.StockLbl.Text = string.format("STOCK: %d/%d", st.Cur, st.Max)
-				local maxed = st.Cur >= st.Max
-				refs.Btn.Text = if maxed then "STOCKED" else string.format("BUY (%d)", def.Cost)
-				refs.Btn.BackgroundColor3 = if maxed then C.Track elseif scrap >= def.Cost then C.Mint else C.Track
-				refs.Btn.TextColor3 = if maxed then C.Mint elseif scrap >= def.Cost then C.Ink else C.Cream
-			end
-		end
-
-		-- Update Gamepasses
-		for _, passKey in GamePassConfig.PASS_ORDER do
-			local refs = passButtons[passKey]
-			if refs then
-				local owned = GamePassConfig.IsOwned(player, passKey)
-				if owned then
-					refs.Btn.Text = "OWNED"
-					refs.Btn.BackgroundColor3 = C.Track
-					refs.Btn.TextColor3 = C.Mint
-				elseif refs.Def.PassId <= 0 then
-					refs.Btn.Text = string.format("R$ %d (SOON)", refs.Def.PriceRobux)
-					refs.Btn.BackgroundColor3 = C.Track
-					refs.Btn.TextColor3 = C.Gold
-				else
-					refs.Btn.Text = string.format("BUY R$ %d", refs.Def.PriceRobux)
-					refs.Btn.BackgroundColor3 = refs.Col
-					refs.Btn.TextColor3 = C.Ink
-				end
-			end
+			clone:PivotTo(CFrame.Angles(0, previewAngle, 0) * centerOffset:Inverse())
 		end
 	end
 
-	local function setOpen(open: boolean, tab: ("Gacha" | "Shop")?)
-		if open then
-			ctx.CloseOtherModals()
-			if tab then
-				setTab(tab)
-			end
-			local eq = (player:GetAttribute("EquippedFistSkin") :: string?) or FistSkinConfig.DEFAULT_SKIN
-			if FistSkinConfig.IsValidSkinId(eq) then
-				selectedSkinId = eq :: FistSkinConfig.FistSkinId
-			end
-			setPreviewModel(selectedSkinId)
-			refreshUI()
-			ToyTheme.PlayGlitchIn(modal, UDim2.fromScale(0.5, 0.5), 0.08)
-		else
-			modal.Visible = false
-		end
-		ctx.OnVisibilityChanged()
-	end
-
-	tabGachaBtn.Activated:Connect(function()
-		setTab("Gacha")
-	end)
-	tabShopBtn.Activated:Connect(function()
-		setTab("Shop")
-	end)
-	closeBtn.Activated:Connect(function()
-		setOpen(false)
-	end)
-	gachaBtn.Activated:Connect(function()
-		if modal.Visible and activeTab == "Gacha" then
-			setOpen(false)
-		else
-			setOpen(true, "Gacha")
-		end
-	end)
-	shopBtn.Activated:Connect(function()
-		if modal.Visible and activeTab == "Shop" then
-			setOpen(false)
-		else
-			setOpen(true, "Shop")
-		end
+	effect(function()
+		local sid = previewSkin()
+		loadPreviewModel(sid)
 	end)
 
-	selActionBtn.Activated:Connect(function()
-		local def = FistSkinConfig.SKINS[selectedSkinId]
-		if isSkinOwned(selectedSkinId) then
-			Network.EquipFistSkin.send(selectedSkinId)
-		elseif def and def.ShopCost then
-			Network.BuyFistSkin.send(selectedSkinId)
+	local wasOpen = false
+	effect(function()
+		local open = props.Open()
+		if open and not wasOpen and modalRef then
+			local eq = equippedSkinId()
+			selectedSkin(eq)
+			previewSkin(eq)
+			LobbyVideTheme.PlayGlitchIn(modalRef, UDim2.fromScale(0.5, 0.5), 0.08)
 		end
+		wasOpen = open
 	end)
-
-	selSellBtn.Activated:Connect(function()
-		Network.SellFistSkin.send(selectedSkinId)
-	end)
-
-	local function triggerRollSkin()
-		if isRolling then
-			return
-		end
-		local scrap = (player:GetAttribute("LobbyScrap") :: number?) or 0
-		if scrap < FistSkinConfig.ROLL_COST then
-			ctx.PlaySound("rbxassetid://9114057128", 0.2, 0.75)
-			ctx.ShowToast(string.format("Need %d Scrap to roll Fist Skin!", FistSkinConfig.ROLL_COST), true)
-			return
-		end
-		isRolling = true
-		rollBtn.Text = "ROLLING..."
-		rollBtn.BackgroundColor3 = C.Amber
-		rollStatusLbl.Text = "> SPINNING ARMORY CAPSULE..."
-		rollStatusLbl.TextColor3 = C.Amber
-		ctx.PlaySound("rbxassetid://9114057128", 0.22, 1.0)
-		Network.RollFistSkin.send(nil)
-		cleanup:Add(task.delay(3.5, function()
-			cleanup:RemoveNoClean("FistRollTimeout")
-			if isRolling then
-				isRolling = false
-				refreshUI()
-			end
-		end), true, "FistRollTimeout")
-	end
-
-	rollBtn.Activated:Connect(triggerRollSkin)
-
-	cleanup:Add(Network.FistSkinRolled.listen(function(data)
-		if not gui.Parent then
-			return
-		end
-		cleanup:Remove("FistRollTimeout")
-		local targetId = data.SkinId :: FistSkinConfig.FistSkinId
-		local winDef = FistSkinConfig.SKINS[targetId]
-		if not winDef then
-			isRolling = false
-			refreshUI()
-			return
-		end
-
-		isRolling = true
-		rollBtn.Text = "OPENING..."
-
-		local pool = {}
-		for _, sid in FistSkinConfig.SKIN_ORDER do
-			if FistSkinConfig.SKINS[sid].Weight > 0 then
-				table.insert(pool, sid)
-			end
-		end
-		for step = 1, 10 do
-			local pick = pool[((step - 1) % #pool) + 1]
-			setPreviewModel(pick)
-			local scanMsg = "> SCANNING: " .. FistSkinConfig.SKINS[pick].Name
-			rollStatusLbl.Text = scanMsg
-			ctx.PlaySound("rbxassetid://9114057128", 0.14, 0.9 + step * 0.03)
-			task.wait(0.05 + step * 0.018)
-			if not gui.Parent then
-				return
-			end
-		end
-
-		selectedSkinId = targetId
-		setPreviewModel(targetId)
-		local rCol = getRarityColor(winDef.Rarity)
-		rollStatusLbl.TextColor3 = rCol
-		if data.IsNew then
-			local winMsg = string.format("UNLOCKED [%s] %s!", string.upper(winDef.Rarity), winDef.Name)
-			rollStatusLbl.Text = winMsg
-			ctx.ShowToast("NEW FIST SKIN: " .. winDef.Name .. "!", false)
-			ctx.PlaySound("rbxassetid://6586979979", 0.28, 1.05)
-		else
-			local dupeMsg = string.format("DUPE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap)
-			rollStatusLbl.Text = dupeMsg
-			ctx.ShowToast(string.format("DUPLICATE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap), false)
-			ctx.PlaySound("rbxassetid://134602992766192", 0.25, 1.0)
-		end
-
-		isRolling = false
-		refreshUI()
-	end), true)
-
-	-- Bind attributes
-	local watched = {
-		"LobbyScrap",
-		"FistSkinPity",
-		"EquippedFistSkin",
-		"QueuedShiftCash",
-		"QueuedShiftLuck",
-		"QueuedShiftBattery",
-	}
-	for _, passKey in GamePassConfig.PASS_ORDER do
-		table.insert(watched, GamePassConfig.AttrName(passKey))
-	end
-	for _, sid in FistSkinConfig.SKIN_ORDER do
-		table.insert(watched, "Skin_" .. sid)
-	end
-	for _, attr in watched do
-		cleanup:Add(player:GetAttributeChangedSignal(attr):Connect(refreshUI))
-	end
-
-	-- Keybinds F (Gacha) / B (Shop) + E near FistStation
-	cleanup:Add(UserInputService.InputBegan:Connect(function(input: InputObject, gp: boolean)
-		if gp then
-			return
-		end
-		if input.KeyCode == Enum.KeyCode.F then
-			setOpen(not (modal.Visible and activeTab == "Gacha"), "Gacha")
-		elseif input.KeyCode == Enum.KeyCode.B then
-			setOpen(not (modal.Visible and activeTab == "Shop"), "Shop")
-		elseif input.KeyCode == Enum.KeyCode.E then
-			local lw = workspace:FindFirstChild("LobbyWorld")
-			local fs = lw and lw:FindFirstChild("FistStation")
-			local booth = fs and fs:FindFirstChild("BoothBody") :: BasePart?
-			local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if booth and hrp and (hrp.Position - booth.Position).Magnitude <= 14 then
-				setOpen(true, "Gacha")
-			end
-		end
-	end))
-
-	-- Connect FistStation ProximityPrompt + Spin 3D World Showcase & UI Viewport Preview
-	cleanup:Add(task.defer(function()
-		local lw = workspace:WaitForChild("LobbyWorld", 10)
-		local fs = lw and lw:WaitForChild("FistStation", 10)
-		if not gui.Parent then
-			return
-		end
-		cleanup:RemoveNoClean("FistPromptWait")
-		local prompt = fs and fs:FindFirstChildWhichIsA("ProximityPrompt", true)
-		if prompt then
-			cleanup:Add(prompt.Triggered:Connect(function()
-				setOpen(true, "Gacha")
-			end))
-		end
-	end), true, "FistPromptWait")
 
 	local showcaseBaseCenters: { [Model]: CFrame } = {}
 	local showcaseCenterOffsets: { [Model]: CFrame } = {}
-	cleanup:Add(RunService.RenderStepped:Connect(function(dt: number)
+	local renderConn = RunService.RenderStepped:Connect(function(dt: number)
 		previewAngle += dt * 1.15
-		if modal.Visible and previewModel then
+		if props.Open() and previewModel then
 			previewModel:PivotTo(
 				CFrame.new(0, math.sin(previewAngle * 1.6) * 0.04, 0)
 					* CFrame.Angles(0, previewAngle, 0)
@@ -1099,7 +221,7 @@ function FistArmoryController.Init(ctx: InitContext)
 					local baseCenterCF = showcaseBaseCenters[child]
 					local centerOffset = showcaseCenterOffsets[child]
 					if not baseCenterCF or not centerOffset then
-						local offset, _ = computeCenterOffset(child)
+						local offset = computeCenterOffset(child)
 						baseCenterCF = child:GetPivot() * offset
 						centerOffset = offset
 						showcaseBaseCenters[child] = baseCenterCF
@@ -1114,10 +236,872 @@ function FistArmoryController.Init(ctx: InitContext)
 				end
 			end
 		end
-	end))
+	end)
 
-	setPreviewModel(selectedSkinId)
-	refreshUI()
+	local rolledConn = Network.FistSkinRolled.listen(function(data)
+		if rollTimeoutThread then
+			task.cancel(rollTimeoutThread)
+			rollTimeoutThread = nil
+		end
+		local targetId = data.SkinId :: FistSkinConfig.FistSkinId
+		local winDef = FistSkinConfig.SKINS[targetId]
+		if not winDef then
+			isRolling(false)
+			return
+		end
+
+		isRolling(true)
+		local pool = {}
+		for _, sid in FistSkinConfig.SKIN_ORDER do
+			if FistSkinConfig.SKINS[sid].Weight > 0 then
+				table.insert(pool, sid)
+			end
+		end
+		for step = 1, 10 do
+			local pick = pool[((step - 1) % #pool) + 1]
+			previewSkin(pick)
+			rollStatusText("> SCANNING: " .. FistSkinConfig.SKINS[pick].Name)
+			props.PlaySound("rbxassetid://9114057128", 0.14, 0.9 + step * 0.03)
+			task.wait(0.05 + step * 0.018)
+		end
+
+		selectedSkin(targetId)
+		previewSkin(targetId)
+		rollStatusCol(getRarityColor(winDef.Rarity))
+		if data.IsNew then
+			rollStatusText(string.format("UNLOCKED [%s] %s!", string.upper(winDef.Rarity), winDef.Name))
+			props.ShowToast("NEW FIST SKIN: " .. winDef.Name .. "!", false)
+			props.PlaySound("rbxassetid://6586979979", 0.28, 1.05)
+		else
+			rollStatusText(string.format("DUPE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap))
+			props.ShowToast(string.format("DUPLICATE %s -> +%d SCRAP!", winDef.Name, data.RefundScrap), false)
+			props.PlaySound("rbxassetid://134602992766192", 0.25, 1.0)
+		end
+		isRolling(false)
+	end)
+
+	cleanup(function()
+		renderConn:Disconnect()
+		rolledConn()
+		if rollTimeoutThread then
+			task.cancel(rollTimeoutThread)
+			rollTimeoutThread = nil
+		end
+		if previewModel then
+			previewModel:Destroy()
+			previewModel = nil
+		end
+	end)
+
+	-- Locker Skin Cards
+	local lockerChildren: { any } = {}
+	for idx, sid in FistSkinConfig.SKIN_ORDER do
+		local def = FistSkinConfig.SKINS[sid]
+		local rCol = getRarityColor(def.Rarity)
+		local oddsText = if def.ShopExclusive
+			then "SHOP EXCLUSIVE"
+			elseif def.Weight > 0 then string.format("%s | %.1f%%", string.upper(def.Rarity), FistSkinConfig.GetOddsPercent(sid))
+			else "STARTER"
+
+		table.insert(lockerChildren, LobbyVideTheme.TerminalPanel({
+			Name = "SkinCard_" .. sid,
+			LayoutOrder = idx,
+			Size = UDim2.fromOffset(220, 108),
+			ZIndex = 17,
+			StrokeColor = rCol,
+			BgColor = C.Bezel,
+			BgTransparency = 0.06,
+			Children = {
+				StaticSkinBadge(sid, 42, UDim2.fromOffset(8, 8), 18),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(58, 6),
+					Size = UDim2.new(1, -66, 0, 22),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 13,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = C.Cream,
+					Text = def.Name,
+					ZIndex = 18,
+				}),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(58, 30),
+					Size = UDim2.new(1, -66, 0, 20),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Mono,
+					TextSize = 12,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = rCol,
+					Text = oddsText,
+					ZIndex = 18,
+				}),
+				LobbyVideTheme.TerminalButton({
+					Position = UDim2.fromOffset(8, 62),
+					Size = UDim2.new(1, -16, 0, 34),
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 12,
+					ZIndex = 18,
+					Text = function()
+						if equippedSkinId() == sid then
+							return "EQUIPPED"
+						elseif isSkinOwned(sid) then
+							return "> EQUIP"
+						elseif def.ShopCost then
+							return string.format("BUY (%d)", def.ShopCost)
+						end
+						return "PREVIEW"
+					end,
+					BackgroundColor3 = function()
+						if equippedSkinId() == sid then
+							return C.Track
+						elseif isSkinOwned(sid) then
+							return C.Mint
+						elseif def.ShopCost then
+							return if scrapCount() >= def.ShopCost then C.Gold else C.Track
+						end
+						return C.Track
+					end,
+					TextColor3 = function()
+						if equippedSkinId() == sid then
+							return C.Mint
+						elseif isSkinOwned(sid) then
+							return C.Ink
+						elseif def.ShopCost then
+							return if scrapCount() >= def.ShopCost then C.Ink else C.Cream
+						end
+						return C.Cyan
+					end,
+					Activated = function()
+						selectedSkin(sid)
+						previewSkin(sid)
+						props.PlaySound("rbxassetid://9114057128", 0.16, 1.05)
+						if isSkinOwned(sid) then
+							Network.EquipFistSkin.send(sid)
+						elseif def.ShopCost then
+							Network.BuyFistSkin.send(sid)
+						end
+					end,
+				}),
+			},
+		}))
+	end
+
+	-- Pass Grid Children (2x2)
+	local passCards: { any } = {}
+	for idx, passKey in GamePassConfig.PASS_ORDER do
+		local def = GamePassConfig.PASSES[passKey]
+		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
+		local iconId = (LobbyVideTheme.Icons :: { [string]: string })[def.IconKey] or LobbyVideTheme.Icons.Power
+		local passAttr = LobbyVideTheme.useAttribute(localPlayer, GamePassConfig.AttrName(passKey), nil :: any)
+
+		local function isPassOwned(): boolean
+			passAttr()
+			return GamePassConfig.IsOwned(localPlayer, passKey)
+		end
+
+		table.insert(passCards, LobbyVideTheme.TerminalPanel({
+			Name = "GamePassCard_" .. passKey,
+			LayoutOrder = idx,
+			Size = UDim2.fromOffset(358, 110),
+			ZIndex = 17,
+			StrokeColor = col,
+			BgColor = C.Bezel,
+			BgTransparency = 0.06,
+			Children = {
+				LobbyVideTheme.TerminalPanel({
+					Position = UDim2.fromOffset(10, 10),
+					Size = UDim2.fromOffset(48, 48),
+					ZIndex = 18,
+					StrokeColor = col,
+					BgColor = C.Track,
+					BgTransparency = 0,
+					Children = {
+						LobbyVideTheme.PixelIcon({
+							Image = iconId,
+							Size = 34,
+							AnchorPoint = Vector2.new(0.5, 0.5),
+							Position = UDim2.fromScale(0.5, 0.5),
+							ImageColor3 = col,
+							ZIndex = 19,
+						}),
+					},
+				}),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(66, 8),
+					Size = UDim2.new(1, -152, 0, 20),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 14,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = col,
+					Text = def.Name,
+					ZIndex = 18,
+				}),
+				create("TextLabel")({
+					AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.new(1, -10, 0, 10),
+					Size = UDim2.fromOffset(78, 16),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Mono,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Right,
+					TextColor3 = C.Gold,
+					Text = "PERMANENT",
+					ZIndex = 18,
+				}),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(66, 30),
+					Size = UDim2.new(1, -76, 0, 34),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Mono,
+					TextSize = 12,
+					TextWrapped = true,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Top,
+					TextColor3 = C.Cream,
+					Text = def.Summary,
+					ZIndex = 18,
+				}),
+				LobbyVideTheme.TerminalButton({
+					AnchorPoint = Vector2.new(1, 1),
+					Position = UDim2.new(1, -10, 1, -8),
+					Size = UDim2.fromOffset(162, 30),
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 12,
+					ZIndex = 18,
+					Text = function()
+						if isPassOwned() then
+							return "OWNED"
+						elseif def.PassId <= 0 then
+							return string.format("R$ %d (SOON)", def.PriceRobux)
+						end
+						return string.format("BUY R$ %d", def.PriceRobux)
+					end,
+					BackgroundColor3 = function()
+						return if isPassOwned() or def.PassId <= 0 then C.Track else col
+					end,
+					TextColor3 = function()
+						if isPassOwned() then
+							return C.Mint
+						elseif def.PassId <= 0 then
+							return C.Gold
+						end
+						return C.Ink
+					end,
+					Activated = function()
+						props.PlaySound("rbxassetid://9114057128", 0.18, 1.05)
+						Network.PromptGamePass.send(passKey)
+					end,
+				}),
+			},
+		}))
+	end
+
+	-- Supply Boost Cards (3-col)
+	local supplyCards: { any } = {}
+	for idx, itemId in FistSkinConfig.SHOP_ITEM_ORDER do
+		local def = FistSkinConfig.SHOP_ITEMS[itemId]
+		local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])
+		local itemIconId = if itemId == "ShiftFloat"
+			then LobbyVideTheme.Icons.Cash
+			elseif itemId == "LuckyCharm" then LobbyVideTheme.Icons.Magnet
+			else LobbyVideTheme.Icons.Power
+
+		local function getStock(): (number, number)
+			if itemId == "ShiftFloat" then
+				return math.floor((tonumber(queuedCashAttr()) or 0) / 150), 3
+			elseif itemId == "LuckyCharm" then
+				return math.floor(tonumber(queuedLuckAttr()) or 0), 1
+			end
+			return math.floor(tonumber(queuedBatAttr()) or 0), 1
+		end
+
+		table.insert(supplyCards, LobbyVideTheme.TerminalPanel({
+			LayoutOrder = idx,
+			Size = UDim2.fromOffset(235, 140),
+			ZIndex = 17,
+			StrokeColor = col,
+			BgColor = C.Bezel,
+			BgTransparency = 0.06,
+			Children = {
+				LobbyVideTheme.TerminalPanel({
+					Position = UDim2.fromOffset(8, 8),
+					Size = UDim2.fromOffset(38, 38),
+					ZIndex = 18,
+					StrokeColor = col,
+					BgColor = C.Track,
+					BgTransparency = 0,
+					Children = {
+						LobbyVideTheme.PixelIcon({
+							Image = itemIconId,
+							Size = 28,
+							AnchorPoint = Vector2.new(0.5, 0.5),
+							Position = UDim2.fromScale(0.5, 0.5),
+							ZIndex = 19,
+						}),
+					},
+				}),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(52, 8),
+					Size = UDim2.new(1, -60, 0, 18),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 12,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = col,
+					Text = def.Name,
+					ZIndex = 18,
+				}),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(52, 27),
+					Size = UDim2.new(1, -60, 0, 16),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Mono,
+					TextSize = 11,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = C.Gold,
+					Text = function()
+						local cur, maxV = getStock()
+						return string.format("STOCK: %d/%d", cur, maxV)
+					end,
+					ZIndex = 18,
+				}),
+				create("TextLabel")({
+					Position = UDim2.fromOffset(8, 52),
+					Size = UDim2.new(1, -16, 0, 42),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Mono,
+					TextSize = 11,
+					TextWrapped = true,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Top,
+					TextColor3 = C.Cream,
+					Text = def.Description,
+					ZIndex = 18,
+				}),
+				LobbyVideTheme.TerminalButton({
+					AnchorPoint = Vector2.new(0, 1),
+					Position = UDim2.new(0, 8, 1, -8),
+					Size = UDim2.new(1, -16, 0, 32),
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 12,
+					ZIndex = 18,
+					Text = function()
+						local cur, maxV = getStock()
+						return if cur >= maxV then "STOCKED" else string.format("BUY (%d)", def.Cost)
+					end,
+					BackgroundColor3 = function()
+						local cur, maxV = getStock()
+						return if cur >= maxV then C.Track elseif scrapCount() >= def.Cost then C.Mint else C.Track
+					end,
+					TextColor3 = function()
+						local cur, maxV = getStock()
+						return if cur >= maxV then C.Mint elseif scrapCount() >= def.Cost then C.Ink else C.Cream
+					end,
+					Activated = function()
+						props.PlaySound("rbxassetid://9114057128", 0.16, 1.1)
+						Network.BuyShopItem.send(itemId)
+					end,
+				}),
+			},
+		}))
+	end
+
+	return LobbyVideTheme.TerminalPanel({
+		Name = "FistArmoryModal",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(760, 540),
+		Visible = props.Open,
+		ZIndex = 15,
+		StrokeColor = C.Mint,
+		BgColor = C.Bg,
+		BgTransparency = 0.08,
+		Scale = props.Viewport.ModalScale,
+		HeaderTitle = "> ARMORY // FIST_SKINS & SHOP",
+		HeaderHeight = 28,
+		HeaderChildren = {
+			create("TextButton")({
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -4, 0, 2),
+				Size = UDim2.fromOffset(30, 24),
+				BackgroundColor3 = C.Ink,
+				BorderSizePixel = 0,
+				Font = LobbyVideTheme.Fonts.Mono,
+				TextSize = 14,
+				TextColor3 = C.Cream,
+				Text = "[X]",
+				ZIndex = 17,
+				Activated = props.OnClose,
+			}),
+		},
+		Scanlines = 24,
+		CornerTicks = 5,
+		Children = {
+			action(function(inst: Instance)
+				modalRef = inst :: Frame
+			end),
+
+			-- Top Tab Bar + Scrap Readout
+			create("Frame")({
+				Position = UDim2.fromOffset(14, 34),
+				Size = UDim2.new(1, -28, 0, 34),
+				BackgroundTransparency = 1,
+				ZIndex = 16,
+				create("TextButton")({
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.fromOffset(214, 34),
+					Text = "",
+					AutoButtonColor = false,
+					BorderSizePixel = 0,
+					BackgroundColor3 = function()
+						return if props.ActiveTab() == "Gacha" then C.Mint else C.Bezel
+					end,
+					ZIndex = 16,
+					Activated = function()
+						props.SetTab("Gacha")
+					end,
+					LobbyVideTheme.BorderStroke(function()
+						return if props.ActiveTab() == "Gacha" then C.Mint else C.Border
+					end, 2),
+					LobbyVideTheme.PixelIcon({
+						Image = LobbyVideTheme.Icons.Power,
+						Size = 20,
+						AnchorPoint = Vector2.new(0, 0.5),
+						Position = UDim2.new(0, 8, 0.5, 0),
+						ImageColor3 = function()
+							return if props.ActiveTab() == "Gacha" then C.Ink else C.Cream
+						end,
+						ZIndex = 17,
+					}),
+					create("TextLabel")({
+						Position = UDim2.fromOffset(32, 0),
+						Size = UDim2.new(1, -38, 1, 0),
+						BackgroundTransparency = 1,
+						Font = LobbyVideTheme.Fonts.Pixel,
+						TextSize = 13,
+						TextXAlignment = Enum.TextXAlignment.Left,
+						TextColor3 = function()
+							return if props.ActiveTab() == "Gacha" then C.Ink else C.Cream
+						end,
+						Text = "FIST SKINS",
+						ZIndex = 17,
+					}),
+				}),
+				create("TextButton")({
+					Position = UDim2.fromOffset(224, 0),
+					Size = UDim2.fromOffset(214, 34),
+					Text = "",
+					AutoButtonColor = false,
+					BorderSizePixel = 0,
+					BackgroundColor3 = function()
+						return if props.ActiveTab() == "Shop" then C.Cyan else C.Bezel
+					end,
+					ZIndex = 16,
+					Activated = function()
+						props.SetTab("Shop")
+					end,
+					LobbyVideTheme.BorderStroke(function()
+						return if props.ActiveTab() == "Shop" then C.Cyan else C.Border
+					end, 2),
+					LobbyVideTheme.PixelIcon({
+						Image = LobbyVideTheme.Icons.Cash,
+						Size = 20,
+						AnchorPoint = Vector2.new(0, 0.5),
+						Position = UDim2.new(0, 8, 0.5, 0),
+						ImageColor3 = function()
+							return if props.ActiveTab() == "Shop" then C.Ink else C.Cream
+						end,
+						ZIndex = 17,
+					}),
+					create("TextLabel")({
+						Position = UDim2.fromOffset(32, 0),
+						Size = UDim2.new(1, -38, 1, 0),
+						BackgroundTransparency = 1,
+						Font = LobbyVideTheme.Fonts.Pixel,
+						TextSize = 13,
+						TextXAlignment = Enum.TextXAlignment.Left,
+						TextColor3 = function()
+							return if props.ActiveTab() == "Shop" then C.Ink else C.Cream
+						end,
+						Text = "SHOP & PASSES",
+						ZIndex = 17,
+					}),
+				}),
+				LobbyVideTheme.PixelIcon({
+					Image = LobbyVideTheme.Icons.Scrap,
+					Size = 20,
+					AnchorPoint = Vector2.new(1, 0.5),
+					Position = UDim2.new(1, -240, 0.5, 0),
+					ZIndex = 17,
+				}),
+				create("TextLabel")({
+					AnchorPoint = Vector2.new(1, 0),
+					Position = UDim2.new(1, 0, 0, 0),
+					Size = UDim2.fromOffset(236, 34),
+					BackgroundTransparency = 1,
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 15,
+					TextXAlignment = Enum.TextXAlignment.Right,
+					TextColor3 = C.Gold,
+					Text = function()
+						return string.format("SCRAP: %d", scrapCount())
+					end,
+					ZIndex = 16,
+				}),
+			}),
+
+			-- Gacha & Skins Page
+			create("Frame")({
+				Position = UDim2.fromOffset(14, 76),
+				Size = UDim2.new(1, -28, 0, 450),
+				BackgroundTransparency = 1,
+				Visible = function()
+					return props.ActiveTab() == "Gacha"
+				end,
+				ZIndex = 16,
+				LobbyVideTheme.TerminalPanel({
+					Size = UDim2.fromOffset(252, 450),
+					ZIndex = 16,
+					StrokeColor = C.Border,
+					BgColor = C.Bezel,
+					BgTransparency = 0.06,
+					Children = {
+						create("ViewportFrame")({
+							Name = "FistPreview3D",
+							Position = UDim2.fromOffset(10, 10),
+							Size = UDim2.fromOffset(232, 186),
+							BackgroundColor3 = C.Track,
+							BorderSizePixel = 0,
+							Ambient = Color3.fromRGB(185, 195, 220),
+							LightColor = Color3.fromRGB(255, 240, 215),
+							LightDirection = Vector3.new(-1, -1.5, -1),
+							ZIndex = 17,
+							LobbyVideTheme.BorderStroke(function()
+								local def = FistSkinConfig.SKINS[previewSkin()]
+								return if def then getRarityColor(def.Rarity) else C.Gold
+							end, 2),
+							action(function(vpInst: Instance)
+								local vp = vpInst :: ViewportFrame
+								local wm = Instance.new("WorldModel")
+								wm.Parent = vp
+								local cam = Instance.new("Camera")
+								cam.FieldOfView = 40
+								cam.CFrame = CFrame.lookAt(Vector3.new(0.65, 0.28, -1.15), Vector3.new(0, 0.04, 0))
+								cam.Parent = vp
+								vp.CurrentCamera = cam
+								vpWorldRef = wm
+								vpCamRef = cam
+								loadPreviewModel(previewSkin())
+							end),
+							create("TextLabel")({
+								Position = UDim2.fromOffset(6, 4),
+								Size = UDim2.new(1, -12, 0, 18),
+								BackgroundTransparency = 1,
+								Font = LobbyVideTheme.Fonts.Mono,
+								TextSize = 11,
+								TextXAlignment = Enum.TextXAlignment.Left,
+								TextColor3 = C.Gold,
+								Text = "3D MODEL // VISIBLE INGAME",
+								ZIndex = 18,
+							}),
+						}),
+
+						create("TextLabel")({
+							Position = UDim2.fromOffset(10, 202),
+							Size = UDim2.new(1, -20, 0, 24),
+							BackgroundTransparency = 1,
+							Font = LobbyVideTheme.Fonts.Pixel,
+							TextSize = 15,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							TextColor3 = function()
+								local def = FistSkinConfig.SKINS[selectedSkin()]
+								return if def then getRarityColor(def.Rarity) else C.Cream
+							end,
+							Text = function()
+								local def = FistSkinConfig.SKINS[selectedSkin()]
+								return if def then def.Name else ""
+							end,
+							ZIndex = 17,
+						}),
+						create("TextLabel")({
+							Position = UDim2.fromOffset(10, 224),
+							Size = UDim2.new(1, -20, 0, 18),
+							BackgroundTransparency = 1,
+							Font = LobbyVideTheme.Fonts.Mono,
+							TextSize = 12,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							TextColor3 = C.Cyan,
+							Text = function()
+								local sid = selectedSkin()
+								local def = FistSkinConfig.SKINS[sid]
+								if not def then
+									return ""
+								end
+								local tag = if equippedSkinId() == sid
+									then "EQUIPPED"
+									elseif isSkinOwned(sid) then "OWNED"
+									elseif def.ShopExclusive then string.format("SHOP %d SCRAP", def.ShopCost or 0)
+									else string.format("%.1f%% DROP", FistSkinConfig.GetOddsPercent(sid))
+								return string.format("%s | %s", string.upper(def.Rarity), tag)
+							end,
+							ZIndex = 17,
+						}),
+						create("TextLabel")({
+							Position = UDim2.fromOffset(10, 244),
+							Size = UDim2.new(1, -20, 0, 44),
+							BackgroundTransparency = 1,
+							Font = LobbyVideTheme.Fonts.Mono,
+							TextSize = 12,
+							TextWrapped = true,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							TextYAlignment = Enum.TextYAlignment.Top,
+							TextColor3 = C.Cream,
+							Text = function()
+								local def = FistSkinConfig.SKINS[selectedSkin()]
+								return if def then def.Description else ""
+							end,
+							ZIndex = 17,
+						}),
+
+						LobbyVideTheme.TerminalButton({
+							Position = UDim2.fromOffset(10, 294),
+							Size = UDim2.fromOffset(138, 34),
+							Font = LobbyVideTheme.Fonts.Pixel,
+							TextSize = 12,
+							ZIndex = 17,
+							Text = function()
+								local sid = selectedSkin()
+								local def = FistSkinConfig.SKINS[sid]
+								if equippedSkinId() == sid then
+									return "EQUIPPED"
+								elseif isSkinOwned(sid) then
+									return "> EQUIP"
+								elseif def and def.ShopCost then
+									return string.format("BUY (%d)", def.ShopCost)
+								end
+								return "GACHA ONLY"
+							end,
+							BackgroundColor3 = function()
+								local sid = selectedSkin()
+								local def = FistSkinConfig.SKINS[sid]
+								if equippedSkinId() == sid then
+									return C.Track
+								elseif isSkinOwned(sid) then
+									return C.Mint
+								elseif def and def.ShopCost then
+									return if scrapCount() >= def.ShopCost then C.Gold else C.Track
+								end
+								return C.Track
+							end,
+							TextColor3 = function()
+								local sid = selectedSkin()
+								local def = FistSkinConfig.SKINS[sid]
+								if equippedSkinId() == sid then
+									return C.Mint
+								elseif isSkinOwned(sid) then
+									return C.Ink
+								elseif def and def.ShopCost then
+									return if scrapCount() >= def.ShopCost then C.Ink else C.Cream
+								end
+								return C.Border
+							end,
+							Activated = function()
+								local sid = selectedSkin()
+								local def = FistSkinConfig.SKINS[sid]
+								if isSkinOwned(sid) then
+									Network.EquipFistSkin.send(sid)
+								elseif def and def.ShopCost then
+									Network.BuyFistSkin.send(sid)
+								end
+							end,
+						}),
+						LobbyVideTheme.TerminalButton({
+							Position = UDim2.fromOffset(154, 294),
+							Size = UDim2.fromOffset(88, 34),
+							Font = LobbyVideTheme.Fonts.Mono,
+							TextSize = 12,
+							TextColor3 = C.Cream,
+							BackgroundColor3 = C.Track,
+							StrokeColor = C.Alert,
+							ZIndex = 17,
+							Visible = function()
+								local sid = selectedSkin()
+								local canSell = FistSkinConfig.GetCanSellSkin(sid, isSkinOwned(sid))
+								return canSell
+							end,
+							Text = function()
+								local sid = selectedSkin()
+								local canSell, refund = FistSkinConfig.GetCanSellSkin(sid, isSkinOwned(sid))
+								return if canSell then string.format("SELL +%d", refund) else "SELL"
+							end,
+							Activated = function()
+								Network.SellFistSkin.send(selectedSkin())
+							end,
+						}),
+
+						LobbyVideTheme.TerminalPanel({
+							Position = UDim2.fromOffset(10, 338),
+							Size = UDim2.new(1, -20, 0, 102),
+							ZIndex = 17,
+							StrokeColor = C.Gold,
+							BgColor = C.Track,
+							BgTransparency = 0.05,
+							Children = {
+								create("TextLabel")({
+									Position = UDim2.fromOffset(8, 6),
+									Size = UDim2.new(1, -16, 0, 18),
+									BackgroundTransparency = 1,
+									Font = LobbyVideTheme.Fonts.Mono,
+									TextSize = 11,
+									TextXAlignment = Enum.TextXAlignment.Left,
+									TextColor3 = C.Gold,
+									Text = function()
+										return string.format("PITY: %d/%d (RARE@%d EPIC@%d)", tonumber(pityAttr()) or 0, FistSkinConfig.PITY_MYTHIC, FistSkinConfig.PITY_RARE, FistSkinConfig.PITY_EPIC)
+									end,
+									ZIndex = 18,
+								}),
+								LobbyVideTheme.TerminalButton({
+									Position = UDim2.fromOffset(8, 28),
+									Size = UDim2.new(1, -16, 0, 40),
+									Font = LobbyVideTheme.Fonts.Pixel,
+									TextSize = 14,
+									ZIndex = 18,
+									Text = function()
+										return if isRolling() then "ROLLING..." else string.format("ROLL SKIN (%d SCRAP)", FistSkinConfig.ROLL_COST)
+									end,
+									BackgroundColor3 = function()
+										return if isRolling() then C.Amber else C.Mint
+									end,
+									TextColor3 = C.Ink,
+									Activated = function()
+										if isRolling() then
+											return
+										end
+										if scrapCount() < FistSkinConfig.ROLL_COST then
+											props.PlaySound("rbxassetid://9114057128", 0.2, 0.75)
+											props.ShowToast(string.format("Need %d Scrap to roll Fist Skin!", FistSkinConfig.ROLL_COST), true)
+											return
+										end
+										isRolling(true)
+										rollStatusText("> SPINNING ARMORY CAPSULE...")
+										rollStatusCol(C.Amber)
+										props.PlaySound("rbxassetid://9114057128", 0.22, 1.0)
+										Network.RollFistSkin.send(nil)
+										rollTimeoutThread = task.delay(3.5, function()
+											if isRolling() then
+												isRolling(false)
+											end
+										end)
+									end,
+								}),
+								create("TextLabel")({
+									Position = UDim2.fromOffset(8, 72),
+									Size = UDim2.new(1, -16, 0, 24),
+									BackgroundTransparency = 1,
+									Font = LobbyVideTheme.Fonts.Mono,
+									TextSize = 11,
+									TextWrapped = true,
+									TextXAlignment = Enum.TextXAlignment.Left,
+									TextColor3 = rollStatusCol,
+									Text = rollStatusText,
+									ZIndex = 18,
+								}),
+							},
+						}),
+					},
+				}),
+
+				create("ScrollingFrame")({
+					Name = "GachaLockerScroll",
+					Position = UDim2.fromOffset(260, 0),
+					Size = UDim2.new(1, -260, 1, 0),
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					CanvasSize = UDim2.new(),
+					AutomaticCanvasSize = Enum.AutomaticSize.Y,
+					ScrollBarThickness = 5,
+					ScrollBarImageColor3 = C.Mint,
+					ZIndex = 16,
+					LobbyVideTheme.StrokeSafePad(6),
+					create("UIGridLayout")({
+						CellSize = UDim2.fromOffset(220, 108),
+						CellPadding = UDim2.fromOffset(10, 10),
+						SortOrder = Enum.SortOrder.LayoutOrder,
+					}),
+					table.unpack(lockerChildren),
+				}),
+			}),
+
+			-- Shop & Gamepasses Page
+			create("ScrollingFrame")({
+				Name = "ScrapShopScroll",
+				Position = UDim2.fromOffset(14, 76),
+				Size = UDim2.new(1, -28, 0, 450),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				CanvasSize = UDim2.new(),
+				AutomaticCanvasSize = Enum.AutomaticSize.Y,
+				ScrollBarThickness = 5,
+				ScrollBarImageColor3 = C.Cyan,
+				Visible = function()
+					return props.ActiveTab() == "Shop"
+				end,
+				ZIndex = 16,
+				LobbyVideTheme.StrokeSafePad(6),
+				create("UIListLayout")({
+					Padding = UDim.new(0, 8),
+					SortOrder = Enum.SortOrder.LayoutOrder,
+				}),
+				create("TextLabel")({
+					LayoutOrder = 1,
+					Size = UDim2.new(1, -4, 0, 24),
+					BackgroundColor3 = C.Track,
+					BorderSizePixel = 0,
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 13,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = C.Gold,
+					Text = "  > PERMANENT GAMEPASSES (ACTIVE EVERY SHIFT)",
+					ZIndex = 17,
+				}),
+				create("Frame")({
+					LayoutOrder = 2,
+					Size = UDim2.new(1, -4, 0, 232),
+					BackgroundTransparency = 1,
+					ZIndex = 17,
+					create("UIGridLayout")({
+						CellSize = UDim2.fromOffset(358, 110),
+						CellPadding = UDim2.fromOffset(10, 10),
+						SortOrder = Enum.SortOrder.LayoutOrder,
+					}),
+					table.unpack(passCards),
+				}),
+				create("TextLabel")({
+					LayoutOrder = 10,
+					Size = UDim2.new(1, -4, 0, 24),
+					BackgroundColor3 = C.Track,
+					BorderSizePixel = 0,
+					Font = LobbyVideTheme.Fonts.Pixel,
+					TextSize = 13,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = C.Cyan,
+					Text = "  > NEXT-SHIFT SUPPLIES (BUY WITH LOBBY SCRAP)",
+					ZIndex = 17,
+				}),
+				create("Frame")({
+					LayoutOrder = 12,
+					Size = UDim2.new(1, -4, 0, 146),
+					BackgroundTransparency = 1,
+					ZIndex = 17,
+					create("UIGridLayout")({
+						CellSize = UDim2.fromOffset(235, 140),
+						CellPadding = UDim2.fromOffset(10, 8),
+						SortOrder = Enum.SortOrder.LayoutOrder,
+					}),
+					table.unpack(supplyCards),
+				}),
+			}),
+		},
+	})
 end
-
-return FistArmoryController

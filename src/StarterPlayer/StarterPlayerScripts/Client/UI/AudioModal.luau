@@ -207,10 +207,15 @@ return function(props: AudioModalProps): Frame
 	local modalRef: Frame? = nil
 	local wasOpen = false
 
-	local conn = SfxPlayer.OnAudioConfigChanged(function()
-		rev(rev() + 1)
+	local mounted = true
+	SfxPlayer.OnAudioConfigChanged(function()
+		if mounted then
+			rev(rev() + 1)
+		end
 	end)
-	cleanup(conn)
+	cleanup(function()
+		mounted = false
+	end)
 
 	effect(function()
 		local isOpen = props.Open()
