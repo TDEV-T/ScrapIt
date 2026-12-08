@@ -736,9 +736,9 @@ function HUDController.Init()
 				local mDef = if mut and mut ~= "None" then ScrapLoopMath.MUTATION_DEFS[mut :: ScrapLoopMath.MutationId] else nil
 				local col = if mDef then Color3.fromRGB(mDef.ColorRGB[1], mDef.ColorRGB[2], mDef.ColorRGB[3]) else C.Bright
 				local text = if mDef
-					then string.format("> [%s] %s", mDef.DisplayName, if isTouch then "กดค้างเพื่อเก็บ" else "[E ค้าง] ดูดเก็บ")
-					elseif isTouch then "> กดปุ่มค้างเพื่อเก็บ Scrap"
-					else "> [E ค้าง] ดูดเก็บ Scrap รอบตัว"
+					then string.format("> [%s] %s", mDef.DisplayName, if isTouch then "Hold to collect" else "[Hold E] Collect")
+					elseif isTouch then "> Hold to collect scrap"
+					else "> [Hold E] Collect nearby scrap"
 				pushTarget("Scrap:" .. tostring(ctx.Target), text, col, col, if mDef then 320 else 276, false, 1, 10, col)
 				pushAction(showTouchAction, "SCRAP", VideTheme.Icons.Scrap, col)
 				return
@@ -748,21 +748,21 @@ function HUDController.Init()
 				local hasMut = typeof(cMut) == "string" and cMut ~= "NORMAL" and cMut ~= "None"
 				local col = if hasMut then C.Cash else C.Cube
 				local text = if hasMut
-					then string.format("> %s [%s x%.1f]", if isTouch then "เก็บ" else "[E] เก็บ", cMut, cMult or 1.0)
-					elseif isTouch then "> เก็บก้อนขยะเข้ากระเป๋า"
-					else "> [E] เก็บก้อนขยะเข้ากระเป๋า"
+					then string.format("> %s [%s x%.1f]", if isTouch then "Pick up" else "[E] Pick up", cMut, cMult or 1.0)
+					elseif isTouch then "> Pick up cube"
+					else "> [E] Pick up cube"
 				pushTarget("TrashCube:" .. tostring(ctx.Target), text, col, col, if hasMut then 346 else 290, false, 1, 10, col)
 				pushAction(showTouchAction, "CUBE", VideTheme.Icons.Cube, col)
 				return
 			elseif ctx.Kind == "GridStation" then
 				local text = if isTouch
-					then string.format("> ขาย & ต่อก้อน (L%d | %d)", gridLayer(), gridPlaced())
-					else string.format("> [E] ขาย & ต่อก้อน (L%d | %d)", gridLayer(), gridPlaced())
+					then string.format("> Sell & stack cubes (L%d | %d)", gridLayer(), gridPlaced())
+					else string.format("> [E] Sell & stack cubes (L%d | %d)", gridLayer(), gridPlaced())
 				pushTarget("GridStation", text, C.Cash, C.Cash, 336, false, 1, 10, C.Cash)
 				pushAction(showTouchAction, "SELL", VideTheme.Icons.Cash, C.Cash)
 				return
 			elseif ctx.Kind == "CompactorFar" then
-				pushTarget("CompactorFar", "> เดินไปด้านหน้าเครื่องบีบเพื่อใส่ขยะ!", C.Amber, C.Amber, 336, false, 1, 8, C.Amber)
+				pushTarget("CompactorFar", "> Go to the front to load scrap", C.Amber, C.Amber, 336, false, 1, 8, C.Amber)
 				pushAction(false, "WAIT", VideTheme.Icons.Compactor, C.Amber)
 				return
 			elseif ctx.Kind == "Compactor" then
@@ -770,25 +770,25 @@ function HUDController.Init()
 				local cap = compactorCapacity()
 				local compBusy = compactorState() == "Compacting" or st >= cap
 				local text = if compBusy
-					then "> [BUSY] กำลังบีบขยะ... รอสักครู่!"
-					elseif isTouch then string.format("> กดค้างเพื่อใส่ขยะ (%d/%d)", st, cap)
-					else string.format("> [E] ใส่ขยะ (%d/%d)", st, cap)
+					then "> [BUSY] Compacting scrap..."
+					elseif isTouch then string.format("> Hold to load scrap (%d/%d)", st, cap)
+					else string.format("> [E] Load scrap (%d/%d)", st, cap)
 				local col = if compBusy then C.Alert else C.Amber
 				pushTarget("Compactor", text, if compBusy then C.Alert else C.Bright, col, if compBusy then 320 else 296, false, 1, 10, if compBusy then C.Alert else C.Bright)
 				pushAction(showTouchAction, if compBusy then "WAIT" else "FEED", VideTheme.Icons.Compactor, col)
 				return
 			elseif ctx.Kind == "UpgradeComputer" then
-				local text = if isTouch then "> เปิดคอม Upgrade & Audio" else "> [E] เปิดคอม Upgrade & Audio"
+				local text = if isTouch then "> Open Upgrades & Audio" else "> [E] Open Upgrades & Audio"
 				pushTarget("UpgradeComputer", text, C.Cash, C.Cash, 304, false, 1, 10, C.Cash)
 				pushAction(showTouchAction, "PC", VideTheme.Icons.Compactor, C.Cash)
 				return
 			elseif ctx.Kind == "ContractBoard" then
-				local text = if isTouch then "> ดูบอร์ด Contracts ภารกิจ" else "> [E] ดูบอร์ด Contracts"
+				local text = if isTouch then "> View contracts" else "> [E] View contracts"
 				pushTarget("ContractBoard", text, C.Amber, C.Amber, 296, false, 1, 10, C.Amber)
 				pushAction(showTouchAction, "QUEST", VideTheme.Icons.Cube, C.Amber)
 				return
 			elseif ctx.Kind == "PowerDock" then
-				local text = if isTouch then "> เปิดร้านอัปเกรด (SHOP)" else "> [E] เปิดร้านอัปเกรด (POWER DOCK)"
+				local text = if isTouch then "> Open Power Dock shop" else "> [E] Open Power Dock shop"
 				pushTarget("PowerDock", text, C.Cash, C.Cash, 296, false, 1, 10, C.Cash)
 				pushAction(showTouchAction, "SHOP", VideTheme.Icons.Power, C.Cash)
 				return

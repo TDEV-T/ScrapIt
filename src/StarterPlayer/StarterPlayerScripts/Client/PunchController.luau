@@ -767,6 +767,7 @@ end
 -- pushed out along its normals) so only the shell around the silhouette shows. Meshes come from
 -- ReplicatedStorage.OutlineMeshes ("<PieceName>_Outline"); one clone is reused per piece type.
 local OUTLINE_REFRESH = 0.05
+local OUTLINE_THICKNESS_SCALE = 0.65
 local outlineClones: { [string]: MeshPart } = {}
 local outlineActive: MeshPart? = nil
 local outlineTarget: BasePart? = nil
@@ -795,7 +796,8 @@ local function placeOutline()
 	end
 	local base = clone:GetAttribute("BaseSize")
 	local scale = if typeof(base) == "Vector3" then target.Size / (base :: Vector3) else Vector3.one
-	clone.Size = (clone:GetAttribute("OutlineSize") :: Vector3) * scale
+	local fullSize = (clone:GetAttribute("OutlineSize") :: Vector3) * scale
+	clone.Size = target.Size:Lerp(fullSize, OUTLINE_THICKNESS_SCALE)
 	clone.CFrame = target.CFrame
 end
 
