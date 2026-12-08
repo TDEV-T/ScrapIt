@@ -49,7 +49,6 @@ local usingMechRig = false
 local fallbackGloveL: GloveVisual? = nil
 local fallbackGloveR: GloveVisual? = nil
 local activeSkinId: FistSkinConfig.FistSkinId? = nil
-local activeClassId: ScrapLoopMath.ClassId? = nil
 
 local leftArmPivot: BasePart? = nil
 local rightArmPivot: BasePart? = nil
@@ -65,7 +64,6 @@ local nextSide: "Left" | "Right" = "Right"
 local MODEL_SCALE = 3.2
 local activeTrack: "Idle" | "PunchR" | "PunchL" | "Combo" | "GojoCast" = "Idle"
 local trackElapsed = 0
-local gojoIdleElapsed = 0
 local animSpeedMult = 1.0
 local barrageActive = false
 local activeGhostFists = 0
@@ -245,8 +243,7 @@ local function createSocketBoxingGlove(side: "L" | "R", parentModel: Model): Glo
 end
 
 local function createSocketSkinVisual(skinId: FistSkinConfig.FistSkinId, side: "L" | "R", parentModel: Model): GloveVisual
-	local skinFolder = ReplicatedStorage:FindFirstChild("FistSkinModels")
-	local entryFolder = if skinFolder then skinFolder:FindFirstChild(skinId) else nil
+	local entryFolder = FistSkinConfig.FindHead(skinId)
 	local sideModel = if entryFolder then entryFolder:FindFirstChild(if side == "R" then "Right" else "Left") else nil
 	if sideModel and sideModel:IsA("Model") then
 		local gModel = sideModel:Clone()
@@ -330,33 +327,6 @@ local function getPowerTrailColors(): (Color3, Color3)
 	return Color3.fromRGB(255, 240, 225), Color3.fromRGB(255, 195, 160)
 end
 
-local function applyGloveFistTheme()
-	local skinId = UpgradeConfig.GetEquippedFistSkin(localPlayer)
-	if skinId ~= FistSkinConfig.DEFAULT_SKIN then
-		return
-	end
-	local fistId = UpgradeConfig.GetEquippedFist(localPlayer)
-	local fistDef = ScrapLoopMath.FIST_DEFS[fistId] or ScrapLoopMath.FIST_DEFS.Boxing
-	local targetCol = Color3.fromRGB(fistDef.GloveColorRGB[1], fistDef.GloveColorRGB[2], fistDef.GloveColorRGB[3])
-
-	for _, glove in { fallbackGloveL, fallbackGloveR } do
-		if glove then
-			for _, entry in glove.Parts do
-				if entry.Part.Name == "GloveMain" or entry.Part.Name == "KnucklePad" or entry.Part.Name == "ThumbPad" then
-					entry.Part.Color = targetCol
-				end
-			end
-		end
-	end
-	if viewModel then
-		for _, desc in viewModel:GetDescendants() do
-			if desc:IsA("BasePart") and (desc.Name == "BoxingGlove_L" or desc.Name == "BoxingGlove_R") then
-				desc.Color = targetCol
-			end
-		end
-	end
-end
-
 local function applyPowerTrailTheme()
 	local c0, c1 = getPowerTrailColors()
 	local seq = ColorSequence.new(c0, c1)
@@ -366,7 +336,6 @@ local function applyPowerTrailTheme()
 	if swingTrailR then
 		swingTrailR.Color = seq
 	end
-	applyGloveFistTheme()
 end
 
 local function attachGloveTrail(parentModel: Model, name: string): Trail
@@ -410,13 +379,11 @@ end
 
 local function ensureViewModel(camera: Camera)
 	local desiredSkinId = UpgradeConfig.GetEquippedFistSkin(localPlayer)
-	local desiredClassId = UpgradeConfig.GetEquippedClass(localPlayer)
-	if viewModel and viewModel.Parent == camera and activeSkinId == desiredSkinId and activeClassId == desiredClassId then
+	if viewModel and viewModel.Parent == camera and activeSkinId == desiredSkinId then
 		return
 	end
 	viewModelCleanup:Cleanup()
 	activeSkinId = desiredSkinId
-	activeClassId = desiredClassId
 	rootPart = nil
 	rigBones = nil
 	leftArmPivot = nil
@@ -429,13 +396,14 @@ local function ensureViewModel(camera: Camera)
 
 	local skinDef = FistSkinConfig.SKINS[desiredSkinId] or FistSkinConfig.SKINS[FistSkinConfig.DEFAULT_SKIN]
 	local rigMode = skinDef.RigMode
-	if desiredClassId == "Gojo" and desiredSkinId == FistSkinConfig.DEFAULT_SKIN then
-		rigMode = "MechHand"
-	end
-
-	local importedSkinTemplate = ReplicatedStorage:FindFirstChild("MechArms_" .. desiredSkinId)
-	local boxingTemplate = ReplicatedStorage:FindFirstChild("MechArms_Boxing")
-	local completeTemplate = ReplicatedStorage:FindFirstChild("MechArms_Complete")
+	local fists = FistSkinConfig.FindFistAssets()
+	local arms = if fists then fists:FindFirstChild("Arms") else nil
+	local head = FistSkinConfig.FindHead(desiredSkinId)
+	local importedSkinTemplate = (if head then head:FindFirstChild("ViewModel") else nil)
+		or ReplicatedStorage:FindFirstChild("MechArms_" .. desiredSkinId)
+	local rigFolder = arms or ReplicatedStorage
+	local boxingTemplate = rigFolder:FindFirstChild("MechArms_Boxing")
+	local completeTemplate = rigFolder:FindFirstChild("MechArms_Complete")
 	local useImportedSkin = importedSkinTemplate ~= nil and importedSkinTemplate:IsA("Model")
 	local mechTemplate = if useImportedSkin
 		then importedSkinTemplate
@@ -977,9 +945,6 @@ function FirstPersonView.Init()
 						animSpeedMult = 1.0
 					end
 				end
-			elseif isGojo then
-				local idleDur = math.max(1 / GojoAnimData.FPS, (#GojoAnimData.Idle - 1) / GojoAnimData.FPS)
-				gojoIdleElapsed = (gojoIdleElapsed + safeDt) % idleDur
 			end
 
 			local isPunching = activeFrames ~= nil
@@ -997,8 +962,6 @@ function FirstPersonView.Init()
 			local function getBoneCF(bname: string): CFrame
 				if activeFrames then
 					return sampleTrackBone(activeFrames, trackElapsed, bname, activeFps)
-				elseif isGojo then
-					return sampleTrackBone(GojoAnimData.Idle, gojoIdleElapsed, bname, GojoAnimData.FPS)
 				end
 				return scaleOffset(BoxingAnimData.Idle[bname] or CFrame.identity, MODEL_SCALE)
 			end
@@ -1018,12 +981,8 @@ function FirstPersonView.Init()
 			setBoneOffset(rigBones, rigBones.WristR, getBoneCF("Wrist_R"))
 			setBoneOffset(rigBones, rigBones.PistonR, getBoneCF("Piston_R"))
 
-			if isGojo and (activeFrames == nil or activeTrack == "GojoCast") then
-				if activeFrames then
-					applyTrackFingers(rigBones, activeFrames, trackElapsed, activeFps)
-				else
-					applyTrackFingers(rigBones, GojoAnimData.Idle, gojoIdleElapsed, GojoAnimData.FPS)
-				end
+			if activeTrack == "GojoCast" and activeFrames then
+				applyTrackFingers(rigBones, activeFrames, trackElapsed, activeFps)
 			else
 				applyFingerPose(rigBones, "L", 1.0, breath)
 				applyFingerPose(rigBones, "R", 1.0, breath)

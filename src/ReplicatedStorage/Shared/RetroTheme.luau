@@ -3,21 +3,21 @@
 local RetroTheme = {}
 
 RetroTheme.Colors = {
-	Bg = Color3.fromRGB(28, 38, 64),             -- Crisp Toy-Box Navy panel base
-	Bezel = Color3.fromRGB(40, 54, 88),          -- Toy-Box Bezel slate
-	Track = Color3.fromRGB(19, 27, 46),          -- Recessed dark navy meter track
-	TrackSlotEmpty = Color3.fromRGB(54, 72, 112),-- Unlit brick slot
-	Amber = Color3.fromRGB(255, 206, 56),        -- Primary Sunny Toy Gold
-	Bright = Color3.fromRGB(255, 248, 224),      -- Crisp Cream-White text/active
-	Dim = Color3.fromRGB(98, 138, 198),          -- Toy Sky-Steel border
-	Ink = Color3.fromRGB(18, 26, 44),            -- Deep Navy outline/header ink
-	Alert = Color3.fromRGB(255, 92, 82),         -- Toy Coral Red
-	Cash = Color3.fromRGB(122, 248, 146),        -- Fresh Toy Mint-Lime
-	Cube = Color3.fromRGB(255, 214, 72),         -- Sunny Cube Gold
-	Flash = Color3.fromRGB(255, 252, 232),       -- Bright highlight flash
-	Tech = Color3.fromRGB(82, 218, 255),         -- Toy Sky Cyan
-	Battery = Color3.fromRGB(108, 244, 168),     -- Toy Mint Battery
-	Overdrive = Color3.fromRGB(255, 148, 54),    -- Vibrant Tangerine
+	Bg = Color3.fromRGB(16, 20, 28),             -- Deep CRT Terminal Charcoal-Navy
+	Bezel = Color3.fromRGB(22, 28, 40),          -- Recessed CRT Panel Bezel
+	Track = Color3.fromRGB(11, 14, 20),          -- Dark Meter Track
+	TrackSlotEmpty = Color3.fromRGB(44, 52, 72), -- Unlit Segment Slot
+	Amber = Color3.fromRGB(255, 192, 42),        -- Primary Phosphor Amber
+	Bright = Color3.fromRGB(255, 234, 158),      -- High-Contrast Cream Phosphor
+	Dim = Color3.fromRGB(164, 122, 44),          -- Uniform Muted Amber-Bronze Border
+	Ink = Color3.fromRGB(12, 15, 22),            -- Terminal Header Ink
+	Alert = Color3.fromRGB(255, 88, 72),         -- Alert Coral Red
+	Cash = Color3.fromRGB(126, 232, 138),        -- Semantic Positive/Cash Phosphor
+	Cube = Color3.fromRGB(255, 210, 68),         -- Cube Gold
+	Flash = Color3.fromRGB(255, 248, 224),       -- Glitch/Hit Flash
+	Tech = Color3.fromRGB(108, 204, 236),        -- Subtle Info Readout Cyan
+	Battery = Color3.fromRGB(126, 232, 138),     -- Battery Bar Fill
+	Overdrive = Color3.fromRGB(255, 146, 48),    -- Overdrive Accent
 }
 
 RetroTheme.Fonts = {
@@ -33,9 +33,12 @@ RetroTheme.Icons = {
 	Power = "rbxassetid://110063946454732",
 	Magnet = "rbxassetid://98177329071908",
 	Turbo = "rbxassetid://86297903115876",
+	ClassFighter = "rbxassetid://108702854935854",
+	ClassBlackhole = "rbxassetid://137911582306950",
+	ClassGojo = "rbxassetid://104034812593234",
 }
 
-RetroTheme.StrokeThickness = 3
+RetroTheme.StrokeThickness = 2
 
 function RetroTheme.StylePanel(
 	frame: GuiObject,
@@ -54,29 +57,25 @@ function RetroTheme.StylePanel(
 		end
 	end
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = frame
-
 	local stroke = Instance.new("UIStroke")
 	stroke.Name = "RetroBorder"
 	stroke.Color = strokeColor or RetroTheme.Colors.Dim
 	stroke.Thickness = RetroTheme.StrokeThickness
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	stroke.LineJoinMode = Enum.LineJoinMode.Miter
 	stroke.Parent = frame
 	return stroke
 end
 
 function RetroTheme.AddCornerTicks(parent: GuiObject, color: Color3?, tickSize: number?)
-	-- Toy-brick corner stud rivets
-	local col = color or RetroTheme.Colors.Bright
-	local sz = math.max(4, tickSize or 4)
+	-- Crisp 90-degree CRT terminal pixel corner markers (no round dots)
+	local col = color or RetroTheme.Colors.Amber
+	local sz = math.max(3, math.min(4, tickSize or 3))
 	local offsets = {
-		{ ax = 0, ay = 0, px = 0, ox = 4, py = 0, oy = 4 },
-		{ ax = 1, ay = 0, px = 1, ox = -4, py = 0, oy = 4 },
-		{ ax = 0, ay = 1, px = 0, ox = 4, py = 1, oy = -4 },
-		{ ax = 1, ay = 1, px = 1, ox = -4, py = 1, oy = -4 },
+		{ ax = 0, ay = 0, px = 0, ox = 2, py = 0, oy = 2 },
+		{ ax = 1, ay = 0, px = 1, ox = -2, py = 0, oy = 2 },
+		{ ax = 0, ay = 1, px = 0, ox = 2, py = 1, oy = -2 },
+		{ ax = 1, ay = 1, px = 1, ox = -2, py = 1, oy = -2 },
 	}
 	for i, o in offsets do
 		local tick = Instance.new("Frame")
@@ -85,33 +84,40 @@ function RetroTheme.AddCornerTicks(parent: GuiObject, color: Color3?, tickSize: 
 		tick.Position = UDim2.new(o.px, o.ox, o.py, o.oy)
 		tick.Size = UDim2.fromOffset(sz, sz)
 		tick.BackgroundColor3 = col
-		tick.BackgroundTransparency = 0.25
+		tick.BackgroundTransparency = 0.55
 		tick.BorderSizePixel = 0
 		tick.ZIndex = 7
 		tick.Parent = parent
-
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(1, 0)
-		c.Parent = tick
 	end
 end
 
-function RetroTheme.AddScanlines(parent: GuiObject, _lineCount: number?, _transparency: number?)
-	-- Toy-Brick glossy plastic top sheen (replaces dark CRT scanlines)
+function RetroTheme.AddScanlines(parent: GuiObject, lineCount: number?, transparency: number?)
+	-- Subtle horizontal CRT scanlines (zero translucent white plastic sheen)
 	local existing = parent:FindFirstChild("ScanlinesOverlay")
 	if existing then
 		existing:Destroy()
 	end
 
-	local overlay = Instance.new("Frame")
-	overlay.Name = "ScanlinesOverlay"
-	overlay.Size = UDim2.new(1, 0, 0.28, 0)
-	overlay.Position = UDim2.fromOffset(0, 0)
-	overlay.BackgroundColor3 = Color3.new(1, 1, 1)
-	overlay.BackgroundTransparency = 0.90
-	overlay.BorderSizePixel = 0
-	overlay.ZIndex = 2
-	overlay.Parent = parent
+	local lines = math.clamp(lineCount or 8, 4, 12)
+	local alpha = transparency or 0.92
+	local holder = Instance.new("Frame")
+	holder.Name = "ScanlinesOverlay"
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.ZIndex = 2
+	holder.Parent = parent
+
+	for i = 1, lines do
+		local line = Instance.new("Frame")
+		line.Size = UDim2.new(1, 0, 0, 1)
+		line.Position = UDim2.fromScale(0, i / (lines + 1))
+		line.BackgroundColor3 = RetroTheme.Colors.Ink
+		line.BackgroundTransparency = alpha
+		line.BorderSizePixel = 0
+		line.ZIndex = 2
+		line.Parent = holder
+	end
 end
 
 function RetroTheme.AddHeaderSlab(parent: GuiObject, title: string, heightPx: number?): TextLabel
@@ -124,25 +130,6 @@ function RetroTheme.AddHeaderSlab(parent: GuiObject, title: string, heightPx: nu
 	slab.BorderSizePixel = 0
 	slab.ZIndex = 3
 	slab.Parent = parent
-
-	-- Toy-brick raised stud dots across header slab (placed cleanly on right-center away from title & [X])
-	local dotSize = math.max(4, math.floor(h * 0.28))
-	for i = 1, 3 do
-		local stud = Instance.new("Frame")
-		stud.Name = "HeaderStud_" .. tostring(i)
-		stud.AnchorPoint = Vector2.new(1, 0.5)
-		stud.Position = UDim2.new(1, -38 - (i - 1) * (dotSize + 5), 0.5, 0)
-		stud.Size = UDim2.fromOffset(dotSize, dotSize)
-		stud.BackgroundColor3 = RetroTheme.Colors.Flash
-		stud.BackgroundTransparency = 0.68
-		stud.BorderSizePixel = 0
-		stud.ZIndex = 3
-		stud.Parent = slab
-
-		local sc = Instance.new("UICorner")
-		sc.CornerRadius = UDim.new(1, 0)
-		sc.Parent = stud
-	end
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "HeaderText"

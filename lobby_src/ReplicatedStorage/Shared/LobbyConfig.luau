@@ -66,7 +66,7 @@ local LobbyConfig = {
 			Weight = 13,
 			DirectCost = 420,
 			SkillName = "HOLLOW PURPLE",
-			PerkSummary = "Ranged cursed bolts + 56m Hollow Purple beam.",
+			PerkSummary = "Melee punches + 56m Hollow Purple projectile.",
 			PortraitImage = "rbxassetid://104034812593234",
 			ColorRGB = { 210, 92, 255 },
 		},

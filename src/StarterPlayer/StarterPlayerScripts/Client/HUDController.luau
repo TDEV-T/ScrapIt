@@ -155,60 +155,581 @@ local PASS_ICON_MAP: { [string]: string } = {
 	Compactor = RetroTheme.Icons.Compactor,
 }
 
+local CLASS_ICON_MAP: { [string]: string } = {
+	Fighter = RetroTheme.Icons.ClassFighter,
+	Blackhole = RetroTheme.Icons.ClassBlackhole,
+	Gojo = RetroTheme.Icons.ClassGojo,
+	Void = RetroTheme.Icons.Turbo,
+	Barrier = RetroTheme.Icons.Magnet,
+}
+
+local function addStrokeSafePad(parent: Instance, rightExtra: number?)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 4)
+	pad.PaddingRight = UDim.new(0, 4 + (rightExtra or 0))
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.PaddingBottom = UDim.new(0, 4)
+	pad.Parent = parent
+end
+
+local function makeCircleFrame(parent: Instance, size: UDim2, pos: UDim2, bgCol: Color3, bgTransp: number, zIdx: number): Frame
+	local f = Instance.new("Frame")
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.Position = pos
+	f.Size = size
+	f.BackgroundColor3 = bgCol
+	f.BackgroundTransparency = bgTransp
+	f.BorderSizePixel = 0
+	f.ZIndex = zIdx
+	f.Parent = parent
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = f
+	return f
+end
+
+local function buildHollowPurpleEmblem(parent: Instance, sizePx: number, zBase: number): Frame
+	local root = Instance.new("Frame")
+	root.Name = "HollowPurpleEmblem"
+	root.Size = UDim2.fromOffset(sizePx, sizePx)
+	root.AnchorPoint = Vector2.new(0.5, 0.5)
+	root.Position = UDim2.fromScale(0.5, 0.5)
+	root.BackgroundTransparency = 1
+	root.ZIndex = zBase
+	root.Parent = parent
+
+	-- Outer Limitless aura ring
+	local halo = makeCircleFrame(root, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(150, 44, 245), 0.42, zBase)
+	local haloStroke = Instance.new("UIStroke")
+	haloStroke.Thickness = math.max(1.5, math.round(sizePx * 0.055))
+	haloStroke.Color = Color3.fromRGB(232, 184, 255)
+	haloStroke.Transparency = 0.2
+	haloStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	haloStroke.Parent = halo
+
+	-- Converging Limitless Blue (Ao) and Red (Aka) spheres
+	local blueOrb = makeCircleFrame(root, UDim2.fromScale(0.38, 0.38), UDim2.fromScale(0.22, 0.5), Color3.fromRGB(82, 214, 255), 0.05, zBase + 1)
+	local blueStroke = Instance.new("UIStroke")
+	blueStroke.Thickness = 1.5
+	blueStroke.Color = Color3.fromRGB(205, 246, 255)
+	blueStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	blueStroke.Parent = blueOrb
+
+	local redOrb = makeCircleFrame(root, UDim2.fromScale(0.38, 0.38), UDim2.fromScale(0.78, 0.5), Color3.fromRGB(255, 88, 134), 0.05, zBase + 1)
+	local redStroke = Instance.new("UIStroke")
+	redStroke.Thickness = 1.5
+	redStroke.Color = Color3.fromRGB(255, 215, 226)
+	redStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	redStroke.Parent = redOrb
+
+	-- Center Hollow Purple core + bright singularity spark
+	local core = makeCircleFrame(root, UDim2.fromScale(0.62, 0.62), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(168, 52, 255), 0.02, zBase + 2)
+	local coreStroke = Instance.new("UIStroke")
+	coreStroke.Thickness = math.max(1.5, math.round(sizePx * 0.06))
+	coreStroke.Color = Color3.fromRGB(244, 214, 255)
+	coreStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	coreStroke.Parent = core
+
+	makeCircleFrame(core, UDim2.fromScale(0.42, 0.42), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(246, 226, 255), 0.08, zBase + 3)
+	return root
+end
+
+type MobileSkillBtnUI = {
+	Btn: TextButton,
+	Stroke: UIStroke,
+	InnerDisc: Frame,
+	InnerStroke: UIStroke,
+	GojoEmblem: Frame,
+	IconImg: ImageLabel,
+	TitleLbl: TextLabel,
+	CdVeil: Frame,
+	CdGrad: UIGradient,
+	CdTimerLbl: TextLabel,
+	Tag: string,
+}
+
+local function buildMobileSkillWidget(btn: TextButton, stroke: UIStroke): MobileSkillBtnUI
+	local C = RetroTheme.Colors
+	local innerDisc = makeCircleFrame(btn, UDim2.new(1, -10, 1, -10), UDim2.fromScale(0.5, 0.5), Color3.fromRGB(22, 16, 40), 0.14, 7)
+	local innerStroke = Instance.new("UIStroke")
+	innerStroke.Thickness = 1.5
+	innerStroke.Color = C.Cash
+	innerStroke.Transparency = 0.45
+	innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	innerStroke.Parent = innerDisc
+
+	local emblemSlot = Instance.new("Frame")
+	emblemSlot.Size = UDim2.fromOffset(38, 38)
+	emblemSlot.AnchorPoint = Vector2.new(0.5, 0.5)
+	emblemSlot.Position = UDim2.new(0.5, 0, 0.39, 0)
+	emblemSlot.BackgroundTransparency = 1
+	emblemSlot.ZIndex = 8
+	emblemSlot.Parent = btn
+
+	local gojoEmblem = buildHollowPurpleEmblem(emblemSlot, 36, 8)
+	gojoEmblem.Visible = false
+
+	local iconImg = makePixelIcon(emblemSlot, RetroTheme.Icons.Power, 34, UDim2.fromScale(0.5, 0.5), 9)
+	iconImg.AnchorPoint = Vector2.new(0.5, 0.5)
+
+	local cdVeil = makeCircleFrame(btn, UDim2.new(1, -4, 1, -4), UDim2.fromScale(0.5, 0.5), Color3.new(1, 1, 1), 0, 10)
+	cdVeil.Name = "SkillCdVeil"
+	cdVeil.Visible = false
+
+	local cdGrad = Instance.new("UIGradient")
+	cdGrad.Rotation = 90
+	cdGrad.Parent = cdVeil
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.AnchorPoint = Vector2.new(0.5, 1)
+	titleLbl.Position = UDim2.new(0.5, 0, 1, -8)
+	titleLbl.Size = UDim2.fromOffset(66, 15)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = RetroTheme.Fonts.Pixel
+	titleLbl.TextSize = 11
+	titleLbl.TextColor3 = C.Bright
+	titleLbl.Text = "SKILL"
+	titleLbl.ZIndex = 12
+	titleLbl.Parent = btn
+
+	local titleStroke = Instance.new("UIStroke")
+	titleStroke.Thickness = 2
+	titleStroke.Color = C.Ink
+	titleStroke.Parent = titleLbl
+
+	local cdTimerLbl = Instance.new("TextLabel")
+	cdTimerLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+	cdTimerLbl.Position = UDim2.new(0.5, 0, 0.42, 0)
+	cdTimerLbl.Size = UDim2.fromOffset(64, 24)
+	cdTimerLbl.BackgroundTransparency = 1
+	cdTimerLbl.Font = RetroTheme.Fonts.Pixel
+	cdTimerLbl.TextSize = 15
+	cdTimerLbl.TextColor3 = C.Bright
+	cdTimerLbl.Text = ""
+	cdTimerLbl.Visible = false
+	cdTimerLbl.ZIndex = 12
+	cdTimerLbl.Parent = btn
+
+	local timerStroke = Instance.new("UIStroke")
+	timerStroke.Thickness = 2
+	timerStroke.Color = C.Ink
+	timerStroke.Parent = cdTimerLbl
+
+	-- Press tactile squash on inner core without touching responsive touchBtnScales
+	local innerScale = Instance.new("UIScale")
+	innerScale.Parent = innerDisc
+	local slotScale = Instance.new("UIScale")
+	slotScale.Parent = emblemSlot
+
+	btn.InputBegan:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			TweenService:Create(innerScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.90 }):Play()
+			TweenService:Create(slotScale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.88 }):Play()
+		end
+	end)
+	local function resetPress()
+		TweenService:Create(innerScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		TweenService:Create(slotScale, TweenInfo.new(0.12, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	end
+	btn.InputEnded:Connect(resetPress)
+	btn.MouseLeave:Connect(resetPress)
+
+	return {
+		Btn = btn,
+		Stroke = stroke,
+		InnerDisc = innerDisc,
+		InnerStroke = innerStroke,
+		GojoEmblem = gojoEmblem,
+		IconImg = iconImg,
+		TitleLbl = titleLbl,
+		CdVeil = cdVeil,
+		CdGrad = cdGrad,
+		CdTimerLbl = cdTimerLbl,
+		Tag = "SKILL",
+	}
+end
+
+local function refreshMobileSkillWidget(
+	ui: MobileSkillBtnUI,
+	classId: ScrapLoopMath.ClassId,
+	accentCol: Color3,
+	cdLeft: number,
+	totalCd: number,
+	nowSec: number
+)
+	local C = RetroTheme.Colors
+	local isGojo = (classId == "Gojo")
+	ui.GojoEmblem.Visible = isGojo
+	ui.IconImg.Visible = not isGojo
+	if not isGojo then
+		ui.IconImg.Image = CLASS_ICON_MAP[classId] or RetroTheme.Icons.Power
+	end
+	ui.TitleLbl.Text = ui.Tag
+
+	local ready = cdLeft <= 0.05
+	if ready then
+		ui.CdVeil.Visible = false
+		ui.CdTimerLbl.Visible = false
+		ui.IconImg.ImageTransparency = 0
+		ui.TitleLbl.TextColor3 = C.Bright
+		ui.Stroke.Color = accentCol
+		ui.Stroke.Thickness = 3
+		ui.Stroke.Transparency = 0.06
+		ui.InnerDisc.BackgroundColor3 = if isGojo then Color3.fromRGB(34, 16, 58) else Color3.fromRGB(20, 26, 44)
+		ui.InnerStroke.Color = accentCol
+		ui.InnerStroke.Transparency = if GuiService.ReducedMotionEnabled
+			then 0.42
+			else (0.28 + 0.18 * math.sin(nowSec * 3.8))
+	else
+		local remRatio = math.clamp(cdLeft / math.max(0.1, totalCd), 0, 1)
+		local cutoff = math.clamp(1 - remRatio, 0.04, 0.93)
+		ui.CdVeil.Visible = true
+		ui.CdGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, accentCol),
+			ColorSequenceKeypoint.new(cutoff + 0.025, accentCol),
+			ColorSequenceKeypoint.new(cutoff + 0.04, C.Ink),
+			ColorSequenceKeypoint.new(1, C.Ink),
+		})
+		ui.CdGrad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(cutoff - 0.015, 1),
+			NumberSequenceKeypoint.new(cutoff, 0.12),
+			NumberSequenceKeypoint.new(cutoff + 0.035, 0.28),
+			NumberSequenceKeypoint.new(1, 0.28),
+		})
+		ui.CdTimerLbl.Visible = true
+		ui.CdTimerLbl.Text = string.format("%.1fs", cdLeft)
+		ui.IconImg.ImageTransparency = 0.55
+		ui.TitleLbl.TextColor3 = C.Amber
+		ui.Stroke.Color = C.Dim
+		ui.Stroke.Thickness = 2.5
+		ui.Stroke.Transparency = 0.35
+		ui.InnerDisc.BackgroundColor3 = Color3.fromRGB(16, 16, 28)
+		ui.InnerStroke.Color = C.Dim
+		ui.InnerStroke.Transparency = 0.72
+	end
+end
+
+type PcScreenRefs = {
+	CashLbl: TextLabel,
+	StatusLbl: TextLabel,
+}
+local pcScreenRefs: PcScreenRefs? = nil
+
+local function ensureUpgradeComputerScreen(): PcScreenRefs?
+	if pcScreenRefs and pcScreenRefs.CashLbl.Parent then
+		return pcScreenRefs
+	end
+	local upgPc = workspace:FindFirstChild("UpgradeComputer")
+	local scr = if upgPc then upgPc:FindFirstChild("UC_ScreenPlate", true) else nil
+	if not scr or not scr:IsA("BasePart") then
+		return nil
+	end
+	local existing = scr:FindFirstChild("UpgradePcSurface")
+	if existing then
+		existing:Destroy()
+	end
+
+	local C = RetroTheme.Colors
+	local sgui = Instance.new("SurfaceGui")
+	sgui.Name = "UpgradePcSurface"
+	sgui.Face = Enum.NormalId.Front
+	sgui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sgui.PixelsPerStud = 55
+	sgui.LightInfluence = 0.2
+	sgui.AlwaysOnTop = false
+	sgui.Parent = scr
+
+	local root = Instance.new("Frame")
+	root.Size = UDim2.fromScale(1, 1)
+	root.BackgroundColor3 = C.Bg
+	root.BorderSizePixel = 0
+	root.Parent = sgui
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Size = UDim2.fromScale(1, 0.26)
+	hdr.BackgroundColor3 = C.Amber
+	hdr.BorderSizePixel = 0
+	hdr.Font = RetroTheme.Fonts.Pixel
+	hdr.TextScaled = true
+	hdr.TextColor3 = C.Ink
+	hdr.Text = "> UPGRADE_PC"
+	hdr.Parent = root
+
+	local cashLbl = Instance.new("TextLabel")
+	cashLbl.Position = UDim2.fromScale(0.06, 0.30)
+	cashLbl.Size = UDim2.fromScale(0.88, 0.24)
+	cashLbl.BackgroundTransparency = 1
+	cashLbl.Font = RetroTheme.Fonts.Pixel
+	cashLbl.TextScaled = true
+	cashLbl.TextColor3 = C.Cash
+	cashLbl.Text = "$0"
+	cashLbl.Parent = root
+
+	local statusLbl = Instance.new("TextLabel")
+	statusLbl.Position = UDim2.fromScale(0.06, 0.56)
+	statusLbl.Size = UDim2.fromScale(0.88, 0.20)
+	statusLbl.BackgroundTransparency = 1
+	statusLbl.Font = RetroTheme.Fonts.Mono
+	statusLbl.TextScaled = true
+	statusLbl.TextColor3 = C.Amber
+	statusLbl.Text = "> READY! $25+"
+	statusLbl.Parent = root
+
+	local hintLbl = Instance.new("TextLabel")
+	hintLbl.Position = UDim2.fromScale(0.06, 0.78)
+	hintLbl.Size = UDim2.fromScale(0.88, 0.16)
+	hintLbl.BackgroundTransparency = 1
+	hintLbl.Font = RetroTheme.Fonts.Mono
+	hintLbl.TextScaled = true
+	hintLbl.TextColor3 = C.Bright
+	hintLbl.Text = "[TAP / E] OPEN SHOP & AUDIO"
+	hintLbl.Parent = root
+
+	pcScreenRefs = { CashLbl = cashLbl, StatusLbl = statusLbl }
+	return pcScreenRefs
+end
+
+local function refreshUpgradeComputerScreen(cash: number, cheapest: number?, canBuyAny: boolean)
+	local refs = ensureUpgradeComputerScreen()
+	if not refs then
+		return
+	end
+	local C = RetroTheme.Colors
+	refs.CashLbl.Text = string.format("$%d", cash)
+	if canBuyAny then
+		refs.StatusLbl.Text = string.format("> READY! $%d+", cheapest or 0)
+		refs.StatusLbl.TextColor3 = C.Cash
+	elseif cheapest then
+		refs.StatusLbl.Text = string.format("> NEXT: $%d", cheapest)
+		refs.StatusLbl.TextColor3 = C.Amber
+	else
+		refs.StatusLbl.Text = "> MAXED!"
+		refs.StatusLbl.TextColor3 = C.Bright
+	end
+end
+
+local function buildShopHeaderAudioButtons(shopModal: Frame, isTouch: boolean): (TextButton, TextButton)
+	local C = RetroTheme.Colors
+	local rightOff = if isTouch then -174 else -160
+
+	local musicBtn = Instance.new("TextButton")
+	musicBtn.Name = "ShopMusicButton"
+	musicBtn.AnchorPoint = Vector2.new(1, 0.5)
+	musicBtn.Position = UDim2.new(1, rightOff, 0, 13)
+	musicBtn.Size = UDim2.fromOffset(68, 20)
+	musicBtn.BackgroundColor3 = C.Ink
+	musicBtn.BorderSizePixel = 0
+	musicBtn.Font = RetroTheme.Fonts.Mono
+	musicBtn.TextSize = 12
+	musicBtn.TextColor3 = C.Amber
+	musicBtn.Text = "BGM:ON"
+	musicBtn.ZIndex = 15
+	musicBtn.Parent = shopModal
+
+	local audioBtn = Instance.new("TextButton")
+	audioBtn.Name = "ShopAudioButton"
+	audioBtn.AnchorPoint = Vector2.new(1, 0.5)
+	audioBtn.Position = UDim2.new(1, rightOff - 74, 0, 13)
+	audioBtn.Size = UDim2.fromOffset(52, 20)
+	audioBtn.BackgroundColor3 = C.Ink
+	audioBtn.BorderSizePixel = 0
+	audioBtn.Font = RetroTheme.Fonts.Mono
+	audioBtn.TextSize = 12
+	audioBtn.TextColor3 = C.Bright
+	audioBtn.Text = "VOL"
+	audioBtn.ZIndex = 15
+	audioBtn.Parent = shopModal
+
+	return audioBtn, musicBtn
+end
+
+local function buildEquippedClassSkillCard(parentHolder: ScrollingFrame): (ScrapLoopMath.ClassId, number) -> ()
+	local C = RetroTheme.Colors
+	local card = Instance.new("Frame")
+	card.Name = "Card_EquippedClassSkill"
+	card.LayoutOrder = 1
+	card.ZIndex = 14
+	card.Parent = parentHolder
+	RetroTheme.StylePanel(card, C.Amber, C.Bezel, 0.08)
+
+	local iconBox = Instance.new("Frame")
+	iconBox.Position = UDim2.fromOffset(10, 10)
+	iconBox.Size = UDim2.fromOffset(38, 38)
+	iconBox.ZIndex = 15
+	iconBox.Parent = card
+	RetroTheme.StylePanel(iconBox, C.Dim, C.Track, 0.08)
+
+	local gojoEmblem = buildHollowPurpleEmblem(iconBox, 28, 16)
+	gojoEmblem.Visible = false
+	local iconImg = makePixelIcon(iconBox, RetroTheme.Icons.Power, 28, UDim2.fromScale(0.5, 0.5), 16)
+	iconImg.AnchorPoint = Vector2.new(0.5, 0.5)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -134, 0, 22)
+	title.Position = UDim2.fromOffset(56, 6)
+	title.BackgroundTransparency = 1
+	title.Font = RetroTheme.Fonts.Pixel
+	title.TextSize = 14
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	title.TextColor3 = C.Amber
+	title.Text = "CLASS SKILL"
+	title.ZIndex = 15
+	title.Parent = card
+
+	local lvlLabel = Instance.new("TextLabel")
+	lvlLabel.AnchorPoint = Vector2.new(1, 0)
+	lvlLabel.Position = UDim2.new(1, -10, 0, 6)
+	lvlLabel.Size = UDim2.fromOffset(72, 22)
+	lvlLabel.BackgroundTransparency = 1
+	lvlLabel.Font = RetroTheme.Fonts.Mono
+	lvlLabel.TextSize = 13
+	lvlLabel.TextXAlignment = Enum.TextXAlignment.Right
+	lvlLabel.TextColor3 = C.Bright
+	lvlLabel.Text = "LV 1/5"
+	lvlLabel.ZIndex = 15
+	lvlLabel.Parent = card
+
+	local barFrame, cells = RetroTheme.BuildSegmentedBar(
+		card,
+		ScrapLoopMath.MAX_CLASS_SKILL_LEVEL,
+		UDim2.fromOffset(56, 29),
+		UDim2.new(1, -66, 0, 10)
+	)
+	barFrame.ZIndex = 15
+	for _, cell in cells do
+		cell.ZIndex = 16
+	end
+
+	local statLbl = Instance.new("TextLabel")
+	statLbl.Size = UDim2.new(1, -66, 0, 20)
+	statLbl.Position = UDim2.fromOffset(56, 44)
+	statLbl.BackgroundTransparency = 1
+	statLbl.Font = RetroTheme.Fonts.Mono
+	statLbl.TextSize = 12
+	statLbl.TextXAlignment = Enum.TextXAlignment.Left
+	statLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	statLbl.TextColor3 = C.Cash
+	statLbl.Text = ""
+	statLbl.ZIndex = 15
+	statLbl.Parent = card
+
+	local buyBtn = Instance.new("TextButton")
+	buyBtn.Size = UDim2.new(1, -20, 0, 34)
+	buyBtn.Position = UDim2.fromOffset(10, 72)
+	buyBtn.BorderSizePixel = 0
+	buyBtn.BackgroundColor3 = C.Track
+	buyBtn.Font = RetroTheme.Fonts.Mono
+	buyBtn.TextSize = 14
+	buyBtn.TextColor3 = C.Amber
+	buyBtn.Text = "> UPGRADE SKILL"
+	buyBtn.ZIndex = 15
+	buyBtn.Parent = card
+
+	local buyStroke = Instance.new("UIStroke")
+	buyStroke.Color = C.Dim
+	buyStroke.Thickness = 2
+	buyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	buyStroke.LineJoinMode = Enum.LineJoinMode.Miter
+	buyStroke.Parent = buyBtn
+
+	local currentCid: ScrapLoopMath.ClassId = "Fighter"
+	buyBtn.Activated:Connect(function()
+		Network.UpgradeClassSkill.send({ id = currentCid })
+	end)
+
+	return function(equippedClass: ScrapLoopMath.ClassId, cash: number)
+		currentCid = equippedClass
+		local def = ScrapLoopMath.CLASS_DEFS[equippedClass] or ScrapLoopMath.CLASS_DEFS.Fighter
+		local skillLvl = UpgradeConfig.GetClassSkillLevel(localPlayer, equippedClass)
+		local skillCost = ScrapLoopMath.GetClassSkillUpgradeCost(equippedClass, skillLvl)
+		local statText = def.SkillValuesText[skillLvl] or ""
+
+		gojoEmblem.Visible = (equippedClass == "Gojo")
+		iconImg.Visible = (equippedClass ~= "Gojo")
+		if equippedClass ~= "Gojo" then
+			iconImg.Image = CLASS_ICON_MAP[equippedClass] or RetroTheme.Icons.Power
+		end
+
+		title.Text = string.format("%s: %s", def.Name, def.SkillName)
+		lvlLabel.Text = if equippedClass == "Void"
+			then "MAX"
+			else string.format("LV %d/%d", skillLvl, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
+		RetroTheme.UpdateSegmentedBar(cells, skillLvl, if skillCost then C.Amber else C.Cash)
+		statLbl.Text = statText
+
+		if skillCost then
+			local affordable = cash >= skillCost
+			buyBtn.Text = string.format("> UPGRADE SKILL  $%d", skillCost)
+			buyBtn.BackgroundColor3 = if affordable then C.Amber else C.Track
+			buyBtn.TextColor3 = if affordable then C.Ink else C.Dim
+			buyStroke.Color = if affordable then C.Bright else C.Dim
+		else
+			buyBtn.Text = "> SKILL MAXED"
+			buyBtn.BackgroundColor3 = C.Track
+			buyBtn.TextColor3 = C.Cash
+			buyStroke.Color = C.Cash
+		end
+	end
+end
+
 local function buildPassesPanel(shopModal: Frame): (Frame, () -> ())
 	local C = RetroTheme.Colors
 	local panel = Instance.new("Frame")
 	panel.Name = "PassesPanel"
-	panel.Size = UDim2.new(1, -24, 1, -74)
-	panel.Position = UDim2.fromOffset(12, 68)
+	panel.Size = UDim2.new(1, -24, 1, -72)
+	panel.Position = UDim2.fromOffset(12, 66)
 	panel.BackgroundTransparency = 1
 	panel.Visible = false
 	panel.ZIndex = 13
 	panel.Parent = shopModal
 
 	local banner = Instance.new("Frame")
-	banner.Size = UDim2.new(1, 0, 0, 52)
+	banner.Size = UDim2.new(1, 0, 0, 44)
 	banner.ZIndex = 14
 	banner.Parent = panel
-	RetroTheme.StylePanel(banner, C.Cash, C.Track, 0.08)
+	RetroTheme.StylePanel(banner, C.Dim, C.Track, 0.06)
 
-	local bannerIcon = makePixelIcon(banner, RetroTheme.Icons.Cash, 30, UDim2.fromOffset(12, 11), 15)
-	bannerIcon.ImageColor3 = C.Cash
+	local bannerIcon = makePixelIcon(banner, RetroTheme.Icons.Cash, 26, UDim2.fromOffset(10, 9), 15)
+	bannerIcon.ImageColor3 = C.Amber
 
 	local bannerTitle = Instance.new("TextLabel")
-	bannerTitle.Position = UDim2.fromOffset(50, 6)
-	bannerTitle.Size = UDim2.new(1, -60, 0, 20)
+	bannerTitle.Position = UDim2.fromOffset(44, 4)
+	bannerTitle.Size = UDim2.new(1, -54, 0, 18)
 	bannerTitle.BackgroundTransparency = 1
 	bannerTitle.Font = RetroTheme.Fonts.Pixel
-	bannerTitle.TextSize = 15
+	bannerTitle.TextSize = 14
 	bannerTitle.TextXAlignment = Enum.TextXAlignment.Left
-	bannerTitle.TextColor3 = C.Cash
-	bannerTitle.Text = "PERMANENT GAMEPASSES // ACTIVE EVERY SHIFT"
+	bannerTitle.TextColor3 = C.Amber
+	bannerTitle.Text = "PERMANENT PASSES // ACTIVE EVERY SHIFT"
 	bannerTitle.ZIndex = 15
 	bannerTitle.Parent = banner
 
 	local bannerDesc = Instance.new("TextLabel")
-	bannerDesc.Position = UDim2.fromOffset(50, 26)
-	bannerDesc.Size = UDim2.new(1, -60, 0, 20)
+	bannerDesc.Position = UDim2.fromOffset(44, 22)
+	bannerDesc.Size = UDim2.new(1, -54, 0, 18)
 	bannerDesc.BackgroundTransparency = 1
 	bannerDesc.Font = RetroTheme.Fonts.Mono
 	bannerDesc.TextSize = 12
 	bannerDesc.TextXAlignment = Enum.TextXAlignment.Left
 	bannerDesc.TextColor3 = C.Bright
-	bannerDesc.Text = "One-time unlock synced across Lobby & Scrap Yard. Instant perk boost!"
+	bannerDesc.Text = "One-time unlock synced across Lobby & Yard."
 	bannerDesc.ZIndex = 15
 	bannerDesc.Parent = banner
 
 	local grid = Instance.new("Frame")
-	grid.Position = UDim2.fromOffset(0, 62)
-	grid.Size = UDim2.new(1, 0, 1, -62)
+	grid.Position = UDim2.fromOffset(0, 50)
+	grid.Size = UDim2.new(1, 0, 1, -50)
 	grid.BackgroundTransparency = 1
+	grid.ClipsDescendants = false
 	grid.ZIndex = 13
 	grid.Parent = panel
+	addStrokeSafePad(grid)
 
 	local layout = Instance.new("UIGridLayout")
-	layout.CellSize = UDim2.fromOffset(334, 160)
-	layout.CellPadding = UDim2.fromOffset(12, 12)
+	layout.CellSize = UDim2.fromOffset(330, 124)
+	layout.CellPadding = UDim2.fromOffset(12, 8)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = grid
 
@@ -222,35 +743,35 @@ local function buildPassesPanel(shopModal: Frame): (Frame, () -> ())
 		card.LayoutOrder = idx
 		card.ZIndex = 14
 		card.Parent = grid
-		RetroTheme.StylePanel(card, col, C.Bezel, 0.12)
+		RetroTheme.StylePanel(card, C.Dim, C.Bezel, 0.08)
 
 		local iconBox = Instance.new("Frame")
-		iconBox.Position = UDim2.fromOffset(10, 10)
-		iconBox.Size = UDim2.fromOffset(44, 44)
+		iconBox.Position = UDim2.fromOffset(10, 8)
+		iconBox.Size = UDim2.fromOffset(38, 38)
 		iconBox.ZIndex = 15
 		iconBox.Parent = card
-		RetroTheme.StylePanel(iconBox, col, C.Track, 0.08)
+		RetroTheme.StylePanel(iconBox, C.Dim, C.Track, 0.08)
 
-		local ico = makePixelIcon(iconBox, PASS_ICON_MAP[def.IconKey] or RetroTheme.Icons.Power, 30, UDim2.fromScale(0.5, 0.5), 16)
+		local ico = makePixelIcon(iconBox, PASS_ICON_MAP[def.IconKey] or RetroTheme.Icons.Power, 26, UDim2.fromScale(0.5, 0.5), 16)
 		ico.AnchorPoint = Vector2.new(0.5, 0.5)
 		ico.ImageColor3 = col
 
 		local title = Instance.new("TextLabel")
-		title.Position = UDim2.fromOffset(62, 10)
-		title.Size = UDim2.new(1, -148, 0, 22)
+		title.Position = UDim2.fromOffset(56, 8)
+		title.Size = UDim2.new(1, -138, 0, 20)
 		title.BackgroundTransparency = 1
 		title.Font = RetroTheme.Fonts.Pixel
-		title.TextSize = 15
+		title.TextSize = 14
 		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.TextColor3 = col
+		title.TextColor3 = C.Bright
 		title.Text = def.Name
 		title.ZIndex = 15
 		title.Parent = card
 
 		local tag = Instance.new("TextLabel")
 		tag.AnchorPoint = Vector2.new(1, 0)
-		tag.Position = UDim2.new(1, -10, 0, 12)
-		tag.Size = UDim2.fromOffset(80, 18)
+		tag.Position = UDim2.new(1, -10, 0, 10)
+		tag.Size = UDim2.fromOffset(76, 16)
 		tag.BackgroundTransparency = 1
 		tag.Font = RetroTheme.Fonts.Mono
 		tag.TextSize = 11
@@ -261,11 +782,11 @@ local function buildPassesPanel(shopModal: Frame): (Frame, () -> ())
 		tag.Parent = card
 
 		local desc = Instance.new("TextLabel")
-		desc.Position = UDim2.fromOffset(62, 34)
-		desc.Size = UDim2.new(1, -72, 0, 72)
+		desc.Position = UDim2.fromOffset(56, 30)
+		desc.Size = UDim2.new(1, -66, 0, 48)
 		desc.BackgroundTransparency = 1
 		desc.Font = RetroTheme.Fonts.Mono
-		desc.TextSize = 13
+		desc.TextSize = 12
 		desc.TextWrapped = true
 		desc.TextXAlignment = Enum.TextXAlignment.Left
 		desc.TextYAlignment = Enum.TextYAlignment.Top
@@ -275,13 +796,13 @@ local function buildPassesPanel(shopModal: Frame): (Frame, () -> ())
 		desc.Parent = card
 
 		local buyBtn = Instance.new("TextButton")
-		buyBtn.Position = UDim2.fromOffset(10, 112)
-		buyBtn.Size = UDim2.new(1, -20, 0, 36)
-		buyBtn.BackgroundColor3 = col
+		buyBtn.Position = UDim2.fromOffset(10, 86)
+		buyBtn.Size = UDim2.new(1, -20, 0, 34)
+		buyBtn.BackgroundColor3 = C.Amber
 		buyBtn.BorderSizePixel = 0
 		buyBtn.AutoButtonColor = false
 		buyBtn.Font = RetroTheme.Fonts.Pixel
-		buyBtn.TextSize = 14
+		buyBtn.TextSize = 13
 		buyBtn.TextColor3 = C.Ink
 		buyBtn.Text = string.format("> BUY R$ %d", def.PriceRobux)
 		buyBtn.ZIndex = 15
@@ -291,6 +812,7 @@ local function buildPassesPanel(shopModal: Frame): (Frame, () -> ())
 		buyStroke.Thickness = 2
 		buyStroke.Color = C.Bright
 		buyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		buyStroke.LineJoinMode = Enum.LineJoinMode.Miter
 		buyStroke.Parent = buyBtn
 
 		buyBtn.Activated:Connect(function()
@@ -733,11 +1255,10 @@ function HUDController.Init()
 	cursorModalBtn.ZIndex = 1
 	cursorModalBtn.Parent = gui
 
-	local CURSOR_BADGE_POS = UDim2.new(0.5, 0, 0, 82)
 	local cursorBadge = Instance.new("TextLabel")
 	cursorBadge.Name = "CursorFreeBadge"
 	cursorBadge.AnchorPoint = Vector2.new(0.5, 0)
-	cursorBadge.Position = CURSOR_BADGE_POS
+	cursorBadge.Position = UDim2.new(0.5, 0, 0, 82)
 	cursorBadge.Size = UDim2.fromOffset(296, 26)
 	cursorBadge.Font = RetroTheme.Fonts.Mono
 	cursorBadge.TextSize = 14
@@ -818,28 +1339,40 @@ function HUDController.Init()
 	skillHudPill.Name = "ClassSkillHudPill"
 	skillHudPill.AnchorPoint = Vector2.new(0.5, 1)
 	skillHudPill.Position = UDim2.new(0.5, 0, 1, -16)
-	skillHudPill.Size = UDim2.fromOffset(396, 36)
+	skillHudPill.Size = UDim2.fromOffset(412, 38)
 	skillHudPill.ZIndex = 6
 	skillHudPill.Parent = gui
 	attachScale(skillHudPill, hudScaleObjects)
 	local skillPillStroke = RetroTheme.StylePanel(skillHudPill, C.Amber, C.Bg, 0.14)
 	RetroTheme.AddCornerTicks(skillHudPill, C.Bright, 3)
 
+	local skillPillBadge = Instance.new("Frame")
+	skillPillBadge.Position = UDim2.fromOffset(8, 7)
+	skillPillBadge.Size = UDim2.fromOffset(22, 22)
+	skillPillBadge.BackgroundTransparency = 1
+	skillPillBadge.ZIndex = 7
+	skillPillBadge.Parent = skillHudPill
+	local skillPillGojo = buildHollowPurpleEmblem(skillPillBadge, 22, 7)
+	skillPillGojo.Visible = false
+	local skillPillIcon = makePixelIcon(skillPillBadge, RetroTheme.Icons.Power, 20, UDim2.fromScale(0.5, 0.5), 8)
+	skillPillIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+
 	local skillHudLbl = Instance.new("TextLabel")
 	skillHudLbl.Name = "ClassSkillHudLabel"
-	skillHudLbl.Position = UDim2.fromOffset(10, 2)
-	skillHudLbl.Size = UDim2.new(1, -20, 0, 20)
+	skillHudLbl.Position = UDim2.fromOffset(36, 3)
+	skillHudLbl.Size = UDim2.new(1, -46, 0, 20)
 	skillHudLbl.BackgroundTransparency = 1
 	skillHudLbl.Font = RetroTheme.Fonts.Pixel
 	skillHudLbl.TextSize = 13
+	skillHudLbl.TextXAlignment = Enum.TextXAlignment.Left
 	skillHudLbl.TextColor3 = C.Bright
 	skillHudLbl.Text = "> [F] FIGHTER // ORA STAND RUSH [READY]"
 	skillHudLbl.ZIndex = 7
 	skillHudLbl.Parent = skillHudPill
 
 	local skillCdTrack = Instance.new("Frame")
-	skillCdTrack.Position = UDim2.fromOffset(10, 24)
-	skillCdTrack.Size = UDim2.new(1, -20, 0, 6)
+	skillCdTrack.Position = UDim2.fromOffset(36, 26)
+	skillCdTrack.Size = UDim2.new(1, -46, 0, 6)
 	skillCdTrack.BackgroundColor3 = C.Track
 	skillCdTrack.BorderSizePixel = 0
 	skillCdTrack.ZIndex = 7
@@ -947,6 +1480,7 @@ function HUDController.Init()
 	summaryBoardHolder.ScrollBarImageColor3 = C.Amber
 	summaryBoardHolder.ZIndex = 17
 	summaryBoardHolder.Parent = summaryCard
+	addStrokeSafePad(summaryBoardHolder, 6)
 
 	local summaryBoardLayout = Instance.new("UIListLayout")
 	summaryBoardLayout.Padding = UDim.new(0, 8)
@@ -1116,13 +1650,13 @@ function HUDController.Init()
 		end
 	end
 
-	-- Retro CRT Upgrade Bay Modal Window (with pixel icons on every card)
+	-- Retro CRT Upgrade Bay Modal Window (shortened to stay strictly below topbar)
 	local SHOP_POS = UDim2.fromScale(0.5, 0.5)
 	local shopModal = Instance.new("Frame")
 	shopModal.Name = "UpgradeBayModal"
 	shopModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	shopModal.Position = SHOP_POS
-	shopModal.Size = UDim2.fromOffset(704, 488)
+	shopModal.Size = UDim2.fromOffset(704, 396)
 	shopModal.Visible = false
 	shopModal.ZIndex = 12
 	shopModal.Parent = gui
@@ -1139,7 +1673,7 @@ function HUDController.Init()
 	local shopCashLabel = Instance.new("TextLabel")
 	shopCashLabel.AnchorPoint = Vector2.new(1, 0)
 	shopCashLabel.Position = UDim2.new(1, if isTouch then -54 else -40, 0, 0)
-	shopCashLabel.Size = UDim2.fromOffset(180, 26)
+	shopCashLabel.Size = UDim2.fromOffset(112, 26)
 	shopCashLabel.BackgroundTransparency = 1
 	shopCashLabel.Font = RetroTheme.Fonts.Pixel
 	shopCashLabel.TextSize = 16
@@ -1148,6 +1682,8 @@ function HUDController.Init()
 	shopCashLabel.Text = "$0"
 	shopCashLabel.ZIndex = 14
 	shopCashLabel.Parent = shopModal
+
+	local shopAudioBtn, shopMusicBtn = buildShopHeaderAudioButtons(shopModal, isTouch)
 
 	local closeShopBtn = Instance.new("TextButton")
 	closeShopBtn.Name = "CloseShopButton"
@@ -1197,6 +1733,7 @@ function HUDController.Init()
 		local stroke = Instance.new("UIStroke")
 		stroke.Thickness = 2
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.LineJoinMode = Enum.LineJoinMode.Miter
 		stroke.Parent = btn
 
 		local icon = makePixelIcon(btn, iconId, 18, UDim2.fromOffset(7, 6), 15)
@@ -1214,18 +1751,20 @@ function HUDController.Init()
 		return { Btn = btn, Icon = icon, Label = lbl, Stroke = stroke }
 	end
 
-	local statusTab = makeShopTab(1, "TabStatus", "PLAYER", RetroTheme.Icons.Power, 94)
-	local compactorTab = makeShopTab(2, "TabCompactor", "CRUSHER", RetroTheme.Icons.Compactor, 100)
-	local abilityTab = makeShopTab(3, "TabAbility", "BOTS", RetroTheme.Icons.Scrap, 82)
-	local fistTab = makeShopTab(4, "TabFists", "FISTS", RetroTheme.Icons.Turbo, 86)
-	local classTab = makeShopTab(5, "TabClasses", "CLASS", RetroTheme.Icons.Magnet, 88)
-	local dexTab = makeShopTab(6, "TabScrapdex", "SCRAPDEX", RetroTheme.Icons.Cube, 104)
-	local passesTab = makeShopTab(7, "TabPasses", "PASSES", RetroTheme.Icons.Cash, 94)
+	addStrokeSafePad(tabBar)
+	tabBar.ClipsDescendants = false
+
+	local statusTab = makeShopTab(1, "TabStatus", "PLAYER", RetroTheme.Icons.Power, 106)
+	local compactorTab = makeShopTab(2, "TabCompactor", "CRUSHER", RetroTheme.Icons.Compactor, 112)
+	local abilityTab = makeShopTab(3, "TabAbility", "BOTS", RetroTheme.Icons.Scrap, 94)
+	local fistTab = makeShopTab(4, "TabFists", "FISTS", RetroTheme.Icons.Turbo, 98)
+	local dexTab = makeShopTab(5, "TabScrapdex", "SCRAPDEX", RetroTheme.Icons.Cube, 116)
+	local passesTab = makeShopTab(6, "TabPasses", "PASSES", RetroTheme.Icons.Cash, 106)
 
 	local statusGridHolder = Instance.new("ScrollingFrame")
 	statusGridHolder.Name = "StatusGridHolder"
-	statusGridHolder.Size = UDim2.new(1, -24, 1, -74)
-	statusGridHolder.Position = UDim2.fromOffset(12, 68)
+	statusGridHolder.Size = UDim2.new(1, -24, 1, -72)
+	statusGridHolder.Position = UDim2.fromOffset(12, 66)
 	statusGridHolder.BackgroundTransparency = 1
 	statusGridHolder.BorderSizePixel = 0
 	statusGridHolder.CanvasSize = UDim2.new()
@@ -1236,17 +1775,18 @@ function HUDController.Init()
 	statusGridHolder.BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png"
 	statusGridHolder.ZIndex = 13
 	statusGridHolder.Parent = shopModal
+	addStrokeSafePad(statusGridHolder, 6)
 
 	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.fromOffset(326, 124)
-	gridLayout.CellPadding = UDim2.fromOffset(12, 12)
+	gridLayout.CellSize = UDim2.fromOffset(322, 114)
+	gridLayout.CellPadding = UDim2.fromOffset(12, 10)
 	gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	gridLayout.Parent = statusGridHolder
 
 	local compactorPanel = Instance.new("Frame")
 	compactorPanel.Name = "CompactorPanel"
-	compactorPanel.Size = UDim2.new(1, -24, 1, -74)
-	compactorPanel.Position = UDim2.fromOffset(12, 68)
+	compactorPanel.Size = UDim2.new(1, -24, 1, -72)
+	compactorPanel.Position = UDim2.fromOffset(12, 66)
 	compactorPanel.BackgroundTransparency = 1
 	compactorPanel.Visible = false
 	compactorPanel.ZIndex = 13
@@ -1254,16 +1794,18 @@ function HUDController.Init()
 
 	local compactorGridHolder = Instance.new("Frame")
 	compactorGridHolder.Name = "CompactorGridHolder"
-	compactorGridHolder.Size = UDim2.new(1, 0, 1, -90)
+	compactorGridHolder.Size = UDim2.new(1, 0, 1, -68)
 	compactorGridHolder.Position = UDim2.fromOffset(0, 0)
 	compactorGridHolder.BackgroundTransparency = 1
+	compactorGridHolder.ClipsDescendants = false
 	compactorGridHolder.ZIndex = 13
 	compactorGridHolder.Parent = compactorPanel
+	addStrokeSafePad(compactorGridHolder)
 
 	do
 		local compactorGridLayout = Instance.new("UIGridLayout")
-		compactorGridLayout.CellSize = UDim2.fromOffset(332, 126)
-		compactorGridLayout.CellPadding = UDim2.fromOffset(14, 12)
+		compactorGridLayout.CellSize = UDim2.fromOffset(330, 114)
+		compactorGridLayout.CellPadding = UDim2.fromOffset(12, 10)
 		compactorGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		compactorGridLayout.Parent = compactorGridHolder
 
@@ -1271,14 +1813,14 @@ function HUDController.Init()
 		compactorBanner.Name = "CompactorInfoBanner"
 		compactorBanner.AnchorPoint = Vector2.new(0, 1)
 		compactorBanner.Position = UDim2.fromScale(0, 1)
-		compactorBanner.Size = UDim2.new(1, 0, 0, 76)
+		compactorBanner.Size = UDim2.new(1, 0, 0, 62)
 		compactorBanner.ZIndex = 14
 		compactorBanner.Parent = compactorPanel
-		RetroTheme.StylePanel(compactorBanner, C.Dim, C.Bezel, 0.14)
+		RetroTheme.StylePanel(compactorBanner, C.Dim, C.Bezel, 0.08)
 
 		local compactorBannerTitle = Instance.new("TextLabel")
-		compactorBannerTitle.Position = UDim2.fromOffset(12, 8)
-		compactorBannerTitle.Size = UDim2.new(1, -24, 0, 20)
+		compactorBannerTitle.Position = UDim2.fromOffset(12, 6)
+		compactorBannerTitle.Size = UDim2.new(1, -24, 0, 18)
 		compactorBannerTitle.BackgroundTransparency = 1
 		compactorBannerTitle.Font = RetroTheme.Fonts.Pixel
 		compactorBannerTitle.TextSize = 14
@@ -1289,11 +1831,11 @@ function HUDController.Init()
 		compactorBannerTitle.Parent = compactorBanner
 
 		local compactorBannerDesc = Instance.new("TextLabel")
-		compactorBannerDesc.Position = UDim2.fromOffset(12, 30)
-		compactorBannerDesc.Size = UDim2.new(1, -24, 0, 38)
+		compactorBannerDesc.Position = UDim2.fromOffset(12, 26)
+		compactorBannerDesc.Size = UDim2.new(1, -24, 0, 32)
 		compactorBannerDesc.BackgroundTransparency = 1
 		compactorBannerDesc.Font = RetroTheme.Fonts.Mono
-		compactorBannerDesc.TextSize = 13
+		compactorBannerDesc.TextSize = 12
 		compactorBannerDesc.TextWrapped = true
 		compactorBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
 		compactorBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
@@ -1305,8 +1847,8 @@ function HUDController.Init()
 
 	local abilityPanel = Instance.new("Frame")
 	abilityPanel.Name = "AbilityPanel"
-	abilityPanel.Size = UDim2.new(1, -24, 1, -74)
-	abilityPanel.Position = UDim2.fromOffset(12, 68)
+	abilityPanel.Size = UDim2.new(1, -24, 1, -72)
+	abilityPanel.Position = UDim2.fromOffset(12, 66)
 	abilityPanel.BackgroundTransparency = 1
 	abilityPanel.Visible = false
 	abilityPanel.ZIndex = 13
@@ -1314,17 +1856,19 @@ function HUDController.Init()
 
 	local abilityGridHolder = Instance.new("Frame")
 	abilityGridHolder.Name = "AbilityGridHolder"
-	abilityGridHolder.Size = UDim2.new(1, 0, 1, -96)
+	abilityGridHolder.Size = UDim2.new(1, 0, 1, -70)
 	abilityGridHolder.Position = UDim2.fromOffset(0, 0)
 	abilityGridHolder.BackgroundTransparency = 1
+	abilityGridHolder.ClipsDescendants = false
 	abilityGridHolder.ZIndex = 13
 	abilityGridHolder.Parent = abilityPanel
+	addStrokeSafePad(abilityGridHolder)
 
 	local botBannerTitle: TextLabel
 	do
 		local abilityGridLayout = Instance.new("UIGridLayout")
-		abilityGridLayout.CellSize = UDim2.fromOffset(332, 126)
-		abilityGridLayout.CellPadding = UDim2.fromOffset(14, 12)
+		abilityGridLayout.CellSize = UDim2.fromOffset(330, 114)
+		abilityGridLayout.CellPadding = UDim2.fromOffset(12, 10)
 		abilityGridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		abilityGridLayout.Parent = abilityGridHolder
 
@@ -1332,17 +1876,17 @@ function HUDController.Init()
 		botInfoBanner.Name = "BotInfoBanner"
 		botInfoBanner.AnchorPoint = Vector2.new(0, 1)
 		botInfoBanner.Position = UDim2.fromScale(0, 1)
-		botInfoBanner.Size = UDim2.new(1, 0, 0, 82)
+		botInfoBanner.Size = UDim2.new(1, 0, 0, 64)
 		botInfoBanner.ZIndex = 14
 		botInfoBanner.Parent = abilityPanel
-		RetroTheme.StylePanel(botInfoBanner, C.Dim, C.Bezel, 0.14)
+		RetroTheme.StylePanel(botInfoBanner, C.Dim, C.Bezel, 0.08)
 
 		botBannerTitle = Instance.new("TextLabel")
-		botBannerTitle.Position = UDim2.fromOffset(12, 8)
-		botBannerTitle.Size = UDim2.new(1, -24, 0, 22)
+		botBannerTitle.Position = UDim2.fromOffset(12, 6)
+		botBannerTitle.Size = UDim2.new(1, -24, 0, 20)
 		botBannerTitle.BackgroundTransparency = 1
 		botBannerTitle.Font = RetroTheme.Fonts.Pixel
-		botBannerTitle.TextSize = 15
+		botBannerTitle.TextSize = 14
 		botBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
 		botBannerTitle.TextColor3 = C.Amber
 		botBannerTitle.Text = "> SCRAPBOT SQUAD // UP TO 3 BOTS PER PLAYER"
@@ -1350,16 +1894,16 @@ function HUDController.Init()
 		botBannerTitle.Parent = botInfoBanner
 
 		local botBannerDesc = Instance.new("TextLabel")
-		botBannerDesc.Position = UDim2.fromOffset(12, 32)
-		botBannerDesc.Size = UDim2.new(1, -24, 0, 42)
+		botBannerDesc.Position = UDim2.fromOffset(12, 27)
+		botBannerDesc.Size = UDim2.new(1, -24, 0, 34)
 		botBannerDesc.BackgroundTransparency = 1
 		botBannerDesc.Font = RetroTheme.Fonts.Mono
-		botBannerDesc.TextSize = 13
+		botBannerDesc.TextSize = 12
 		botBannerDesc.TextWrapped = true
 		botBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
 		botBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
 		botBannerDesc.TextColor3 = C.Bright
-		botBannerDesc.Text = "Sweeps scrap (8-80 cargo), mines junk piles, and feeds 5x per drop into the Compactor! Shows live cargo above each bot."
+		botBannerDesc.Text = "Sweeps scrap (8-80 cargo), mines junk piles, and feeds 5x per drop into the Compactor!"
 		botBannerDesc.ZIndex = 15
 		botBannerDesc.Parent = botInfoBanner
 	end
@@ -1367,8 +1911,8 @@ function HUDController.Init()
 	-- Tab 3: Fist Gear Holder
 	local fistGridHolder = Instance.new("ScrollingFrame")
 	fistGridHolder.Name = "FistGridHolder"
-	fistGridHolder.Size = UDim2.new(1, -24, 1, -74)
-	fistGridHolder.Position = UDim2.fromOffset(12, 68)
+	fistGridHolder.Size = UDim2.new(1, -24, 1, -72)
+	fistGridHolder.Position = UDim2.fromOffset(12, 66)
 	fistGridHolder.BackgroundTransparency = 1
 	fistGridHolder.BorderSizePixel = 0
 	fistGridHolder.CanvasSize = UDim2.new()
@@ -1378,9 +1922,10 @@ function HUDController.Init()
 	fistGridHolder.Visible = false
 	fistGridHolder.ZIndex = 13
 	fistGridHolder.Parent = shopModal
+	addStrokeSafePad(fistGridHolder, 6)
 
 	local fistLayout = Instance.new("UIGridLayout")
-	fistLayout.CellSize = UDim2.fromOffset(326, 174)
+	fistLayout.CellSize = UDim2.fromOffset(322, 174)
 	fistLayout.CellPadding = UDim2.fromOffset(12, 12)
 	fistLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	fistLayout.Parent = fistGridHolder
@@ -1388,8 +1933,8 @@ function HUDController.Init()
 	-- Tab 4: Scrapdex Holder
 	local dexPanel = Instance.new("Frame")
 	dexPanel.Name = "ScrapdexPanel"
-	dexPanel.Size = UDim2.new(1, -24, 1, -74)
-	dexPanel.Position = UDim2.fromOffset(12, 68)
+	dexPanel.Size = UDim2.new(1, -24, 1, -72)
+	dexPanel.Position = UDim2.fromOffset(12, 66)
 	dexPanel.BackgroundTransparency = 1
 	dexPanel.Visible = false
 	dexPanel.ZIndex = 13
@@ -1417,88 +1962,24 @@ function HUDController.Init()
 	dexGridHolder.ScrollBarImageColor3 = C.Amber
 	dexGridHolder.ZIndex = 13
 	dexGridHolder.Parent = dexPanel
+	addStrokeSafePad(dexGridHolder, 6)
 
 	local dexLayout = Instance.new("UIGridLayout")
-	dexLayout.CellSize = UDim2.fromOffset(320, 108)
+	dexLayout.CellSize = UDim2.fromOffset(322, 108)
 	dexLayout.CellPadding = UDim2.fromOffset(12, 10)
 	dexLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	dexLayout.Parent = dexGridHolder
 
-	-- Tab 5: Classes Holder
-	local classPanel = Instance.new("Frame")
-	classPanel.Name = "ClassPanel"
-	classPanel.Size = UDim2.new(1, -24, 1, -74)
-	classPanel.Position = UDim2.fromOffset(12, 68)
-	classPanel.BackgroundTransparency = 1
-	classPanel.Visible = false
-	classPanel.ZIndex = 13
-	classPanel.Parent = shopModal
-
-	local classGridHolder = Instance.new("ScrollingFrame")
-	classGridHolder.Name = "ClassGridHolder"
-	classGridHolder.Size = UDim2.new(1, 0, 1, -78)
-	classGridHolder.Position = UDim2.fromOffset(0, 0)
-	classGridHolder.BackgroundTransparency = 1
-	classGridHolder.BorderSizePixel = 0
-	classGridHolder.CanvasSize = UDim2.new()
-	classGridHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	classGridHolder.ScrollBarThickness = 5
-	classGridHolder.ScrollBarImageColor3 = C.Amber
-	classGridHolder.ZIndex = 13
-	classGridHolder.Parent = classPanel
-
-	local classLayout = Instance.new("UIGridLayout")
-	classLayout.CellSize = UDim2.fromOffset(332, 232)
-	classLayout.CellPadding = UDim2.fromOffset(12, 12)
-	classLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	classLayout.Parent = classGridHolder
-
-	local classBanner = Instance.new("Frame")
-	classBanner.Name = "ClassInfoBanner"
-	classBanner.AnchorPoint = Vector2.new(0, 1)
-	classBanner.Position = UDim2.fromScale(0, 1)
-	classBanner.Size = UDim2.new(1, 0, 0, 68)
-	classBanner.ZIndex = 14
-	classBanner.Parent = classPanel
-	RetroTheme.StylePanel(classBanner, C.Dim, C.Bezel, 0.14)
-
-	local classBannerTitle = Instance.new("TextLabel")
-	classBannerTitle.Position = UDim2.fromOffset(12, 8)
-	classBannerTitle.Size = UDim2.new(1, -24, 0, 20)
-	classBannerTitle.BackgroundTransparency = 1
-	classBannerTitle.Font = RetroTheme.Fonts.Pixel
-	classBannerTitle.TextSize = 14
-	classBannerTitle.TextXAlignment = Enum.TextXAlignment.Left
-	classBannerTitle.TextColor3 = C.Amber
-	classBannerTitle.Text = "> CLASS SYSTEM // [F] ACTIVE SKILL + UPGRADES"
-	classBannerTitle.ZIndex = 15
-	classBannerTitle.Parent = classBanner
-
-	local classBannerDesc = Instance.new("TextLabel")
-	classBannerDesc.Position = UDim2.fromOffset(12, 30)
-	classBannerDesc.Size = UDim2.new(1, -24, 0, 32)
-	classBannerDesc.BackgroundTransparency = 1
-	classBannerDesc.Font = RetroTheme.Fonts.Mono
-	classBannerDesc.TextSize = 13
-	classBannerDesc.TextWrapped = true
-	classBannerDesc.TextXAlignment = Enum.TextXAlignment.Left
-	classBannerDesc.TextYAlignment = Enum.TextYAlignment.Top
-	classBannerDesc.TextColor3 = C.Bright
-	classBannerDesc.Text = "Press [F] to cast your Class Skill! Unlock Blackhole, Gojo, or Void, and upgrade Class Skills up to LV 5."
-	classBannerDesc.ZIndex = 15
-	classBannerDesc.Parent = classBanner
-
 	local passesPanel, refreshPasses = buildPassesPanel(shopModal)
 
-	local activeTab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Class" | "Passes" = "Status"
-	local function setShopTab(tab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Class" | "Passes")
+	local activeTab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Passes" = "Status"
+	local function setShopTab(tab: "Status" | "Compactor" | "Ability" | "Fists" | "Scrapdex" | "Passes")
 		activeTab = tab
 		statusGridHolder.Visible = (tab == "Status")
 		compactorPanel.Visible = (tab == "Compactor")
 		abilityPanel.Visible = (tab == "Ability")
 		fistGridHolder.Visible = (tab == "Fists")
 		dexPanel.Visible = (tab == "Scrapdex")
-		classPanel.Visible = (tab == "Class")
 		passesPanel.Visible = (tab == "Passes")
 
 		local function styleTab(refs: TabButtonRefs, active: boolean)
@@ -1511,7 +1992,6 @@ function HUDController.Init()
 		styleTab(compactorTab, tab == "Compactor")
 		styleTab(abilityTab, tab == "Ability")
 		styleTab(fistTab, tab == "Fists")
-		styleTab(classTab, tab == "Class")
 		styleTab(dexTab, tab == "Scrapdex")
 		styleTab(passesTab, tab == "Passes")
 	end
@@ -1530,10 +2010,6 @@ function HUDController.Init()
 	fistTab.Btn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
 		setShopTab("Fists")
-	end)
-	classTab.Btn.Activated:Connect(function()
-		SfxPlayer.Play("UiClick")
-		setShopTab("Class")
 	end)
 	dexTab.Btn.Activated:Connect(function()
 		SfxPlayer.Play("UiClick")
@@ -1616,12 +2092,12 @@ function HUDController.Init()
 		cmpLabel.Parent = card
 
 		local buyBtn = Instance.new("TextButton")
-		buyBtn.Size = UDim2.new(1, -20, 0, 38)
-		buyBtn.Position = UDim2.fromOffset(10, 78)
+		buyBtn.Size = UDim2.new(1, -20, 0, 34)
+		buyBtn.Position = UDim2.fromOffset(10, 72)
 		buyBtn.BorderSizePixel = 0
 		buyBtn.BackgroundColor3 = C.Track
 		buyBtn.Font = RetroTheme.Fonts.Mono
-		buyBtn.TextSize = 15
+		buyBtn.TextSize = 14
 		buyBtn.TextColor3 = C.Amber
 		buyBtn.Text = "> BUY"
 		buyBtn.ZIndex = 15
@@ -1631,6 +2107,7 @@ function HUDController.Init()
 		buyStroke.Color = C.Dim
 		buyStroke.Thickness = 2
 		buyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		buyStroke.LineJoinMode = Enum.LineJoinMode.Miter
 		buyStroke.Parent = buyBtn
 
 		buyBtn.Activated:Connect(function()
@@ -1660,8 +2137,9 @@ function HUDController.Init()
 		}
 	end
 
+	local refreshEquippedClassSkillCard = buildEquippedClassSkillCard(statusGridHolder)
 	for idx, id in UpgradeConfig.ORDER do
-		createUpgradeCard(statusGridHolder, idx, id)
+		createUpgradeCard(statusGridHolder, idx + 1, id)
 	end
 	for idx, id in UpgradeConfig.COMPACTOR_ORDER do
 		createUpgradeCard(compactorGridHolder, idx, id)
@@ -1804,8 +2282,7 @@ function HUDController.Init()
 		skinBadge.Parent = card
 		RetroTheme.StylePanel(skinBadge, rCol, C.Track, 0.08)
 
-		local skinModelsFolder = ReplicatedStorage:FindFirstChild("FistSkinModels")
-		local skinTmpl = if skinModelsFolder then skinModelsFolder:FindFirstChild(sid) else nil
+		local skinTmpl = FistSkinConfig.FindHead(sid)
 		if skinTmpl and skinTmpl:IsA("Model") then
 			local vp = Instance.new("ViewportFrame")
 			vp.Size = UDim2.fromScale(1, 1)
@@ -1913,182 +2390,6 @@ function HUDController.Init()
 			StatusLbl = statusLbl,
 			ActionBtn = actionBtn,
 			ActionStroke = actionStroke,
-		}
-	end
-
-	type ClassCardRefs = {
-		Def: ScrapLoopMath.ClassDef,
-		StatusLbl: TextLabel,
-		SkillInfoLbl: TextLabel,
-		ReqLbl: TextLabel,
-		Cells: { Frame },
-		ActionBtn: TextButton,
-		ActionStroke: UIStroke,
-		UpgradeBtn: TextButton,
-		UpgradeStroke: UIStroke,
-	}
-	local classCards: { [ScrapLoopMath.ClassId]: ClassCardRefs } = {}
-	for idx, cid in ScrapLoopMath.CLASS_ORDER do
-		local def = ScrapLoopMath.CLASS_DEFS[cid]
-		local card = Instance.new("Frame")
-		card.Name = "ClassCard_" .. cid
-		card.LayoutOrder = idx
-		card.ZIndex = 14
-		card.Parent = classGridHolder
-		RetroTheme.StylePanel(card, C.Dim, C.Bezel, 0.14)
-
-		local swatch = Instance.new("Frame")
-		swatch.Position = UDim2.fromOffset(10, 12)
-		swatch.Size = UDim2.fromOffset(32, 32)
-		swatch.BackgroundColor3 = Color3.fromRGB(def.AccentColorRGB[1], def.AccentColorRGB[2], def.AccentColorRGB[3])
-		swatch.BorderSizePixel = 0
-		swatch.ZIndex = 15
-		swatch.Parent = card
-
-		local title = Instance.new("TextLabel")
-		title.Position = UDim2.fromOffset(50, 8)
-		title.Size = UDim2.new(1, -138, 0, 22)
-		title.BackgroundTransparency = 1
-		title.Font = RetroTheme.Fonts.Pixel
-		title.TextSize = 15
-		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.TextColor3 = C.Bright
-		title.Text = def.Name
-		title.ZIndex = 15
-		title.Parent = card
-
-		local statusLbl = Instance.new("TextLabel")
-		statusLbl.AnchorPoint = Vector2.new(1, 0)
-		statusLbl.Position = UDim2.new(1, -10, 0, 8)
-		statusLbl.Size = UDim2.fromOffset(92, 22)
-		statusLbl.BackgroundTransparency = 1
-		statusLbl.Font = RetroTheme.Fonts.Mono
-		statusLbl.TextSize = 13
-		statusLbl.TextXAlignment = Enum.TextXAlignment.Right
-		statusLbl.TextColor3 = C.Cash
-		statusLbl.Text = def.Tag
-		statusLbl.ZIndex = 15
-		statusLbl.Parent = card
-
-		local descLbl = Instance.new("TextLabel")
-		descLbl.Position = UDim2.fromOffset(50, 30)
-		descLbl.Size = UDim2.new(1, -60, 0, 34)
-		descLbl.BackgroundTransparency = 1
-		descLbl.Font = RetroTheme.Fonts.Mono
-		descLbl.TextSize = 12
-		descLbl.TextWrapped = true
-		descLbl.TextXAlignment = Enum.TextXAlignment.Left
-		descLbl.TextYAlignment = Enum.TextYAlignment.Top
-		descLbl.TextColor3 = C.Amber
-		descLbl.Text = def.Description
-		descLbl.ZIndex = 15
-		descLbl.Parent = card
-
-		local perkLbl = Instance.new("TextLabel")
-		perkLbl.Position = UDim2.fromOffset(10, 68)
-		perkLbl.Size = UDim2.new(1, -20, 0, 30)
-		perkLbl.BackgroundTransparency = 1
-		perkLbl.Font = RetroTheme.Fonts.Mono
-		perkLbl.TextSize = 11
-		perkLbl.TextWrapped = true
-		perkLbl.TextXAlignment = Enum.TextXAlignment.Left
-		perkLbl.TextYAlignment = Enum.TextYAlignment.Top
-		perkLbl.TextColor3 = C.Bright
-		perkLbl.Text = def.PerkSummary
-		perkLbl.ZIndex = 15
-		perkLbl.Parent = card
-
-		local skillInfoLbl = Instance.new("TextLabel")
-		skillInfoLbl.Position = UDim2.fromOffset(10, 102)
-		skillInfoLbl.Size = UDim2.new(1, -20, 0, 20)
-		skillInfoLbl.BackgroundTransparency = 1
-		skillInfoLbl.Font = RetroTheme.Fonts.Mono
-		skillInfoLbl.TextSize = 12
-		skillInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
-		skillInfoLbl.TextColor3 = C.Cash
-		skillInfoLbl.Text = ""
-		skillInfoLbl.ZIndex = 15
-		skillInfoLbl.Parent = card
-
-		local barFrame, cells = RetroTheme.BuildSegmentedBar(
-			card,
-			ScrapLoopMath.MAX_CLASS_SKILL_LEVEL,
-			UDim2.fromOffset(10, 126),
-			UDim2.new(1, -20, 0, 11)
-		)
-		barFrame.ZIndex = 15
-		for _, cell in cells do
-			cell.ZIndex = 16
-		end
-
-		local reqLbl = Instance.new("TextLabel")
-		reqLbl.Position = UDim2.fromOffset(10, 142)
-		reqLbl.Size = UDim2.new(1, -20, 0, 20)
-		reqLbl.BackgroundTransparency = 1
-		reqLbl.Font = RetroTheme.Fonts.Mono
-		reqLbl.TextSize = 12
-		reqLbl.TextXAlignment = Enum.TextXAlignment.Left
-		reqLbl.TextColor3 = C.Amber
-		reqLbl.Text = ""
-		reqLbl.ZIndex = 15
-		reqLbl.Parent = card
-
-		local actionBtn = Instance.new("TextButton")
-		actionBtn.Position = UDim2.fromOffset(10, 168)
-		actionBtn.Size = UDim2.new(0.48, -12, 0, 48)
-		actionBtn.BorderSizePixel = 0
-		actionBtn.BackgroundColor3 = C.Track
-		actionBtn.Font = RetroTheme.Fonts.Mono
-		actionBtn.TextSize = 13
-		actionBtn.TextWrapped = true
-		actionBtn.TextColor3 = C.Amber
-		actionBtn.Text = "> EQUIP"
-		actionBtn.ZIndex = 15
-		actionBtn.Parent = card
-
-		local actionStroke = Instance.new("UIStroke")
-		actionStroke.Color = C.Dim
-		actionStroke.Thickness = 2
-		actionStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		actionStroke.Parent = actionBtn
-
-		local upgradeBtn = Instance.new("TextButton")
-		upgradeBtn.AnchorPoint = Vector2.new(1, 0)
-		upgradeBtn.Position = UDim2.new(1, -10, 0, 168)
-		upgradeBtn.Size = UDim2.new(0.52, -12, 0, 48)
-		upgradeBtn.BorderSizePixel = 0
-		upgradeBtn.BackgroundColor3 = C.Track
-		upgradeBtn.Font = RetroTheme.Fonts.Mono
-		upgradeBtn.TextSize = 13
-		upgradeBtn.TextWrapped = true
-		upgradeBtn.TextColor3 = C.Amber
-		upgradeBtn.Text = "> UPGRADE [F]"
-		upgradeBtn.ZIndex = 15
-		upgradeBtn.Parent = card
-
-		local upgradeStroke = Instance.new("UIStroke")
-		upgradeStroke.Color = C.Dim
-		upgradeStroke.Thickness = 2
-		upgradeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		upgradeStroke.Parent = upgradeBtn
-
-		actionBtn.Activated:Connect(function()
-			SfxPlayer.Play("UiClick", 0.9, 0.5)
-		end)
-		upgradeBtn.Activated:Connect(function()
-			Network.UpgradeClassSkill.send({ id = cid })
-		end)
-
-		classCards[cid] = {
-			Def = def,
-			StatusLbl = statusLbl,
-			SkillInfoLbl = skillInfoLbl,
-			ReqLbl = reqLbl,
-			Cells = cells,
-			ActionBtn = actionBtn,
-			ActionStroke = actionStroke,
-			UpgradeBtn = upgradeBtn,
-			UpgradeStroke = upgradeStroke,
 		}
 	end
 
@@ -2426,6 +2727,8 @@ function HUDController.Init()
 			then (if isTouch then "BGM:OFF" else "[M] BGM:OFF")
 			else (if isTouch then "BGM:ON" else "[M] BGM:ON")
 		musicToggleBtn.TextColor3 = if muted then C.Dim else C.Amber
+		shopMusicBtn.Text = if muted then "BGM:OFF" else "BGM:ON"
+		shopMusicBtn.TextColor3 = if muted then C.Dim else C.Amber
 	end
 
 	local function syncMouseState()
@@ -2466,7 +2769,7 @@ function HUDController.Init()
 		syncMouseState()
 		SfxPlayer.Play("UiClick", if free then 1.0 else 0.90, 0.65)
 		if free then
-			RetroTheme.PlayGlitchIn(cursorBadge, CURSOR_BADGE_POS, 0.04, C.Bright)
+			RetroTheme.PlayGlitchIn(cursorBadge, UDim2.new(0.5, 0, 0, 82), 0.04, C.Bright)
 		else
 			cursorBadge.Visible = false
 		end
@@ -2531,11 +2834,41 @@ function HUDController.Init()
 	audioToggleBtn.Activated:Connect(function()
 		setAudioOpen(not audioOpen)
 	end)
+	shopAudioBtn.Activated:Connect(function()
+		SfxPlayer.Play("UiClick")
+		setAudioOpen(not audioOpen)
+	end)
+	shopMusicBtn.Activated:Connect(function()
+		SfxPlayer.ToggleMusic()
+		SfxPlayer.Play("UiClick")
+		refreshMusicToggleBtn()
+	end)
 	closeAudioBtn.Activated:Connect(function()
 		setAudioOpen(false)
 	end)
 	localPlayer:GetAttributeChangedSignal("ToggleShopAt"):Connect(function()
 		setShopOpen(not shopOpen)
+	end)
+	localPlayer:GetAttributeChangedSignal("OpenShopAt"):Connect(function()
+		setShopOpen(true)
+	end)
+
+	task.spawn(function()
+		local upgPc = workspace:WaitForChild("UpgradeComputer", 15)
+		if upgPc then
+			ensureUpgradeComputerScreen()
+			local cash = (localPlayer:GetAttribute("Cash") :: number?) or 0
+			local cheapest, canBuyAny = UpgradeConfig.GetCheapestAffordableCost(localPlayer)
+			refreshUpgradeComputerScreen(cash, cheapest, canBuyAny)
+			local prompt = upgPc:FindFirstChild("UpgradeComputerPrompt", true)
+			if prompt and prompt:IsA("ProximityPrompt") then
+				prompt.Triggered:Connect(function(triggerPlr: Player)
+					if triggerPlr == localPlayer then
+						setShopOpen(true)
+					end
+				end)
+			end
+		end
 	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
@@ -2707,43 +3040,11 @@ function HUDController.Init()
 
 	local mobileSkillBtn, mobileSkillStroke, _ = makeRoundTouchButton(
 		"MobileSkillButton",
-		70,
-		UDim2.new(1, -137, 1, -126),
+		78,
+		UDim2.new(1, -133, 1, -124),
 		C.Cash
 	)
-
-	local mobileSkillFill = Instance.new("Frame")
-	mobileSkillFill.Name = "SkillCdFill"
-	mobileSkillFill.AnchorPoint = Vector2.new(0, 1)
-	mobileSkillFill.Position = UDim2.fromScale(0, 1)
-	mobileSkillFill.Size = UDim2.fromScale(1, 0)
-	mobileSkillFill.BackgroundColor3 = C.Cash
-	mobileSkillFill.BackgroundTransparency = 0.72
-	mobileSkillFill.BorderSizePixel = 0
-	mobileSkillFill.ZIndex = 7
-	mobileSkillFill.Parent = mobileSkillBtn
-
-	local mobileSkillTitleLbl = Instance.new("TextLabel")
-	mobileSkillTitleLbl.Size = UDim2.new(1, -8, 0, 16)
-	mobileSkillTitleLbl.Position = UDim2.fromOffset(4, 14)
-	mobileSkillTitleLbl.BackgroundTransparency = 1
-	mobileSkillTitleLbl.Font = RetroTheme.Fonts.Pixel
-	mobileSkillTitleLbl.TextSize = 12
-	mobileSkillTitleLbl.TextColor3 = C.Bright
-	mobileSkillTitleLbl.Text = "SKILL"
-	mobileSkillTitleLbl.ZIndex = 9
-	mobileSkillTitleLbl.Parent = mobileSkillBtn
-
-	local mobileSkillLbl = Instance.new("TextLabel")
-	mobileSkillLbl.Size = UDim2.new(1, -8, 0, 18)
-	mobileSkillLbl.Position = UDim2.fromOffset(4, 34)
-	mobileSkillLbl.BackgroundTransparency = 1
-	mobileSkillLbl.Font = RetroTheme.Fonts.Pixel
-	mobileSkillLbl.TextSize = 13
-	mobileSkillLbl.TextColor3 = C.Cash
-	mobileSkillLbl.Text = "READY"
-	mobileSkillLbl.ZIndex = 9
-	mobileSkillLbl.Parent = mobileSkillBtn
+	local mobileSkillUI = buildMobileSkillWidget(mobileSkillBtn, mobileSkillStroke)
 
 	mobileSkillBtn.Activated:Connect(function()
 		if UpgradeConfig.GetEquippedClass(localPlayer) == "Void" then
@@ -2765,7 +3066,12 @@ function HUDController.Init()
 			then math.clamp(math.min(vp.X / 900, vp.Y / 430), 0.72, 0.94)
 			else math.clamp(math.min(vp.X / 1180, vp.Y / 640), 0.72, 1.0)
 		local touchScaleVal = math.clamp(math.min(vp.X / 880, vp.Y / 430), 0.80, 1.04)
-		local shopScaleVal = math.clamp(math.min((vp.X - 24) / 704, (vp.Y - 24) / 488), 0.56, 1.0)
+		local availH = math.max(240, vp.Y - topSafeY - 8)
+		local shopScaleVal = math.clamp(math.min((vp.X - 24) / 704, availH / 396), 0.52, 1.0)
+		SHOP_POS = if compact
+			then UDim2.new(0.5, 0, 0, topSafeY + math.floor(availH * 0.5))
+			else UDim2.fromScale(0.5, 0.5)
+		shopModal.Position = SHOP_POS
 
 		for _, sc in hudScaleObjects do
 			sc.Scale = hudScaleVal
@@ -2774,16 +3080,19 @@ function HUDController.Init()
 			sc.Scale = touchScaleVal
 		end
 		shopScale.Scale = shopScaleVal
-		summaryScale.Scale = math.clamp(math.min((vp.X - 24) / 560, (vp.Y - 24) / 428), 0.52, 1.0)
+		summaryScale.Scale = math.clamp(math.min((vp.X - 24) / 560, availH / 428), 0.50, 1.0)
 
-		audioToggleBtn.Text = if isTouch then "VOL" else "[O] VOL"
+		audioToggleBtn.Visible = not isTouch
+		musicToggleBtn.Visible = not isTouch
+		upgradeDockBtn.Visible = not isTouch
+		audioToggleBtn.Text = "[O] VOL"
 		refreshMusicToggleBtn()
-		upgBtnTitle.Text = if isTouch then "SHOP" else '<font size="30" color="rgb(255,206,56)">[U]</font> UPGRADE'
+		upgBtnTitle.Text = '<font size="30" color="rgb(255,206,56)">[U]</font> UPGRADE'
 
 		if compact then
 			-- MatchTerminal compact top-center (kept narrow clear of Roblox topbar icons)
 			matchPanel.Position = UDim2.new(0.5, 0, 0, 6)
-			matchPanel.Size = UDim2.fromOffset(252, 48)
+			matchPanel.Size = UDim2.fromOffset(264, 48)
 			matchHeader.Text = "> SCRAP_RUN"
 			matchStatusLbl.Position = UDim2.fromOffset(8, 22)
 			matchStatusLbl.Size = UDim2.new(1, -16, 0, 14)
@@ -2791,28 +3100,29 @@ function HUDController.Init()
 			matchBarTrack.Position = UDim2.fromOffset(8, 37)
 			matchBarTrack.Size = UDim2.new(1, -16, 0, 7)
 
-			-- Inventory compact top-right (aligned directly above PowerHud's compact 256px PowerTerminal)
+			-- Inventory compact top-right (aligned directly above PowerHud's compact 224px PowerTerminal)
 			invContainer.AnchorPoint = Vector2.new(1, 0)
-			invContainer.Size = UDim2.fromOffset(256, 80)
-			invTab.Size = UDim2.fromOffset(256, 20)
-			invPanel.Position = UDim2.fromOffset(0, 20)
-			invPanel.Size = UDim2.fromOffset(256, 60)
-			slotLayout.Padding = UDim.new(0, 5)
+			invContainer.Size = UDim2.fromOffset(224, 68)
+			invTab.Size = UDim2.fromOffset(224, 18)
+			invTabLabel.Size = UDim2.new(1, if isTouch then -30 else -166, 1, 0)
+			invPanel.Position = UDim2.fromOffset(0, 18)
+			invPanel.Size = UDim2.fromOffset(224, 50)
+			slotLayout.Padding = UDim.new(0, 4)
 			for _, sl in invSlots do
-				sl.Size = UDim2.fromOffset(57, 50)
+				sl.Size = UDim2.fromOffset(50, 42)
 			end
 			for _, ic in invIcons do
-				ic.Size = UDim2.fromOffset(22, 22)
+				ic.Size = UDim2.fromOffset(20, 20)
 				ic.Position = UDim2.new(0.5, 0, 0, 2)
 			end
 			for _, vl in invValLabels do
-				vl.Position = UDim2.new(0, 2, 0, 24)
-				vl.Size = UDim2.new(1, -4, 0, 15)
-				vl.TextSize = 13
+				vl.Position = UDim2.new(0, 2, 0, 22)
+				vl.Size = UDim2.new(1, -4, 0, 14)
+				vl.TextSize = 12
 			end
 			invPos = UDim2.new(1, -10, 0, topSafeY)
 
-			-- UpgradeDock compact top-left (clear of thumbstick & topbar)
+			-- UpgradeDock hidden on mobile (moved to world UpgradeComputer); positioned top-left only on compact desktop
 			upgradeDockBtn.AnchorPoint = Vector2.new(0, 0)
 			upgradeDockBtn.Size = UDim2.fromOffset(132, 54)
 			upgTab.Size = UDim2.new(1, 0, 0, 16)
@@ -2845,6 +3155,7 @@ function HUDController.Init()
 			invContainer.AnchorPoint = Vector2.new(1, 1)
 			invContainer.Size = UDim2.fromOffset(386, 106)
 			invTab.Size = UDim2.fromOffset(386, 22)
+			invTabLabel.Size = UDim2.new(1, -166, 1, 0)
 			invPanel.Position = UDim2.fromOffset(0, 22)
 			invPanel.Size = UDim2.fromOffset(386, 84)
 			slotLayout.Padding = UDim.new(0, 8)
@@ -2950,6 +3261,7 @@ function HUDController.Init()
 		shopCashLabel.Text = string.format("$%d", cash)
 
 		local cheapest, canBuyAny = UpgradeConfig.GetCheapestAffordableCost(localPlayer)
+		refreshUpgradeComputerScreen(cash, cheapest, canBuyAny)
 		local dockStroke = upgBody:FindFirstChild("RetroBorder") :: UIStroke?
 		if canBuyAny then
 			upgBtnSub.Text = string.format("> READY! $%d+", cheapest or 0)
@@ -3095,66 +3407,11 @@ function HUDController.Init()
 		end
 
 		local equippedClass = UpgradeConfig.GetEquippedClass(localPlayer)
-		for _, cid in ScrapLoopMath.CLASS_ORDER do
-			local cRefs = classCards[cid]
-			if cRefs then
-				local def = cRefs.Def
-				local owned = UpgradeConfig.IsClassOwned(localPlayer, cid)
-				local isEq = (equippedClass == cid)
-				local skillLvl = UpgradeConfig.GetClassSkillLevel(localPlayer, cid)
-				local skillCost = ScrapLoopMath.GetClassSkillUpgradeCost(cid, skillLvl)
-				local skillText = def.SkillValuesText[skillLvl] or ""
-
-				RetroTheme.UpdateSegmentedBar(cRefs.Cells, skillLvl, if not owned then C.Dim elseif skillCost then C.Amber else C.Cash)
-				cRefs.SkillInfoLbl.Text = if cid == "Void" then def.SkillName else string.format("%s [LV %d/%d]", def.SkillName, skillLvl, ScrapLoopMath.MAX_CLASS_SKILL_LEVEL)
-				cRefs.ReqLbl.Text = skillText
-
-				if isEq then
-					cRefs.StatusLbl.Text = "EQUIPPED"
-					cRefs.StatusLbl.TextColor3 = C.Cash
-					cRefs.ActionBtn.Text = "> EQUIPPED"
-					cRefs.ActionBtn.BackgroundColor3 = C.Track
-					cRefs.ActionBtn.TextColor3 = C.Cash
-					cRefs.ActionStroke.Color = C.Cash
-				elseif owned then
-					cRefs.StatusLbl.Text = "OWNED"
-					cRefs.StatusLbl.TextColor3 = C.Bright
-					cRefs.ActionBtn.Text = "> LOBBY EQUIP"
-					cRefs.ActionBtn.BackgroundColor3 = C.Track
-					cRefs.ActionBtn.TextColor3 = C.Dim
-					cRefs.ActionStroke.Color = C.Dim
-				else
-					cRefs.StatusLbl.Text = "LOCKED"
-					cRefs.StatusLbl.TextColor3 = C.Alert
-					cRefs.ActionBtn.Text = "> LOBBY GACHA"
-					cRefs.ActionBtn.BackgroundColor3 = C.Track
-					cRefs.ActionBtn.TextColor3 = C.Dim
-					cRefs.ActionStroke.Color = C.Dim
-				end
-
-				if not owned then
-					cRefs.UpgradeBtn.Text = "> LOBBY ONLY"
-					cRefs.UpgradeBtn.BackgroundColor3 = C.Track
-					cRefs.UpgradeBtn.TextColor3 = C.Dim
-					cRefs.UpgradeStroke.Color = C.Dim
-				elseif skillCost then
-					local canAffordSkill = cash >= skillCost
-					cRefs.UpgradeBtn.Text = string.format("> SKILL+ $%d", skillCost)
-					cRefs.UpgradeBtn.BackgroundColor3 = if canAffordSkill then C.Amber else C.Track
-					cRefs.UpgradeBtn.TextColor3 = if canAffordSkill then C.Ink else C.Dim
-					cRefs.UpgradeStroke.Color = if canAffordSkill then C.Bright else C.Dim
-				else
-					cRefs.UpgradeBtn.Text = "> SKILL MAX"
-					cRefs.UpgradeBtn.BackgroundColor3 = C.Track
-					cRefs.UpgradeBtn.TextColor3 = C.Cash
-					cRefs.UpgradeStroke.Color = C.Cash
-				end
-			end
-		end
+		refreshEquippedClassSkillCard(equippedClass, cash)
 
 		local eqDef = ScrapLoopMath.CLASS_DEFS[equippedClass] or ScrapLoopMath.CLASS_DEFS.Fighter
 		punchBtnLbl.Text = if eqDef.PrimaryMode == "Projectile" then "BOLT" else "ATK"
-		mobileSkillTitleLbl.Text = if equippedClass == "Fighter"
+		mobileSkillUI.Tag = if equippedClass == "Fighter"
 			then "RUSH"
 			elseif equippedClass == "Blackhole" then "HOLE"
 			elseif equippedClass == "Gojo" then "PURPLE"
@@ -3617,7 +3874,9 @@ function HUDController.Init()
 			local urgent = timeLeft <= 20
 			matchHeader.Text = if quotaMet then "> SCRAP_RUN // QUOTA MET!" else "> SCRAP_RUN // CLEAR THE YARD"
 			matchTimerLbl.TextColor3 = if urgent then C.Alert else C.Ink
-			matchStatusLbl.Text = string.format("JUNK: %d/%d LEFT | CUBES: %d | CLEAR: %d%%", rem, tot, roundStacked, pct)
+			matchStatusLbl.Text = if isTouch
+				then string.format("JUNK: %d/%d | CUBE: %d | %d%%", rem, tot, roundStacked, pct)
+				else string.format("JUNK: %d/%d LEFT | CUBES: %d | CLEAR: %d%%", rem, tot, roundStacked, pct)
 			matchStatusLbl.TextColor3 = if quotaMet then C.Cash elseif rem <= Config.MATCH_AUTO_HIGHLIGHT_REMAINING then C.Cash else C.Bright
 			local fillRatio = if tot > 0 then math.clamp(rem / tot, 0, 1) else 0
 			matchBarFill.Size = UDim2.fromScale(fillRatio, 1)
@@ -3781,15 +4040,17 @@ function HUDController.Init()
 		refreshMatchHUD()
 	end)
 
-	local cursorAccum = 0
-	local cursorVisible = true
-	local lastPromptKey = ""
-	local lastPromptTarget: Instance? = nil
+	local hudState = {
+		cursorAccum = 0,
+		cursorVisible = true,
+		lastPromptKey = "",
+		lastPromptTarget = nil :: Instance?,
+	}
 
 	local function showTargetPrompt(key: string, targetInst: Instance?, strokeCol: Color3)
-		if lastPromptKey ~= key or lastPromptTarget ~= targetInst then
-			lastPromptKey = key
-			lastPromptTarget = targetInst
+		if hudState.lastPromptKey ~= key or hudState.lastPromptTarget ~= targetInst then
+			hudState.lastPromptKey = key
+			hudState.lastPromptTarget = targetInst
 			RetroTheme.PlayGlitchIn(targetFrame, targetBasePos, 0.14, strokeCol)
 		else
 			targetFrame.Visible = true
@@ -3797,12 +4058,12 @@ function HUDController.Init()
 	end
 
 	RunService.RenderStepped:Connect(function(dt: number)
-		cursorAccum += dt
-		if cursorAccum >= 0.48 then
-			cursorAccum = 0
-			cursorVisible = not cursorVisible
+		hudState.cursorAccum += dt
+		if hudState.cursorAccum >= 0.48 then
+			hudState.cursorAccum = 0
+			hudState.cursorVisible = not hudState.cursorVisible
 			local prefix = if isTouch then "/ INV: " else "/ INVENTORY: "
-			invTabLabel.Text = prefix .. (if cursorVisible then "_" else " ")
+			invTabLabel.Text = prefix .. (if hudState.cursorVisible then "_" else " ")
 		end
 
 		if hitMarkerTimer > 0 then
@@ -3847,13 +4108,19 @@ function HUDController.Init()
 			then ((localPlayer:GetAttribute("AbilityCooldown") :: number?) or Config.VOID_COOLDOWN)
 			else ScrapLoopMath.GetClassSkillSpec(pStats.EquippedClass, pStats.ClassSkillLevel, pStats.PunchDamage).Cooldown
 		local accentCol = Color3.fromRGB(cDef.AccentColorRGB[1], cDef.AccentColorRGB[2], cDef.AccentColorRGB[3])
+		local nowSec = workspace:GetServerTimeNow()
+		skillPillGojo.Visible = (pStats.EquippedClass == "Gojo")
+		skillPillIcon.Visible = (pStats.EquippedClass ~= "Gojo")
+		if pStats.EquippedClass ~= "Gojo" then
+			skillPillIcon.Image = CLASS_ICON_MAP[pStats.EquippedClass] or RetroTheme.Icons.Power
+		end
 		if pStats.EquippedClass == "Barrier" then
 			-- Barrier: [F] REPULSE cooldown + [R] field state
-			local repLeft = math.max(0, ((localPlayer:GetAttribute("BarrierRepulseReadyAt") :: number?) or 0) - workspace:GetServerTimeNow())
+			local repLeft = math.max(0, ((localPlayer:GetAttribute("BarrierRepulseReadyAt") :: number?) or 0) - nowSec)
 			local fieldTxt = if localPlayer:GetAttribute("BarrierField") == true then "ON" else "OFF"
 			local chargeAt = (localPlayer:GetAttribute("BarrierChargeStartAt") :: number?) or 0
 			local repTxt = if chargeAt > 0
-				then string.format("CHARGE %d%%", math.floor(100 * ScrapLoopMath.BarrierRepulseCharge(workspace:GetServerTimeNow() - chargeAt, Config.BARRIER_REPULSE_CHARGE_TIME)))
+				then string.format("CHARGE %d%%", math.floor(100 * ScrapLoopMath.BarrierRepulseCharge(nowSec - chargeAt, Config.BARRIER_REPULSE_CHARGE_TIME)))
 				elseif repLeft <= 0.05 then "READY (HOLD)"
 				else string.format("%.1fs", repLeft)
 			skillHudLbl.Text = string.format("> [F] REPULSE %s  |  [R] NULL FIELD %s", repTxt, fieldTxt)
@@ -3861,6 +4128,7 @@ function HUDController.Init()
 			skillPillStroke.Color = accentCol
 			skillCdFill.Size = UDim2.fromScale(math.clamp(1 - repLeft / Config.BARRIER_REPULSE_COOLDOWN, 0, 1), 1)
 			skillCdFill.BackgroundColor3 = if repLeft <= 0.05 then C.Cash else accentCol
+			refreshMobileSkillWidget(mobileSkillUI, pStats.EquippedClass, accentCol, repLeft, Config.BARRIER_REPULSE_COOLDOWN, nowSec)
 		elseif cdLeft <= 0.05 then
 			skillHudLbl.Text = string.format("> [F] %s // %s [LV %d READY]", cDef.Name, cDef.SkillName, pStats.ClassSkillLevel)
 			skillHudLbl.TextColor3 = C.Bright
@@ -3868,11 +4136,7 @@ function HUDController.Init()
 			skillPillStroke.Color = accentCol
 			skillCdFill.Size = UDim2.fromScale(1, 1)
 			skillCdFill.BackgroundColor3 = C.Cash
-			mobileSkillLbl.Text = "READY"
-			mobileSkillLbl.TextColor3 = C.Cash
-			mobileSkillStroke.Color = accentCol
-			mobileSkillStroke.Transparency = 0.1
-			mobileSkillFill.Size = UDim2.fromScale(1, 0)
+			refreshMobileSkillWidget(mobileSkillUI, pStats.EquippedClass, accentCol, 0, totalCd, nowSec)
 		else
 			local ratio = math.clamp(1 - cdLeft / math.max(0.1, totalCd), 0, 1)
 			skillHudLbl.Text = string.format("> [F] %s // %s [%.1fs]", cDef.Name, cDef.SkillName, cdLeft)
@@ -3881,12 +4145,7 @@ function HUDController.Init()
 			skillPillStroke.Color = C.Dim
 			skillCdFill.Size = UDim2.fromScale(ratio, 1)
 			skillCdFill.BackgroundColor3 = accentCol
-			mobileSkillLbl.Text = string.format("%.1fs", cdLeft)
-			mobileSkillLbl.TextColor3 = C.Amber
-			mobileSkillStroke.Color = C.Dim
-			mobileSkillStroke.Transparency = 0.35
-			mobileSkillFill.Size = UDim2.fromScale(1, ratio)
-			mobileSkillFill.BackgroundColor3 = accentCol
+			refreshMobileSkillWidget(mobileSkillUI, pStats.EquippedClass, accentCol, cdLeft, totalCd, nowSec)
 		end
 
 		local ctx = GrabController.GetLookContext()
@@ -3986,6 +4245,40 @@ function HUDController.Init()
 			return
 		end
 
+		if ctx.Kind == "UpgradeComputer" then
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Cash
+
+			hpTrack.Visible = false
+			targetFrame.Size = UDim2.fromOffset(304, 32)
+			targetLabel.TextColor3 = C.Cash
+			targetLabel.Text = if isTouch
+				then "> เปิดคอม Upgrade & Audio"
+				else "> [E] เปิดคอม Upgrade & Audio"
+			showTargetPrompt("UpgradeComputer", ctx.Target, C.Cash)
+
+			mobileActionBtn.Visible = showTouchAction
+			setMobileActionStyle("PC", RetroTheme.Icons.Compactor, C.Cash)
+			return
+		end
+
+		if ctx.Kind == "ContractBoard" then
+			crosshair.Size = UDim2.fromOffset(10, 10)
+			crosshair.BackgroundColor3 = C.Amber
+
+			hpTrack.Visible = false
+			targetFrame.Size = UDim2.fromOffset(296, 32)
+			targetLabel.TextColor3 = C.Amber
+			targetLabel.Text = if isTouch
+				then "> ดูบอร์ด Contracts ภารกิจ"
+				else "> [E] ดูบอร์ด Contracts"
+			showTargetPrompt("ContractBoard", ctx.Target, C.Amber)
+
+			mobileActionBtn.Visible = showTouchAction
+			setMobileActionStyle("QUEST", RetroTheme.Icons.Cube, C.Amber)
+			return
+		end
+
 		if ctx.Kind == "PowerDock" then
 			crosshair.Size = UDim2.fromOffset(10, 10)
 			crosshair.BackgroundColor3 = C.Cash
@@ -4044,8 +4337,8 @@ function HUDController.Init()
 			return
 		end
 
-		lastPromptKey = ""
-		lastPromptTarget = nil
+		hudState.lastPromptKey = ""
+		hudState.lastPromptTarget = nil
 		crosshair.Size = UDim2.fromOffset(6, 6)
 		crosshair.BackgroundColor3 = C.Amber
 		targetFrame.Visible = false

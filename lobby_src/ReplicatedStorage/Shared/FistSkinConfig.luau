@@ -263,6 +263,25 @@ FistSkinConfig.SHOP_ITEMS = {
 	},
 } :: { [ShopItemId]: ShopItemDef }
 
+function FistSkinConfig.FindFistAssets(): Instance?
+	local assets = game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
+	return if assets then assets:FindFirstChild("Fists") else nil
+end
+
+function FistSkinConfig.FindHead(skinId: string): Instance?
+	local fists = FistSkinConfig.FindFistAssets()
+	local heads = if fists then fists:FindFirstChild("Heads") else nil
+	if heads then
+		if skinId == FistSkinConfig.DEFAULT_SKIN then
+			return heads:FindFirstChild("Default")
+		end
+		local skins = heads:FindFirstChild("Skins")
+		return if skins then skins:FindFirstChild(skinId) else nil
+	end
+	local legacy = game:GetService("ReplicatedStorage"):FindFirstChild("FistSkinModels")
+	return if legacy then legacy:FindFirstChild(skinId) else nil
+end
+
 function FistSkinConfig.IsValidSkinId(raw: unknown): boolean
 	return typeof(raw) == "string" and FistSkinConfig.SKINS[raw :: FistSkinId] ~= nil
 end

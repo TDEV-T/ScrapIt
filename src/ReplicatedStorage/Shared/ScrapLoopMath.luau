@@ -443,13 +443,13 @@ ScrapLoopMath.CLASS_DEFS = {
 		Tag = "LIM",
 		Cost = 620,
 		RequiredCubes = 10,
-		PrimaryMode = "Projectile",
-		ProjectileRange = 44,
+		PrimaryMode = "Melee",
+		ProjectileRange = 0,
 		AccentColorRGB = { 210, 92, 255 },
 		SecondaryColorRGB = { 98, 226, 255 },
 		SkillName = "HOLLOW PURPLE",
-		Description = "Limitless caster. Fires cursed bolts instead of melee punches!",
-		PerkSummary = "[LMB] CURSED BOLT (44m RANGE)  |  [F] HOLLOW PURPLE BEAM",
+		Description = "Punch up close and fire Hollow Purple through distant targets.",
+		PerkSummary = "[LMB] PUNCH  |  [F] HOLLOW PURPLE",
 		SkillUpgradeCosts = { 200, 520, 1250, 2700 },
 		SkillValuesText = {
 			"7m ORB / 56m PIERCE / 10.0s CD",
@@ -540,7 +540,7 @@ function ScrapLoopMath.GetClassSkillSpec(classId: ClassId, skillLevel: number, p
 			TickCount = 4,
 			DamagePerTick = math.max(4, math.round(baseDmg * (1.5 + 0.35 * lvl))),
 			FinisherDamage = math.max(6, math.round(baseDmg * (2.4 + 0.55 * lvl))),
-			ProjectileRange = 44.0,
+			ProjectileRange = 0,
 		}
 	end
 

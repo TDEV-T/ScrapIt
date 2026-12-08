@@ -335,8 +335,15 @@ function FistArmoryController.Init(ctx: InitContext)
 	lockerScroll.ZIndex = 16
 	lockerScroll.Parent = rightContainer
 
+	local lockerPad = Instance.new("UIPadding")
+	lockerPad.PaddingLeft = UDim.new(0, 4)
+	lockerPad.PaddingRight = UDim.new(0, 10)
+	lockerPad.PaddingTop = UDim.new(0, 4)
+	lockerPad.PaddingBottom = UDim.new(0, 4)
+	lockerPad.Parent = lockerScroll
+
 	local lockerGrid = Instance.new("UIGridLayout")
-	lockerGrid.CellSize = UDim2.fromOffset(228, 108)
+	lockerGrid.CellSize = UDim2.fromOffset(220, 108)
 	lockerGrid.CellPadding = UDim2.fromOffset(10, 10)
 	lockerGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	lockerGrid.Parent = lockerScroll
@@ -353,6 +360,13 @@ function FistArmoryController.Init(ctx: InitContext)
 	shopScroll.Visible = false
 	shopScroll.ZIndex = 16
 	shopScroll.Parent = rightContainer
+
+	local shopPad = Instance.new("UIPadding")
+	shopPad.PaddingLeft = UDim.new(0, 4)
+	shopPad.PaddingRight = UDim.new(0, 10)
+	shopPad.PaddingTop = UDim.new(0, 4)
+	shopPad.PaddingBottom = UDim.new(0, 4)
+	shopPad.Parent = shopScroll
 
 	local shopLayout = Instance.new("UIListLayout")
 	shopLayout.Padding = UDim.new(0, 8)
@@ -386,8 +400,7 @@ function FistArmoryController.Init(ctx: InitContext)
 			previewModel = nil
 		end
 		previewCenterOffset = CFrame.identity
-		local folder = ReplicatedStorage:FindFirstChild("FistSkinModels")
-		local tmpl = if folder then folder:FindFirstChild(skinId) else nil
+		local tmpl = FistSkinConfig.FindHead(skinId)
 		if tmpl and tmpl:IsA("Model") then
 			local clone = tmpl:Clone()
 			for _, d in clone:GetDescendants() do
@@ -422,8 +435,7 @@ function FistArmoryController.Init(ctx: InitContext)
 		box.Parent = parent
 		ToyTheme.StylePanel(box, accentCol, C.Track, 0)
 
-		local folder = ReplicatedStorage:FindFirstChild("FistSkinModels")
-		local tmpl = if folder then folder:FindFirstChild(skinId) else nil
+		local tmpl = FistSkinConfig.FindHead(skinId)
 		if tmpl and tmpl:IsA("Model") then
 			local vp = Instance.new("ViewportFrame")
 			vp.Size = UDim2.fromScale(1, 1)

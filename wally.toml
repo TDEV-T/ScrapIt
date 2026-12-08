@@ -14,6 +14,7 @@ promise = "evaera/promise@=4.0.0"
 ripple = "littensy/ripple@=0.10.2"
 sift = "csqrl/sift@=0.0.11"
 signal = "sleitnick/signal@=2.0.3"
+vide = "centau/vide@=0.4.1"
 
 [server-dependencies]
 profilestore = "lm-loleris/profilestore@=1.0.3"

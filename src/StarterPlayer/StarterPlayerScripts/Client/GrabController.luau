@@ -21,7 +21,7 @@ local localPlayer = Players.LocalPlayer
 local GrabController = {}
 
 export type LookContext = {
-	Kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "CompactorFar" | "PowerDock" | "None",
+	Kind: "Scrap" | "TrashCube" | "GridStation" | "Compactor" | "CompactorFar" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | "None",
 	Target: Instance?,
 }
 
@@ -132,7 +132,7 @@ local function buildInteractRayParams(): RaycastParams
 	return params
 end
 
-local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | nil, Instance?)
+local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | nil, Instance?)
 	if not inst then
 		return nil, nil
 	end
@@ -164,6 +164,18 @@ local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "
 		return "Compactor", hopper or compactor
 	end
 
+	local upgPc = workspace:FindFirstChild("UpgradeComputer")
+	if upgPc and inst:IsDescendantOf(upgPc) then
+		local scr = upgPc:FindFirstChild("UC_ScreenPlate", true)
+		return "UpgradeComputer", scr or upgPc
+	end
+
+	local cBoard = workspace:FindFirstChild("ContractBoard")
+	if cBoard and inst:IsDescendantOf(cBoard) then
+		local scr = cBoard:FindFirstChild("CB_BoardScreen", true)
+		return "ContractBoard", scr or cBoard
+	end
+
 	local powerDock = workspace:FindFirstChild("PowerDock")
 	local dockLed = if powerDock then powerDock:FindFirstChild("LED") else nil
 	if dockLed and (inst == dockLed or inst:IsDescendantOf(dockLed)) then
@@ -173,7 +185,7 @@ local function classifyInteractable(inst: Instance?): ("Scrap" | "TrashCube" | "
 	return nil, nil
 end
 
-function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | "PowerDock" | nil, Instance?)
+function GrabController.FindInteractableAlongRay(origin: Vector3, direction: Vector3): ("Scrap" | "TrashCube" | "GridStation" | "Compactor" | "PowerDock" | "UpgradeComputer" | "ContractBoard" | nil, Instance?)
 	local params = buildInteractRayParams()
 	local unitDir = direction.Unit
 	local interactRange = UpgradeConfig.GetPlayerStats(localPlayer).InteractRange
@@ -230,6 +242,10 @@ function GrabController.GetLookContext(): LookContext
 		return { Kind = "Scrap", Target = target }
 	elseif kind == "TrashCube" and target then
 		return { Kind = "TrashCube", Target = target }
+	elseif kind == "UpgradeComputer" and target then
+		return { Kind = "UpgradeComputer", Target = target }
+	elseif kind == "ContractBoard" and target then
+		return { Kind = "ContractBoard", Target = target }
 	elseif kind == "PowerDock" and target then
 		return { Kind = "PowerDock", Target = target }
 	end
@@ -280,12 +296,14 @@ local function setHoverHighlight(target: Instance?, kind: "Scrap" | "TrashCube" 
 		hl.FillColor = Color3.fromRGB(255, 220, 90)
 		hl.FillTransparency = 0.45
 		hl.OutlineColor = Color3.fromRGB(255, 245, 160)
-		hl.OutlineTransparency = 0
+		hl.OutlineTransparency = 0.6
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	elseif kind == "TrashCube" then
 		hl.FillColor = Color3.fromRGB(85, 220, 255)
 		hl.FillTransparency = 0.45
 		hl.OutlineColor = Color3.fromRGB(165, 245, 255)
-		hl.OutlineTransparency = 0
+		hl.OutlineTransparency = 0.6
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	elseif kind == "GridStation" then
 		hl.FillColor = Color3.fromRGB(95, 235, 255)
 		hl.FillTransparency = 0.72
@@ -492,8 +510,14 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 				warnBagFull("WALK TO FRONT OF COMPACTOR!")
 			end
 			return
+		elseif kind == "UpgradeComputer" then
+			localPlayer:SetAttribute("OpenShopAt", os.clock())
+			return
+		elseif kind == "ContractBoard" then
+			localPlayer:SetAttribute("OpenContractsAt", os.clock())
+			return
 		elseif kind == "PowerDock" then
-			localPlayer:SetAttribute("ToggleShopAt", os.clock())
+			localPlayer:SetAttribute("OpenShopAt", os.clock())
 			return
 		end
 	end
@@ -509,8 +533,12 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 		GrabController.TryFeedCompactor()
 	elseif ctx.Kind == "CompactorFar" then
 		warnBagFull("WALK TO FRONT OF COMPACTOR!")
+	elseif ctx.Kind == "UpgradeComputer" then
+		localPlayer:SetAttribute("OpenShopAt", os.clock())
+	elseif ctx.Kind == "ContractBoard" then
+		localPlayer:SetAttribute("OpenContractsAt", os.clock())
 	elseif ctx.Kind == "PowerDock" then
-		localPlayer:SetAttribute("ToggleShopAt", os.clock())
+		localPlayer:SetAttribute("OpenShopAt", os.clock())
 	end
 end
 
@@ -650,7 +678,7 @@ function GrabController.SetMobileActionHolding(holding: boolean)
 		holdingGridPlace = true
 		holdingFeed = false
 		holdingCollect = false
-	elseif ctx.Kind ~= "PowerDock" then
+	elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "UpgradeComputer" and ctx.Kind ~= "ContractBoard" then
 		holdingCollect = true
 		holdingFeed = false
 		holdingGridPlace = false
@@ -702,7 +730,7 @@ function GrabController.Init()
 				holdingFeed = true
 			elseif ctx.Kind == "GridStation" then
 				holdingGridPlace = true
-			elseif ctx.Kind ~= "PowerDock" then
+			elseif ctx.Kind ~= "PowerDock" and ctx.Kind ~= "UpgradeComputer" and ctx.Kind ~= "ContractBoard" then
 				holdingCollect = true
 			end
 			GrabController.PerformContextInteract()
@@ -761,8 +789,12 @@ function GrabController.Init()
 					else
 						warnBagFull("WALK TO FRONT OF COMPACTOR!")
 					end
+				elseif kind == "UpgradeComputer" then
+					localPlayer:SetAttribute("OpenShopAt", os.clock())
+				elseif kind == "ContractBoard" then
+					localPlayer:SetAttribute("OpenContractsAt", os.clock())
 				elseif kind == "PowerDock" then
-					localPlayer:SetAttribute("ToggleShopAt", os.clock())
+					localPlayer:SetAttribute("OpenShopAt", os.clock())
 				end
 			end
 		end
@@ -816,7 +848,7 @@ function GrabController.Init()
 		if holdingCollect and now - lastHoldCollectAt >= 0.075 then
 			lastHoldCollectAt = now
 			local ctx = GrabController.GetLookContext()
-			if ctx.Kind ~= "Compactor" and ctx.Kind ~= "PowerDock" and ctx.Kind ~= "GridStation" then
+			if ctx.Kind ~= "Compactor" and ctx.Kind ~= "PowerDock" and ctx.Kind ~= "UpgradeComputer" and ctx.Kind ~= "ContractBoard" and ctx.Kind ~= "GridStation" then
 				local stats = UpgradeConfig.GetPlayerStats(localPlayer)
 				collectNearbyScrap(math.max(stats.InteractRange, 14), 3, now, true)
 			end

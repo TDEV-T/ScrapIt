@@ -466,10 +466,57 @@ local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3
 		local visualDiameter = orbDiam * 0.45
 		local purpleCore = makeVfxPart("HollowPurpleCore", Enum.PartType.Ball, Vector3.one * visualDiameter, Color3.fromRGB(155, 43, 255), Enum.Material.Neon, 0.46)
 		purpleCore.CFrame = lookCF
+		local blades = ReplicatedStorage:FindFirstChild("HollowPurpleBlades")
+		if blades and blades:IsA("Model") then
+			local vortex = blades:Clone()
+			vortex.Name = "HollowPurpleVortex"
+			vortex:ScaleTo(visualDiameter)
+			vortex:PivotTo(lookCF)
+			for _, blade in vortex:GetChildren() do
+				if blade:IsA("BasePart") then
+					local weld = Instance.new("WeldConstraint")
+					weld.Part0 = purpleCore
+					weld.Part1 = blade
+					weld.Parent = blade
+					blade.Anchored = false
+				end
+			end
+			vortex.Parent = purpleCore
+		else
+			for strand = 0, 1 do
+				local previous: Attachment? = nil
+				for step = 0, 4 do
+					local t = step / 4
+					local angle = strand * math.pi + t * 5.6
+					local radius = visualDiameter * (0.4 + 0.3 * math.sin(t * math.pi))
+					local point = Instance.new("Attachment")
+					point.Position = Vector3.new(math.cos(angle) * radius, math.sin(angle) * radius, visualDiameter * (2.1 * t - 0.28))
+					point.Axis = Vector3.new(-math.sin(angle), math.cos(angle), 0.6).Unit
+					point.Parent = purpleCore
+					if previous then
+						local ribbon = Instance.new("Beam")
+						ribbon.Attachment0 = previous
+						ribbon.Attachment1 = point
+						ribbon.FaceCamera = true
+						ribbon.CurveSize0 = visualDiameter * 0.27
+						ribbon.CurveSize1 = visualDiameter * 0.27
+						ribbon.Width0 = visualDiameter * (1.25 - t) * 0.48
+						ribbon.Width1 = visualDiameter * (1 - t) * 0.48
+						ribbon.Color = ColorSequence.new(if strand == 0 then Color3.fromRGB(54, 13, 94) else Color3.fromRGB(172, 60, 255))
+						ribbon.Texture = "rbxasset://textures/particles/smoke_main.dds"
+						ribbon.TextureSpeed = 1.8
+						ribbon.TextureLength = visualDiameter * 0.8
+						ribbon.Transparency = NumberSequence.new(0.08)
+						ribbon.Parent = point
+					end
+					previous = point
+				end
+			end
+		end
 		local wake = addPurpleTrail(purpleCore, Color3.fromRGB(205, 110, 255), visualDiameter * 0.65, 0.15)
 		purpleCore.Parent = folder
 
-		local innerCore = makeVfxPart("HollowPurpleInner", Enum.PartType.Ball, Vector3.one * (visualDiameter * 0.68), Color3.fromRGB(31, 10, 60), Enum.Material.SmoothPlastic, 0)
+		local innerCore = makeVfxPart("HollowPurpleInner", Enum.PartType.Ball, Vector3.one * (visualDiameter * 0.54), Color3.fromRGB(255, 208, 255), Enum.Material.Neon, 0)
 		innerCore.CFrame = lookCF
 		innerCore.Parent = folder
 
@@ -493,7 +540,7 @@ local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3
 		local twCore = TweenService:Create(
 			purpleCore,
 			TweenInfo.new(travelDur, Enum.EasingStyle.Linear),
-			{ Position = endPos }
+			{ CFrame = CFrame.new(endPos) * lookCF.Rotation * CFrame.Angles(0, 0, math.rad(165)) }
 		)
 		local twInner = TweenService:Create(
 			innerCore,
@@ -534,6 +581,13 @@ local function playHollowPurpleVfx(caster: Player, origin: Vector3, dir: Vector3
 			purpleCore.Transparency = 1
 			light.Enabled = false
 			wake.Enabled = false
+			local vortex = purpleCore:FindFirstChild("HollowPurpleVortex")
+			if vortex then vortex:Destroy() end
+			for _, child in purpleCore:GetDescendants() do
+				if child:IsA("Beam") then
+					child.Enabled = false
+				end
+			end
 			task.delay(wake.Lifetime, function()
 				purpleCore:Destroy()
 			end)
