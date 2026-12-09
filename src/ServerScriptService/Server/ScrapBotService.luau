@@ -373,6 +373,13 @@ local function takeCube(bot: ActiveBot, cube: BasePart)
 	if not cube.Parent or cube:GetAttribute("Claimed") or cube:GetAttribute("ProducerUserId") ~= bot.Owner.UserId then
 		return
 	end
+	if ScrapService.GetCubeCount(cube) > 1 then
+		local carried = cube:Clone()
+		local _, units = ScrapService.TakeCubeUnits(cube, 1)
+		carried:SetAttribute("CubeCount", 1)
+		carried:SetAttribute("CubeValueUnits", units)
+		cube = carried
+	end
 	cube:SetAttribute("Claimed", true)
 	cube:SetAttribute("BotCarried", true)
 	table.insert(bot.Cubes, { Part = cube, Size = cube.Size })

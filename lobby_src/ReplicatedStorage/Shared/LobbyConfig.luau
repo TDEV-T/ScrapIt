@@ -16,9 +16,6 @@ export type LobbyClassDef = {
 }
 
 local LobbyConfig = {
-	LOBBY_PLACE_ID = 85058233035590,
-	INGAME_PLACE_ID = 134226738632937,
-
 	QUEUE_COUNTDOWN_SEC = 5,
 	QUEUE_MAX_PLAYERS = 8,
 

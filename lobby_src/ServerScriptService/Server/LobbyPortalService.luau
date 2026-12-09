@@ -303,7 +303,7 @@ local function launchPod(pod: PodEntry)
 	local opt = Instance.new("TeleportOptions")
 	opt.ShouldReserveServer = true
 	local members = pod.Members
-	if not TeleportGuard.Send(LobbyConfig.INGAME_PLACE_ID, group, opt) then
+	if not TeleportGuard.Send(group, opt) then
 		if pod.State == "Launching" and pod.Members == members then
 			pod.State = "Open"
 			pod.TimeLeft = LobbyConfig.POD_COUNTDOWN_SEC
@@ -383,7 +383,7 @@ function LobbyPortalService.Init()
 			removeMember(curPod, player, false)
 			broadcastPods()
 		end
-		TeleportGuard.Send(LobbyConfig.INGAME_PLACE_ID, { player }, nil)
+		TeleportGuard.Send({ player }, nil)
 	end)
 
 	-- Animate Class Gacha floating orb

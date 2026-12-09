@@ -56,7 +56,8 @@ local Config = {
 
 	-- DEV flags: only honoured inside Studio (RunService:IsStudio), so a forgotten flag can't reach live players
 	DEV_ABILITY_ALWAYS_ON = false, -- enable only for a targeted Studio skill test
-	DEV_FORCE_CLASS = nil :: string?, -- Set a class ID in Studio to override the equipped class.
+	DEV_FORCE_CLASS = "Blackhole" :: string?, -- Set nil to use the saved class.
+	DEV_FORCE_STARTING_CASH = 100000 :: number?, -- Exact Cash on join. Set nil to use the saved balance.
 	DEV_CLASS_CYCLE_KEY = Enum.KeyCode.RightBracket, -- Studio only: press "]" to equip the next class
 	DEV_ABILITY_COOLDOWN = nil :: number?, -- use each class's normal cooldown
 	BARRAGE_DAMAGE_MULT = 0.35,
@@ -130,7 +131,6 @@ local Config = {
 		{ Fraction = 0.75, Cash = 400 },
 		{ Fraction = 0.90, Cash = 700 },
 	},
-	LOBBY_PLACE_ID = 85058233035590,
 	RETURN_TO_LOBBY_DELAY = 15,
 	COLLAPSE_GRAVITY_DURATION_MIN = 0.16,
 	COLLAPSE_GRAVITY_DURATION_MAX = 0.44,
@@ -165,6 +165,7 @@ local Config = {
 	COMPACTOR_CAPACITY = 10,
 	COMPACT_DURATION = 2.0,
 	CUBE_EJECT_SPEED = 24,
+	BLACKHOLE_MAX_PHYSICAL_CUBES = 8,
 
 	-- Deposit Machine & 2x2 Stacking Grid
 	GRID_COLS = 2,

@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -11,6 +12,7 @@ local GamePassConfig = require(Shared:WaitForChild("GamePassConfig"))
 local Network = require(Shared:WaitForChild("Network"))
 local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
+local TeleportRoutes = require(ServerScriptService:WaitForChild("TeleportRoutes"))
 
 local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
@@ -52,6 +54,16 @@ local function hasPlayers(): boolean
 end
 
 local function returnPlayersToLobby(targets: { Player })
+	if RunService:IsStudio() then
+		warn("[MatchService] Studio Mode: cross-place teleport to Lobby skipped.")
+		return
+	end
+	local lobbyPlaceId = TeleportRoutes.IngameToLobby[game.PlaceId]
+	if not lobbyPlaceId then
+		warn(`[MatchService] No Lobby destination configured for Ingame place {game.PlaceId}`)
+		return
+	end
+
 	local readyList: { Player } = {}
 	for _, plr in targets do
 		if plr.Parent == Players and not teleportingPlayers[plr] then
@@ -63,13 +75,9 @@ local function returnPlayersToLobby(targets: { Player })
 	if #readyList == 0 then
 		return
 	end
-	if RunService:IsStudio() then
-		warn("[MatchService] Studio Mode: cross-place teleport to Lobby skipped.")
-		return
-	end
-	local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, Config.LOBBY_PLACE_ID, readyList)
+	local ok, err = pcall(TeleportService.TeleportAsync, TeleportService, lobbyPlaceId, readyList)
 	if not ok then
-		warn("[MatchService] TeleportAsync to Lobby failed:", tostring(err))
+		warn(`[MatchService] TeleportAsync {game.PlaceId} -> {lobbyPlaceId} failed: {err}`)
 		for _, plr in readyList do
 			teleportingPlayers[plr] = nil
 		end

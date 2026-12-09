@@ -62,15 +62,15 @@ local TrashTypes: any = {
 }
 
 local PIECE_SPECS: { [string]: LowPolyPieceSpec } = {
-	-- Tier 1 Light Junk: 16 HP, 1 scrap per piece
-	LP_Can = { DisplayName = "Crushed Tin Can", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_GearSmall = { DisplayName = "Small Rust Gear", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_Bracket = { DisplayName = "Steel Bracket", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_Foil1 = { DisplayName = "Scrap Metal Foil", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_Foil2 = { DisplayName = "Scrap Metal Foil", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_Spring = { DisplayName = "Coil Spring", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_WireMesh = { DisplayName = "Wire Mesh", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
-	LP_Fan = { DisplayName = "Broken Fan", MaxHP = 16, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	-- Tier 1 Light Junk: 4 HP, 1 scrap per piece
+	LP_Can = { DisplayName = "Crushed Tin Can", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_GearSmall = { DisplayName = "Small Rust Gear", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Bracket = { DisplayName = "Steel Bracket", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Foil1 = { DisplayName = "Scrap Metal Foil", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Foil2 = { DisplayName = "Scrap Metal Foil", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Spring = { DisplayName = "Coil Spring", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_WireMesh = { DisplayName = "Wire Mesh", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
+	LP_Fan = { DisplayName = "Broken Fan", MaxHP = 4, ScrapDropMin = 1, ScrapDropMax = 1, TrashTypeId = "ScrapHeap" },
 
 	-- Tier 2 Medium Junk: 20–24 HP, 1–3 scrap per piece
 	LP_Crate = { DisplayName = "Battered Wood Crate", MaxHP = 24, ScrapDropMin = 2, ScrapDropMax = 3, TrashTypeId = "CardboardBox" },

@@ -4,10 +4,12 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 local TeleportService = game:GetService("TeleportService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Network = require(Shared:WaitForChild("Network"))
+local TeleportRoutes = require(ServerScriptService:WaitForChild("TeleportRoutes"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 
@@ -55,7 +57,7 @@ local function teleport(placeId: number, group: { Player }, options: TeleportOpt
 		if ok then
 			return true
 		end
-		warn(string.format("[TeleportGuard] TeleportAsync try %d failed: %s", attempt, tostring(err)))
+		warn(`[TeleportGuard] TeleportAsync {game.PlaceId} -> {placeId}, try {attempt} failed: {err}`)
 		if attempt < MAX_CALL_TRIES then
 			task.wait(BACKOFF[attempt])
 		end
@@ -66,8 +68,16 @@ local function teleport(placeId: number, group: { Player }, options: TeleportOpt
 	return false
 end
 
-function TeleportGuard.Send(placeId: number, group: { Player }, options: TeleportOptions?): boolean
+function TeleportGuard.Send(group: { Player }, options: TeleportOptions?): boolean
 	if #group == 0 then
+		return false
+	end
+
+	local placeId = TeleportRoutes.LobbyToIngame[game.PlaceId]
+	local isStudio = RunService:IsStudio()
+	if not isStudio and not placeId then
+		warn(`[TeleportGuard] No Ingame destination configured for Lobby place {game.PlaceId}`)
+		notifyPlayers(group, "This Lobby has no Ingame destination configured.", true)
 		return false
 	end
 
@@ -93,11 +103,12 @@ function TeleportGuard.Send(placeId: number, group: { Player }, options: Telepor
 		end
 	end
 
-	if RunService:IsStudio() then
+	if isStudio then
 		notifyPlayers(validGroup, "Studio Mode: Publish & play in Roblox Client to teleport to Ingame!", false)
 		task.delay(2.5, release, validGroup)
 		return true
 	end
+	assert(placeId)
 
 	for _, plr in validGroup do
 		if plr.Parent == Players and not PlayerDataService.SavePlayer(plr) then

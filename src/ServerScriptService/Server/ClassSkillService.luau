@@ -11,6 +11,7 @@ local NetworkAudience = require(script.Parent:WaitForChild("NetworkAudience"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
 
+local CompactorService = require(script.Parent:WaitForChild("CompactorService"))
 local ScrapService = require(script.Parent:WaitForChild("ScrapService"))
 local TrashService = require(script.Parent:WaitForChild("TrashService"))
 
@@ -229,6 +230,8 @@ function ClassSkillService.Init()
 				end
 			end)
 		elseif spec.ClassId == "Blackhole" then
+			local matchState = ReplicatedStorage:GetAttribute("MatchState")
+			local round = ReplicatedStorage:GetAttribute("CurrentRound")
 			local params = buildServerCastParams(char)
 			local hit = workspace:Raycast(origin, dir * spec.Range, params)
 			local targetPos = if hit then hit.Position + Vector3.new(0, 3.2, 0) else origin + dir * (spec.Range * 0.65)
@@ -262,6 +265,19 @@ function ClassSkillService.Init()
 				end
 				if player.Parent then
 					TrashService.DamageArea(targetPos, spec.Radius * 1.2, spec.FinisherDamage, targetPos, player, 24)
+					if
+						spec.CompactsScrap
+						and matchState == ReplicatedStorage:GetAttribute("MatchState")
+						and round == ReplicatedStorage:GetAttribute("CurrentRound")
+					then
+						local towardCaster = Vector3.new(-dir.X, 0, -dir.Z)
+						local launchDir = if towardCaster.Magnitude > 0.01 then towardCaster.Unit else Vector3.zAxis
+						CompactorService.TryEjectScrapStack(
+							player,
+							CFrame.lookAlong(targetPos, launchDir),
+							spec.PullRadius
+						)
+					end
 					ScrapService.PullScrapToward(targetPos, spec.PullRadius, 36)
 				end
 			end)

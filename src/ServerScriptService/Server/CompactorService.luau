@@ -409,21 +409,20 @@ local function computeGridSlotCFrame(indexOneBased: number): CFrame?
 end
 
 local function spawnTrashCube(
+	launchCFrame: CFrame,
+	launchVelocity: Vector3,
+	producer: Player?,
 	batchValueUnits: number,
 	mutRes: ScrapLoopMath.CubeMutationResult,
-	sideOffset: number?,
-	mutMultOverride: number?
+	finalMutMult: number,
+	cubeCount: number
 )
-	if not ejectPoint then
-		return
-	end
-
+	local minUnits = Config.COMPACTOR_CAPACITY * cubeCount
 	local hasMut = mutRes.CubeKind ~= "None"
-	local finalMutMult = mutMultOverride or mutRes.Multiplier
-	local isGolden = hasMut or (batchValueUnits / math.max(1, Config.COMPACTOR_CAPACITY)) >= 1.45
-	local cube = newCube(getProducedCubeSize(mutRes.IsHybrid, isGolden))
-	local lateral = sideOffset or 0
-	cube.CFrame = ejectPoint.CFrame * CFrame.new(lateral, 0, 0) * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
+	local isGolden = hasMut or batchValueUnits / minUnits >= 1.45
+	local size = getProducedCubeSize(mutRes.IsHybrid, isGolden) * (1 + math.min(math.log10(cubeCount) * 0.2, 0.45))
+	local cube = newCube(size)
+	cube.CFrame = launchCFrame * CFrame.Angles(0, math.rad(math.random(-15, 15)), 0)
 	cube.CustomPhysicalProperties = PhysicalProperties.new(1.5, 0.55, 0.25, 1, 1)
 	if hasMut then
 		cube.Color = Color3.fromRGB(mutRes.ColorRGB[1], mutRes.ColorRGB[2], mutRes.ColorRGB[3])
@@ -431,8 +430,9 @@ local function spawnTrashCube(
 		cube.Color = Color3.fromRGB(255, 214, 72)
 	end
 
-	cube:SetAttribute("ProducerUserId", if lastFeeder then lastFeeder.UserId else nil)
-	cube:SetAttribute("CubeValueUnits", math.max(Config.COMPACTOR_CAPACITY, batchValueUnits))
+	cube:SetAttribute("ProducerUserId", if producer then producer.UserId else nil)
+	cube:SetAttribute("CubeCount", cubeCount)
+	cube:SetAttribute("CubeValueUnits", math.max(minUnits, batchValueUnits))
 	cube:SetAttribute("IsGoldenCube", isGolden)
 	cube:SetAttribute("CubeMutation", mutRes.CubeKind)
 	cube:SetAttribute("Mutation", mutRes.CubeKind)
@@ -452,19 +452,71 @@ local function spawnTrashCube(
 	end
 	cube.Parent = workspace
 
-	if compactorModel and hasMut then
+	cube.AssemblyLinearVelocity = launchVelocity
+	cube.AssemblyAngularVelocity = Vector3.new(math.random(-2, 2), math.random(-3, 3), math.random(-2, 2))
+
+	if producer and producer.Parent then
+		local made = (producer:GetAttribute("CubesMade") :: number?) or 0
+		producer:SetAttribute("CubesMade", made + cubeCount)
+	end
+end
+
+local function ejectMachineCube(
+	batchValueUnits: number,
+	mutRes: ScrapLoopMath.CubeMutationResult,
+	lateral: number,
+	finalMutMult: number
+)
+	if not ejectPoint then
+		return
+	end
+
+	local launch = ejectPoint.CFrame
+	local velocity = launch.LookVector * Config.CUBE_EJECT_SPEED + launch.RightVector * (lateral * 4) + Vector3.new(0, 10, 0)
+	spawnTrashCube(launch * CFrame.new(lateral, 0, 0), velocity, lastFeeder, batchValueUnits, mutRes, finalMutMult, 1)
+
+	if compactorModel and mutRes.CubeKind ~= "None" then
 		compactorModel:SetAttribute("LastForgedCubeLabel", string.format("%s CUBE (x%.1f)", mutRes.DisplayName, finalMutMult))
 		compactorModel:SetAttribute("LastForgedCubeAt", os.clock())
 	end
+end
 
-	local forward = ejectPoint.CFrame.LookVector
-	local right = ejectPoint.CFrame.RightVector
-	cube.AssemblyLinearVelocity = forward * Config.CUBE_EJECT_SPEED + right * (lateral * 4) + Vector3.new(0, 10, 0)
-	cube.AssemblyAngularVelocity = Vector3.new(math.random(-2, 2), math.random(-3, 3), math.random(-2, 2))
+function CompactorService.TryEjectScrapStack(player: Player, launch: CFrame, radius: number)
+	-- Check for the mesh before consuming scrap so an incomplete place setup keeps its drops.
+	local assets = ServerStorage:FindFirstChild("Assets")
+	local template = assets and assets:FindFirstChild("TrashCube")
+	if not template or not template:IsA("MeshPart") then
+		return
+	end
 
-	if lastFeeder and lastFeeder.Parent then
-		local made = (lastFeeder:GetAttribute("CubesMade") :: number?) or 0
-		lastFeeder:SetAttribute("CubesMade", made + 1)
+	local capacity = Config.COMPACTOR_CAPACITY
+	local cubeCount, valueUnits, mutations = ScrapService.TakeScrapBatches(launch.Position, radius, capacity)
+	if cubeCount == 0 then
+		return
+	end
+
+	-- A stack uses the average material composition of one cube for its mutation.
+	for mutation, amount in mutations do
+		mutations[mutation] = amount / cubeCount
+	end
+	local result = ScrapLoopMath.ResolveCompactorCubeMutation(mutations, capacity)
+	local velocity = launch.LookVector * Config.CUBE_EJECT_SPEED + Vector3.new(0, 10, 0)
+	local parts = math.min(cubeCount, Config.BLACKHOLE_MAX_PHYSICAL_CUBES)
+	if parts == 1 then
+		spawnTrashCube(launch, velocity, player, valueUnits, result, result.Multiplier, cubeCount)
+		return
+	end
+
+	local distributed = 0
+	for index = 1, parts do
+		local nextTotal = math.floor(index * cubeCount / parts)
+		local units = math.floor(valueUnits * nextTotal / cubeCount)
+			- math.floor(valueUnits * distributed / cubeCount)
+		local angle = (index - 1) / parts * math.pi * 2
+		local outward = launch.RightVector * math.cos(angle) + launch.LookVector * math.sin(angle)
+		local position = launch + launch.LookVector * 4.5 + outward * 4.5
+		spawnTrashCube(position, velocity * 0.65 + outward * 14, player, units, result, result.Multiplier, nextTotal - distributed)
+		distributed = nextTotal
 	end
 end
 
@@ -639,14 +691,14 @@ local function runCompactCycle()
 	local finalMutMult = if mutRes.CubeKind ~= "None" then mutRes.Multiplier * mutBonusMult else mutRes.Multiplier
 	local spawnDouble = doubleChance > 0 and math.random() < doubleChance
 	if spawnDouble then
-		spawnTrashCube(batchShare, mutRes, -1.1, finalMutMult)
+		ejectMachineCube(batchShare, mutRes, -1.1, finalMutMult)
 		task.delay(0.16, function()
 			if compactorEpoch == myEpoch then
-				spawnTrashCube(batchShare, mutRes, 1.1, finalMutMult)
+				ejectMachineCube(batchShare, mutRes, 1.1, finalMutMult)
 			end
 		end)
 	else
-		spawnTrashCube(batchShare, mutRes, 0, finalMutMult)
+		ejectMachineCube(batchShare, mutRes, 0, finalMutMult)
 	end
 	state = "Idle"
 	updateDisplay()
@@ -794,7 +846,7 @@ function CompactorService.ResetForNewMatch(clearGrid: boolean)
 	for _, cube in CollectionService:GetTagged("TrashCube") do
 		if cube:IsA("BasePart") and cube.Parent then
 			if not cube:GetAttribute("Claimed") or cube:GetAttribute("BotCarried") == true then
-				looseCubes += 1
+				looseCubes += ScrapService.GetCubeCount(cube)
 			end
 			cube:SetAttribute("Claimed", true)
 			cube:Destroy()

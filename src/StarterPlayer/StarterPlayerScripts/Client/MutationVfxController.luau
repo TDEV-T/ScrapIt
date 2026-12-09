@@ -1,14 +1,9 @@
 --!strict
--- Client-pooled, distance-culled mutation aura VFX (LihFolk Vault V2 compliant:
--- zero server-side emitters, zero per-piece Highlights, LightInfluence = 0, dark contrast layer, Shadows = false).
+-- Nearby mutated objects reuse a fixed pool of client-only auras.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 
 local STAR_TEXTURE = "rbxassetid://108734899748242"
 local DUST_TEXTURE = "rbxassetid://118454347940956"
@@ -18,231 +13,407 @@ local ITEM_POOL_SIZE = 8
 local TRASH_MAX_DIST = 65
 local ITEM_MAX_DIST = 90
 local REFRESH_INTERVAL = 0.18
+local ANIMATION_INTERVAL = 1 / 30
+local ACCENTS_PER_RIG = 4
+local TRASH_TAGS = { "PunchableTrash" }
+local ITEM_TAGS = { "ScrapItem", "TrashCube", "MutatedTowerCube" }
 
+type Motion = "chips" | "sparks" | "bubbles" | "embers" | "orbit"
+type Style = {
+	colors: { Color3 },
+	motion: Motion,
+	cycle: number,
+}
 type AuraRig = {
 	Host: Part,
-	Bright: ParticleEmitter,
-	DarkRim: ParticleEmitter,
-	Light: PointLight,
+	Rim: Highlight,
+	Particles: ParticleEmitter,
+	Accents: { Part },
+	Ribbons: { Beam },
 	Target: BasePart?,
-	ActiveMutation: string,
+	Style: Style?,
+	Phase: number,
+}
+type Candidate = { part: BasePart, style: Style, distance: number }
+
+local function palette(a: string, b: string, c: string): { Color3 }
+	return { Color3.fromHex(a), Color3.fromHex(b), Color3.fromHex(c) }
+end
+
+local STYLES: { [string]: Style } = {
+	Rusted = { colors = palette("9C422A", "E57A32", "FDC979"), motion = "chips", cycle = 3.1 },
+	Volt = { colors = palette("2955FF", "23DCF8", "D6FCFF"), motion = "sparks", cycle = 1.4 },
+	Toxic = { colors = palette("18A978", "77E52F", "E0FA58"), motion = "bubbles", cycle = 2.8 },
+	Molten = { colors = palette("DC2E29", "FF6426", "FFD361"), motion = "embers", cycle = 2.3 },
+	Void = { colors = palette("5620BB", "B151FF", "ED67E9"), motion = "orbit", cycle = 2.6 },
+	Starforged = { colors = palette("AF50FF", "FEC05D", "65DFFF"), motion = "orbit", cycle = 2.0 },
+	BlightVoid = { colors = palette("8E3BFA", "5AE033", "D2FF86"), motion = "orbit", cycle = 2.8 },
+	BioPlasma = { colors = palette("2077F8", "1EE4B0", "C4FA63"), motion = "sparks", cycle = 1.9 },
+	SlagCore = { colors = palette("A3342E", "FF842A", "FFC581"), motion = "embers", cycle = 2.8 },
 }
 
 local MutationVfxController = {}
 
-local function resolveMutationStyle(mutName: string): (Color3, Color3)
-	local mutDef = ScrapLoopMath.MUTATION_DEFS[mutName :: ScrapLoopMath.MutationId]
-	if mutDef then
-		return Color3.fromRGB(mutDef.ColorRGB[1], mutDef.ColorRGB[2], mutDef.ColorRGB[3]),
-			Color3.fromRGB(mutDef.DarkRimRGB[1], mutDef.DarkRimRGB[2], mutDef.DarkRimRGB[3])
-	end
-	for _, rec in ScrapLoopMath.FUSION_RECIPES do
-		if rec.Id == mutName then
-			return Color3.fromRGB(rec.ColorRGB[1], rec.ColorRGB[2], rec.ColorRGB[3]),
-				Color3.fromRGB(rec.DarkRimRGB[1], rec.DarkRimRGB[2], rec.DarkRimRGB[3])
-		end
-	end
-	return Color3.fromRGB(255, 220, 112), Color3.fromRGB(36, 24, 14)
+local function createFxPart(name: string): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Transparency = 1
+	return part
 end
 
-local function createAuraRig(parent: Instance, name: string, baseScale: number): AuraRig
-	local host = Instance.new("Part")
-	host.Name = name
-	host.Size = Vector3.new(baseScale, baseScale, baseScale)
-	host.Transparency = 1
-	host.Anchored = true
-	host.CanCollide = false
-	host.CanQuery = false
-	host.CanTouch = false
-	host.Massless = true
-	host.CastShadow = false
-	host.Parent = parent
+local function createAuraRig(parent: Folder, name: string, index: number): AuraRig
+	local host = createFxPart(name)
+	host.Size = Vector3.one
 
-	-- Bright aura sparkles/wisps (mounted directly on Part so Sphere emission works cleanly)
-	local bright = Instance.new("ParticleEmitter")
-	bright.Name = "AuraBright"
-	bright.Texture = STAR_TEXTURE
-	bright.LightInfluence = 0
-	bright.LightEmission = 0.45
-	bright.Shape = Enum.ParticleEmitterShape.Sphere
-	bright.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
-	bright.Rate = 7
-	bright.Lifetime = NumberRange.new(0.65, 1.05)
-	bright.Speed = NumberRange.new(0.6, 1.8)
-	bright.Rotation = NumberRange.new(0, 360)
-	bright.RotSpeed = NumberRange.new(-110, 110)
-	bright.Size = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.14),
-		NumberSequenceKeypoint.new(0.45, 0.42),
-		NumberSequenceKeypoint.new(1, 0),
-	})
-	bright.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.25),
-		NumberSequenceKeypoint.new(0.7, 0.45),
-		NumberSequenceKeypoint.new(1, 1),
-	})
-	bright.Enabled = false
-	bright.Parent = host
+	local rim = Instance.new("Highlight")
+	rim.Name = "MutationColor"
+	rim.DepthMode = Enum.HighlightDepthMode.Occluded
+	rim.Enabled = false
+	rim.Parent = host
 
-	-- Dark contrast rim layer (prevents bright additive colors turning into white blobs under Bloom)
-	local darkRim = Instance.new("ParticleEmitter")
-	darkRim.Name = "AuraDarkRim"
-	darkRim.Texture = DUST_TEXTURE
-	darkRim.LightInfluence = 0
-	darkRim.LightEmission = 0
-	darkRim.ZOffset = -0.15
-	darkRim.Shape = Enum.ParticleEmitterShape.Sphere
-	darkRim.Rate = 5
-	darkRim.Lifetime = NumberRange.new(0.75, 1.15)
-	darkRim.Speed = NumberRange.new(0.3, 1.1)
-	darkRim.Rotation = NumberRange.new(0, 360)
-	darkRim.RotSpeed = NumberRange.new(-55, 55)
-	darkRim.Size = NumberSequence.new({
+	local particles = Instance.new("ParticleEmitter")
+	particles.Name = "MutationMotes"
+	particles.Enabled = false
+	particles.LightInfluence = 0
+	particles.Shape = Enum.ParticleEmitterShape.Sphere
+	particles.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
+	particles.ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward
+	particles.Rotation = NumberRange.new(0, 360)
+	particles.RotSpeed = NumberRange.new(-70, 70)
+	particles.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.4),
-		NumberSequenceKeypoint.new(0.5, 0.95),
-		NumberSequenceKeypoint.new(1, 1.25),
-	})
-	darkRim.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.55),
-		NumberSequenceKeypoint.new(0.6, 0.72),
+		NumberSequenceKeypoint.new(0.35, 0.2),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	darkRim.Enabled = false
-	darkRim.Parent = host
+	particles.Parent = host
 
-	local light = Instance.new("PointLight")
-	light.Name = "AuraLight"
-	light.Shadows = false
-	light.Range = 7
-	light.Brightness = 0.8
-	light.Enabled = false
-	light.Parent = host
+	local accents = {}
+	for _ = 1, ACCENTS_PER_RIG do
+		local part = createFxPart("MutationAccent")
+		part.Material = Enum.Material.Neon
+		part.Parent = host
+		table.insert(accents, part)
+	end
 
+	local ribbons = {}
+	for _ = 1, 2 do
+		local from = Instance.new("Attachment")
+		from.Parent = host
+		local to = Instance.new("Attachment")
+		to.Parent = host
+		local beam = Instance.new("Beam")
+		beam.Name = "MutationRibbon"
+		beam.Attachment0 = from
+		beam.Attachment1 = to
+		beam.Enabled = false
+		beam.FaceCamera = true
+		beam.LightEmission = 0.75
+		beam.LightInfluence = 0
+		beam.Segments = 12
+		beam.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.86),
+			NumberSequenceKeypoint.new(0.26, 0.08),
+			NumberSequenceKeypoint.new(1, 0.86),
+		})
+		beam.Parent = host
+		table.insert(ribbons, beam)
+	end
+
+	host.Parent = parent
 	return {
 		Host = host,
-		Bright = bright,
-		DarkRim = darkRim,
-		Light = light,
+		Rim = rim,
+		Particles = particles,
+		Accents = accents,
+		Ribbons = ribbons,
 		Target = nil,
-		ActiveMutation = "",
+		Style = nil,
+		Phase = index * 0.37,
 	}
 end
 
-local function assignRig(rig: AuraRig, target: BasePart?, mutName: string)
-	if not target or not target.Parent or mutName == "" or mutName == "None" then
-		if rig.Target ~= nil then
-			rig.Target = nil
-			rig.ActiveMutation = ""
-			rig.Bright.Enabled = false
-			rig.DarkRim.Enabled = false
-			rig.Light.Enabled = false
-		end
+local function assignRig(rig: AuraRig, target: BasePart?, style: Style?)
+	if rig.Target == target and rig.Style == style then
 		return
 	end
 
 	rig.Target = target
-	local sizeVec = target.Size
-	local span = math.clamp(math.max(sizeVec.X, sizeVec.Y, sizeVec.Z) * 0.75, 1.2, 7.5)
-	rig.Host.Size = Vector3.new(span, span, span)
-	rig.Host.CFrame = target.CFrame
-
-	if rig.ActiveMutation ~= mutName then
-		rig.ActiveMutation = mutName
-		local brightCol, darkCol = resolveMutationStyle(mutName)
-		rig.Bright.Color = ColorSequence.new(brightCol)
-		rig.DarkRim.Color = ColorSequence.new(darkCol)
-		rig.Light.Color = brightCol
+	rig.Style = style
+	rig.Rim.Enabled = false
+	rig.Rim.Adornee = target
+	rig.Particles.Enabled = false
+	rig.Particles:Clear()
+	for _, beam in rig.Ribbons do
+		beam.Enabled = false
+	end
+	for _, accent in rig.Accents do
+		accent.Transparency = 1
+	end
+	if not target or not style then
+		return
 	end
 
-	rig.Bright.Enabled = true
-	rig.DarkRim.Enabled = true
-	rig.Light.Enabled = true
+	local motion = style.motion
+	local dust = motion == "chips" or motion == "bubbles"
+	for i, beam in rig.Ribbons do
+		beam.Color = ColorSequence.new(style.colors[i], style.colors[i + 1])
+	end
+	local sparks = motion == "sparks"
+	rig.Particles.Texture = if dust then DUST_TEXTURE else STAR_TEXTURE
+	rig.Particles.LightEmission = if dust then 0.12 else 0.65
+	rig.Particles.Rate = if motion == "orbit" then 4 else 6
+	rig.Particles.Lifetime = if sparks then NumberRange.new(0.18, 0.38) else NumberRange.new(0.4, 0.85)
+	rig.Particles.Speed = if sparks then NumberRange.new(1.5, 3.5) else NumberRange.new(0.2, 0.85)
+	rig.Particles.Acceleration =
+		Vector3.new(0, if motion == "embers" then 5.5 elseif motion == "bubbles" then 2.5 else 0, 0)
+	rig.Particles.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, style.colors[3]),
+		ColorSequenceKeypoint.new(0.45, style.colors[2]),
+		ColorSequenceKeypoint.new(1, style.colors[1]),
+	})
+	local shape = if motion == "bubbles" then Enum.PartType.Ball else Enum.PartType.Block
+	for _, accent in rig.Accents do
+		accent.Shape = shape
+	end
 end
 
-function MutationVfxController.Init()
-	local localPlayer = Players.LocalPlayer
-	local folder = workspace:FindFirstChild("ClientMutationVFX")
-	if not folder then
-		folder = Instance.new("Folder")
-		folder.Name = "ClientMutationVFX"
-		folder.Parent = workspace
+local function animateRibbons(rig: AuraRig, motion: Motion, position: Vector3, size: Vector3, unit: number, t: number)
+	if motion ~= "orbit" and motion ~= "sparks" then
+		return
+	end
+	for i, beam in rig.Ribbons do
+		local from = beam.Attachment0 :: Attachment
+		local to = beam.Attachment1 :: Attachment
+		if motion == "orbit" then
+			local angle = t * 1.9 + i * math.pi
+			local sweep = 2.35
+			local radius = math.max(size.X, size.Z) * 0.66 + unit
+			local plane = CFrame.new(position) * CFrame.Angles(0.28 * i, 0, if i == 1 then -0.43 else 0.38)
+			local x, z = math.cos(angle), math.sin(angle)
+			local endX, endZ = math.cos(angle + sweep), math.sin(angle + sweep)
+			from.WorldCFrame = plane
+				* CFrame.fromMatrix(Vector3.new(x, 0, z) * radius, Vector3.new(-z, 0, x), Vector3.yAxis)
+			to.WorldCFrame = plane
+				* CFrame.fromMatrix(Vector3.new(endX, 0, endZ) * radius, Vector3.new(-endZ, 0, endX), Vector3.yAxis)
+			local handle = 4 / 3 * math.tan(sweep / 4) * radius
+			beam.CurveSize0 = handle
+			beam.CurveSize1 = handle
+			beam.Width0 = unit * 1.35
+			beam.Width1 = unit * 0.3
+			beam.Enabled = true
+		else
+			local pulse = t * 3.5 + i * 0.46
+			beam.Enabled = pulse % 1 < 0.32
+			if beam.Enabled then
+				local angle = math.floor(pulse) * 2.4 + i * 2.6
+				local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+				local side = Vector3.yAxis:Cross(direction)
+				local start = position + direction * (math.max(size.X, size.Z) * 0.4) + Vector3.yAxis * (size.Y * 0.27)
+				local finish = start + direction * (unit * 3.8) + Vector3.yAxis * (unit * (i - 1.5) * 3)
+				from.WorldCFrame = CFrame.fromMatrix(start, side, Vector3.yAxis)
+				to.WorldCFrame = CFrame.fromMatrix(finish, side, Vector3.yAxis)
+				beam.CurveSize0 = unit * 1.1
+				beam.CurveSize1 = unit * 1.1
+				beam.Width0 = unit * 0.48
+				beam.Width1 = unit * 0.13
+			end
+		end
+	end
+end
+
+local function animateRig(rig: AuraRig, now: number)
+	local target, style = rig.Target, rig.Style
+	if not target or not style then
+		return
+	end
+	if not target:IsDescendantOf(workspace) or target:GetAttribute("Broken") or target:GetAttribute("Claimed") then
+		assignRig(rig, nil, nil)
+		return
 	end
 
-	local trashPool: { AuraRig } = {}
-	for i = 1, TRASH_POOL_SIZE do
-		table.insert(trashPool, createAuraRig(folder, "TrashAura_" .. tostring(i), 3.0))
+	local t = now + rig.Phase
+	local step = (t / style.cycle % 1) * #style.colors
+	local index = math.floor(step)
+	local blend = 0.5 - 0.5 * math.cos((step % 1) * math.pi)
+	local color = style.colors[index + 1]:Lerp(style.colors[(index + 1) % #style.colors + 1], blend)
+	local shimmer = 0.5 + 0.5 * math.sin(t * 4)
+	rig.Rim.FillColor = color
+	rig.Rim.FillTransparency = 0.43 + shimmer * 0.18
+	rig.Rim.OutlineColor = color:Lerp(style.colors[3], 0.18)
+	rig.Rim.OutlineTransparency = 0.08 + shimmer * 0.25
+	rig.Rim.Enabled = true
+
+	local size = target.Size
+	local unit = math.clamp(math.max(size.X, size.Y, size.Z) * 0.093, 0.11, 0.48)
+	local position = target.Position
+	local emitterSize = size * 0.8
+	if rig.Host.Size ~= emitterSize then
+		rig.Host.Size = emitterSize
+		rig.Particles.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, unit * 0.4),
+			NumberSequenceKeypoint.new(0.4, unit * 1.05),
+			NumberSequenceKeypoint.new(1, 0),
+		})
 	end
+	rig.Host.CFrame = target.CFrame
+	rig.Particles.Enabled = true
 
-	local itemPool: { AuraRig } = {}
-	for i = 1, ITEM_POOL_SIZE do
-		table.insert(itemPool, createAuraRig(folder, "ItemAura_" .. tostring(i), 1.6))
+	local offsetX, offsetZ = size.X * 0.55 + unit, size.Z * 0.55 + unit
+	local height = size.Y * 0.5
+	local motion = style.motion
+	animateRibbons(rig, motion, position, size, unit, t)
+	for i, accent in rig.Accents do
+		local phase = i / ACCENTS_PER_RIG
+		local angle = t * 1.5 + phase * math.pi * 2
+		local progress = (t * 0.8 + phase) % 1
+		local visibility = math.sin(progress * math.pi)
+		local y = height * (progress * 2 - 1)
+		local radius = 1
+		local dimensions = Vector3.one * unit
+
+		if motion == "sparks" then
+			angle = (math.floor(t * 3 + phase) * 2.4 + i * 1.6)
+			radius = 0.9 + progress * 0.28
+			y = height * math.sin(angle * 1.7)
+			visibility = math.max(0, 1 - ((t * 3 + phase) % 1) * 3) ^ 2
+			dimensions = Vector3.new(0.3, 0.3, 3.1) * unit
+		elseif motion == "orbit" then
+			angle = t * 2.4 + phase * math.pi * 2
+			y = math.sin(angle) * (height * 0.8 + unit * 2)
+			visibility = 0.65 + 0.3 * math.sin(angle * 2)
+			dimensions = Vector3.new(0.42, 0.42, 2.8) * unit
+		elseif motion == "bubbles" then
+			y += unit * 3 * progress
+			dimensions *= 0.5 + progress * 0.9
+		elseif motion == "embers" then
+			y += unit * 5 * progress
+			dimensions = Vector3.new(0.55, 2.6, 0.55) * unit
+		else
+			y = -height * 0.7 + visibility * unit * 2
+			dimensions *= 0.85
+		end
+
+		local x, z = math.cos(angle), math.sin(angle)
+		local offset = Vector3.new(x * offsetX * radius, y, z * offsetZ * radius)
+		local tangent = if motion == "sparks" then Vector3.new(x, 0.2, z) else Vector3.new(-z, 0, x)
+		accent.CFrame = CFrame.lookAlong(position + offset, tangent)
+			* CFrame.Angles(0, 0, if motion == "chips" then t + i else 0)
+		accent.Size = dimensions
+		accent.Color = color:Lerp(style.colors[(i - 1) % #style.colors + 1], 0.45)
+		accent.Transparency = 1 - visibility * 0.9
 	end
+end
 
-	local function fillPool(pool: { AuraRig }, tags: { string }, origin: Vector3, maxDist: number)
-		local maxDistSq = maxDist * maxDist
-		local candidates: { { part: BasePart, mut: string, d2: number } } = {}
-
-		for _, tagName in tags do
-			for _, inst in CollectionService:GetTagged(tagName) do
-				if
-					inst:IsA("BasePart")
-					and inst.Parent
-					and not inst:GetAttribute("Broken")
-					and not inst:GetAttribute("Claimed")
-				then
-					local mut = inst:GetAttribute("Mutation")
-					if typeof(mut) == "string" and mut ~= "" and mut ~= "None" then
-						local delta = inst.Position - origin
-						local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-						if d2 <= maxDistSq then
-							table.insert(candidates, { part = inst, mut = mut, d2 = d2 })
-						end
+local function fillPool(pool: { AuraRig }, tags: { string }, origin: Vector3, maxDist: number)
+	local maxDistSq = maxDist * maxDist
+	local candidates: { Candidate } = {}
+	local seen: { [BasePart]: boolean } = {}
+	for _, tag in tags do
+		for _, instance in CollectionService:GetTagged(tag) do
+			if
+				instance:IsA("BasePart")
+				and instance:IsDescendantOf(workspace)
+				and not seen[instance]
+				and not instance:GetAttribute("Broken")
+				and not instance:GetAttribute("Claimed")
+			then
+				local mutation = instance:GetAttribute("Mutation")
+				local style = if typeof(mutation) == "string" then STYLES[mutation] else nil
+				if style then
+					local offset = instance.Position - origin
+					local distance = offset:Dot(offset)
+					if distance <= maxDistSq then
+						seen[instance] = true
+						table.insert(candidates, { part = instance, style = style, distance = distance })
 					end
 				end
 			end
 		end
-
-		table.sort(candidates, function(a, b)
-			return a.d2 < b.d2
-		end)
-
-		for idx, rig in pool do
-			local c = candidates[idx]
-			if c then
-				assignRig(rig, c.part, c.mut)
-			else
-				assignRig(rig, nil, "")
-			end
-		end
 	end
 
-	local accum = 0
+	table.sort(candidates, function(a, b)
+		return a.distance < b.distance
+	end)
+
+	-- Keep a target's rig when nearby objects trade places in the distance sort.
+	local wanted: { [BasePart]: Style } = {}
+	local selectedCount = math.min(#pool, #candidates)
+	for i = 1, selectedCount do
+		local candidate = candidates[i]
+		wanted[candidate.part] = candidate.style
+	end
+	local available: { AuraRig } = {}
+	for _, rig in pool do
+		local target = rig.Target
+		local style = if target then wanted[target] else nil
+		if target and style then
+			assignRig(rig, target, style)
+			wanted[target] = nil
+		else
+			table.insert(available, rig)
+		end
+	end
+	local slot = 1
+	for i = 1, selectedCount do
+		local candidate = candidates[i]
+		if wanted[candidate.part] then
+			assignRig(available[slot], candidate.part, candidate.style)
+			slot += 1
+		end
+	end
+	for i = slot, #available do
+		assignRig(available[i], nil, nil)
+	end
+end
+
+function MutationVfxController.Init()
+	local localPlayer = Players.LocalPlayer
+	local folder = Instance.new("Folder")
+	folder.Name = "ClientMutationVFX"
+	folder.Parent = workspace
+
+	local trashPool: { AuraRig } = {}
+	local itemPool: { AuraRig } = {}
+	for i = 1, TRASH_POOL_SIZE do
+		trashPool[i] = createAuraRig(folder, "TrashAura_" .. i, i)
+	end
+	for i = 1, ITEM_POOL_SIZE do
+		itemPool[i] = createAuraRig(folder, "ItemAura_" .. i, i + TRASH_POOL_SIZE)
+	end
+
+	local refresh = REFRESH_INTERVAL
+	local animation = ANIMATION_INTERVAL
 	RunService.Heartbeat:Connect(function(dt: number)
-		-- Keep moving item auras glued to rolling scrap/cubes
-		for _, rig in itemPool do
-			if rig.Target and rig.Target.Parent then
-				rig.Host.CFrame = rig.Target.CFrame
-			elseif rig.Target then
-				assignRig(rig, nil, "")
+		refresh += dt
+		animation += dt
+		if refresh >= REFRESH_INTERVAL then
+			refresh %= REFRESH_INTERVAL
+			local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+			local camera = workspace.CurrentCamera
+			local origin = if root and root:IsA("BasePart")
+				then root.Position
+				elseif camera then camera.CFrame.Position
+				else nil
+			if origin then
+				fillPool(trashPool, TRASH_TAGS, origin, TRASH_MAX_DIST)
+				fillPool(itemPool, ITEM_TAGS, origin, ITEM_MAX_DIST)
 			end
 		end
-
-		accum += dt
-		if accum < REFRESH_INTERVAL then
-			return
+		if animation >= ANIMATION_INTERVAL then
+			animation %= ANIMATION_INTERVAL
+			local now = os.clock()
+			for _, rig in trashPool do
+				animateRig(rig, now)
+			end
+			for _, rig in itemPool do
+				animateRig(rig, now)
+			end
 		end
-		accum = 0
-
-		local cam = workspace.CurrentCamera
-		local char = localPlayer.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local origin = if root then root.Position elseif cam then cam.CFrame.Position else nil
-		if not origin then
-			return
-		end
-
-		fillPool(trashPool, { "PunchableTrash" }, origin, TRASH_MAX_DIST)
-		fillPool(itemPool, { "ScrapItem", "TrashCube", "MutatedTowerCube" }, origin, ITEM_MAX_DIST)
 	end)
 end
 

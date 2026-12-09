@@ -269,78 +269,163 @@ local function playFighterStandRushVfx(caster: Player, origin: Vector3, dir: Vec
 	end)
 end
 
+local BLACKHOLE_VIOLET = Color3.fromRGB(143, 65, 255)
+local BLACKHOLE_CYAN = Color3.fromRGB(85, 205, 255)
+local BLACKHOLE_HOT = Color3.fromRGB(240, 224, 255)
+local BLACKHOLE_DARK = Color3.fromRGB(8, 4, 17)
+
+local function makeBlackholeArc(parent: BasePart, color: Color3): Beam
+	local start = Instance.new("Attachment")
+	start.Parent = parent
+	local finish = Instance.new("Attachment")
+	finish.Parent = parent
+
+	local beam = Instance.new("Beam")
+	beam.Name = "AccretionArc"
+	beam.Attachment0 = start
+	beam.Attachment1 = finish
+	beam.Segments = 16
+	beam.FaceCamera = true
+	beam.LightEmission = 0.9
+	beam.LightInfluence = 0
+	beam.Color = ColorSequence.new(color, BLACKHOLE_VIOLET)
+	beam.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.95),
+		NumberSequenceKeypoint.new(0.28, 0.12),
+		NumberSequenceKeypoint.new(1, 0.88),
+	})
+	beam.Parent = parent
+	return beam
+end
+
+local function poseBlackholeArc(beam: Beam, plane: CFrame, angle: number, sweep: number, radius: number, width: number)
+	local start = beam.Attachment0 :: Attachment
+	local finish = beam.Attachment1 :: Attachment
+	for i, attachment in { start, finish } do
+		local a = angle + (i - 1) * sweep
+		local x, z = math.cos(a), math.sin(a)
+		local point = Vector3.new(x * radius, 0, z * radius)
+		attachment.CFrame = plane * CFrame.fromMatrix(point, Vector3.new(-z, 0, x), Vector3.yAxis)
+	end
+	local handle = (4 / 3) * math.tan(sweep / 4) * radius
+	beam.CurveSize0 = handle
+	beam.CurveSize1 = handle
+	beam.Width0 = width
+	beam.Width1 = width * 0.26
+end
+
 local function playBlackholeVfx(caster: Player, targetPos: Vector3, duration: number, skillLevel: number)
-	local folder = getVfxFolder()
-	local effectCleanup = Janitor.new()
-	local isLocal = (caster == localPlayer)
+	local isLocal = caster == localPlayer
 	if isLocal then
 		FirstPersonView.PlayCastPulse(true)
 		SfxPlayer.Play("PunchWhooshHeavy", 0.72, 0.95)
 	end
 
+	local effect = Instance.new("Folder")
+	effect.Name = "BlackholeVFX"
 	local coreRadius = 2.0 + skillLevel * 0.25
 	local ringRadius = 9.0 + skillLevel * 1.4
+	local core = makeVfxPart("BlackholeCore", Enum.PartType.Ball, Vector3.one * 0.1, BLACKHOLE_DARK, Enum.Material.SmoothPlastic, 0)
+	core.Position = targetPos
+	core.Parent = effect
 
-	local core = makeVfxPart("BlackholeCore", Enum.PartType.Ball, Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2), Color3.fromRGB(8, 6, 16), Enum.Material.SmoothPlastic, 0.05)
-	core.CFrame = CFrame.new(targetPos)
-	core.Parent = folder
-	effectCleanup:Add(core, "Destroy")
-
-	local halo = makeVfxPart("BlackholeHalo", Enum.PartType.Ball, Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55), Color3.fromRGB(158, 84, 255), Enum.Material.Neon, 0.52)
-	halo.CFrame = CFrame.new(targetPos)
-	halo.Parent = folder
-	effectCleanup:Add(halo, "Destroy")
-
-	local disk = makeVfxPart("BlackholeDisk", Enum.PartType.Cylinder, Vector3.new(0.24, ringRadius * 1.5, ringRadius * 1.5), Color3.fromRGB(84, 224, 255), Enum.Material.Neon, 0.38)
-	disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
-	disk.Parent = folder
-	effectCleanup:Add(disk, "Destroy")
+	local rim = Instance.new("Highlight")
+	rim.Name = "EventHorizon"
+	rim.DepthMode = Enum.HighlightDepthMode.Occluded
+	rim.FillColor = BLACKHOLE_DARK
+	rim.FillTransparency = 0.25
+	rim.OutlineColor = BLACKHOLE_HOT
+	rim.OutlineTransparency = 0.2
+	rim.Parent = core
 
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(168, 96, 255)
-	light.Range = 22
-	light.Brightness = 2.4
+	light.Color = BLACKHOLE_VIOLET
+	light.Range = 16
+	light.Brightness = 0
 	light.Parent = core
 
+	local arcColors = { BLACKHOLE_HOT, BLACKHOLE_VIOLET, BLACKHOLE_CYAN, BLACKHOLE_VIOLET }
+	local arcs = {}
+	for _, color in arcColors do
+		table.insert(arcs, makeBlackholeArc(core, color))
+	end
+
+	local motes = {}
+	for i = 1, 12 do
+		local color = if i % 3 == 0 then BLACKHOLE_CYAN else BLACKHOLE_VIOLET
+		local mote = makeVfxPart("InfallingSpark", Enum.PartType.Block, Vector3.one * 0.1, color, Enum.Material.Neon, 1)
+		mote.Position = targetPos
+		mote.Parent = effect
+		table.insert(motes, mote)
+	end
+
+	effect.Parent = getVfxFolder()
 	spawnStandPopup(targetPos + Vector3.new(0, 2.5, 0), "SINGULARITY!", Color3.fromRGB(184, 128, 255), 1.35)
 
+	local chargeTime = 0.32
+	local pinchTime = 0.26
+	local releaseTime = 0.4
 	local elapsed = 0
-	local nextPulse = 0
+	local released = false
+	local effectCleanup = Janitor.new()
+	effectCleanup:Add(effect, "Destroy")
 	effectCleanup:Add(RunService.RenderStepped:Connect(function(dt: number)
-		if not core.Parent or not folder.Parent then
+		elapsed += dt
+		if not effect:IsDescendantOf(workspace) or elapsed >= duration + releaseTime then
 			effectCleanup:Destroy()
 			return
 		end
-		elapsed += dt
-		local pulse = 1 + math.sin(elapsed * 14) * 0.09
-		core.Size = Vector3.new(coreRadius * 2, coreRadius * 2, coreRadius * 2) * pulse
-		halo.Size = Vector3.new(coreRadius * 2.55, coreRadius * 2.55, coreRadius * 2.55) * (1.06 - math.sin(elapsed * 14) * 0.08)
-		disk.CFrame = CFrame.new(targetPos) * CFrame.Angles(math.sin(elapsed * 2.2) * 0.25, elapsed * 5.2, math.rad(90))
-
-		if elapsed >= nextPulse then
-			nextPulse = elapsed + 0.36
-			local inRing = makeVfxPart("BlackholeSuction", Enum.PartType.Cylinder, Vector3.new(0.16, ringRadius * 2, ringRadius * 2), Color3.fromRGB(168, 108, 255), Enum.Material.Neon, 0.55)
-			inRing.CFrame = CFrame.new(targetPos) * CFrame.Angles(0, 0, math.rad(90))
-			inRing.Parent = folder
-			local twIn = TweenService:Create(
-				inRing,
-				TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-				{ Size = Vector3.new(0.12, coreRadius * 1.4, coreRadius * 1.4), Transparency = 0.95 }
-			)
-			twIn.Completed:Once(function()
-				if inRing.Parent then
-					inRing:Destroy()
-				end
-			end)
-			twIn:Play()
-		end
 
 		if elapsed >= duration then
-			effectCleanup:Destroy()
-			spawnShockRing(targetPos, Color3.fromRGB(172, 102, 255), 2.5, ringRadius * 1.3, 0.34)
-			if isLocal then
-				SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
+			if not released then
+				released = true
+				rim.Enabled = false
+				core.Material = Enum.Material.Neon
+				core.Color = BLACKHOLE_HOT
+				if isLocal then
+					SfxPlayer.Play("HitPunchSub", 0.78, 1.0)
+				end
 			end
+			local fade = (elapsed - duration) / releaseTime
+			local expansion = 1 - (1 - fade) ^ 3
+			core.Size = Vector3.one * coreRadius * (0.32 + expansion * 1.5)
+			core.Transparency = math.min(1, fade * 3)
+			light.Brightness = 4 * (1 - fade) ^ 3
+			for i, arc in arcs do
+				local radius = coreRadius + (ringRadius * 1.35 - coreRadius) * expansion
+				local angle = (i - 1) * math.pi * 0.5 + fade * 0.8
+				poseBlackholeArc(arc, CFrame.identity, angle, 1.45, radius, 0.95 * (1 - fade) ^ 2)
+			end
+			for _, mote in motes do
+				mote.Transparency = 1
+			end
+			return
+		end
+
+		-- Open, sustain the spiral, then pull the whole silhouette into the core.
+		local charge = 1 - (1 - math.min(elapsed / chargeTime, 1)) ^ 3
+		local pinch = math.clamp((elapsed - duration + pinchTime) / pinchTime, 0, 1) ^ 2
+		local scale = (0.13 + charge * 0.87) * (1 - pinch * 0.87)
+		local pulse = 1 + math.sin(elapsed * 9) * 0.045
+		core.Size = Vector3.one * (2 * coreRadius * scale * pulse)
+		light.Brightness = 1.5 * charge * (1 - pinch)
+		local spin = elapsed * 4.2 + pinch * 0.8
+		for i, arc in arcs do
+			local band = (i - 1) % 2
+			local plane = CFrame.Angles(math.rad(13 + band * 18), 0, math.rad(-18 + band * 30))
+			local radius = ringRadius * (0.54 + band * 0.23) * scale
+			poseBlackholeArc(arc, plane, spin + (i - 1) * math.pi * 0.5, 2.22, radius, (0.92 - band * 0.44) * scale)
+		end
+
+		for i, mote in motes do
+			local cycle = (elapsed / 0.96 + i / #motes) % 1
+			local radius = ringRadius * (1.2 - cycle ^ 1.3) * scale
+			local angle = spin + i * 2.4 + cycle ^ 1.5 * math.pi
+			local height = (i % 5 - 2) * (1 - cycle) * scale
+			local offset = Vector3.new(math.cos(angle) * radius, height, math.sin(angle) * radius)
+			mote.CFrame = CFrame.lookAlong(targetPos + offset, Vector3.new(-math.sin(angle), -0.13, math.cos(angle)))
+			mote.Size = Vector3.new(0.18, 0.18, 0.7 + cycle * 0.6) * scale
+			mote.Transparency = 1 - math.sin(cycle * math.pi) * charge * (1 - pinch)
 		end
 	end))
 end

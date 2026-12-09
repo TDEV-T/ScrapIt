@@ -23,6 +23,8 @@ local SCRAP_GROUP = "Scrap"
 local PLAYER_GROUP = "PlayerCharacters"
 
 local scrapFolder: Folder
+local scrapOverlap = OverlapParams.new()
+scrapOverlap.FilterType = Enum.RaycastFilterType.Include
 local activeScraps: { [string]: BasePart } = {}
 local lastThrowTime: { [Player]: number } = {}
 
@@ -152,6 +154,7 @@ local function createScrapPart(
 	part.Name = "ScrapChunk"
 	part.CFrame = CFrame.new(position) * CFrame.Angles(math.random() * math.pi, math.random() * math.pi, 0)
 	part.CollisionGroup = SCRAP_GROUP
+	part.CanQuery = true
 	part.AssemblyLinearVelocity = velocity
 	part.AssemblyAngularVelocity = Vector3.new(
 		math.random(-5, 5),
@@ -308,12 +311,13 @@ function ScrapService.ConsumeScrapPart(part: BasePart): boolean
 	return true
 end
 
-function ScrapService.TakeScrap(part: BasePart, capacity: number): (number, number)
-	if not part.Parent or part:GetAttribute("Claimed") or capacity <= 0 then
-		return 0, 0
-	end
+local function canTakeScrap(part: BasePart, now: number): boolean
 	local blockedUntil = (part:GetAttribute("PickupBlockedUntil") :: number?) or 0
-	if workspace:GetServerTimeNow() < blockedUntil then
+	return part.Parent ~= nil and not part:GetAttribute("Claimed") and now >= blockedUntil
+end
+
+function ScrapService.TakeScrap(part: BasePart, capacity: number): (number, number)
+	if capacity <= 0 or not canTakeScrap(part, workspace:GetServerTimeNow()) then
 		return 0, 0
 	end
 	local count = math.max(1, (part:GetAttribute("ScrapValue") :: number?) or 1)
@@ -331,13 +335,55 @@ function ScrapService.TakeScrap(part: BasePart, capacity: number): (number, numb
 	return taken, takenUnits
 end
 
+function ScrapService.TakeScrapBatches(
+	center: Vector3,
+	radius: number,
+	batchSize: number
+): (number, number, { [string]: number })
+	local candidates: { BasePart } = {}
+	local mutations: { [string]: number } = {}
+	local available = 0
+	local now = workspace:GetServerTimeNow()
+	for _, part in workspace:GetPartBoundsInRadius(center, radius, scrapOverlap) do
+		if
+			part.Parent == scrapFolder
+			and not part.Anchored
+			and (part.Position - center).Magnitude <= radius
+			and canTakeScrap(part, now)
+		then
+			table.insert(candidates, part)
+			available += math.max(1, (part:GetAttribute("ScrapValue") :: number?) or 1)
+		end
+	end
+	local batches = math.floor(available / batchSize)
+	if batches == 0 then
+		return 0, 0, mutations
+	end
+
+	local remaining = batches * batchSize
+	local valueUnits = 0
+	for _, part in candidates do
+		local mutation = part:GetAttribute("Mutation")
+		local count, units = ScrapService.TakeScrap(part, remaining)
+		if typeof(mutation) == "string" and mutation ~= "None" then
+			mutations[mutation] = (mutations[mutation] or 0) + count
+		end
+		remaining -= count
+		valueUnits += units
+		if remaining == 0 then
+			break
+		end
+	end
+	return batches, valueUnits, mutations
+end
+
 function ScrapService.PullScrapToward(center: Vector3, radius: number, pullSpeed: number)
 	if radius <= 0 then
 		return
 	end
 	local maxDistSq = radius * radius
-	for _, part in activeScraps do
-		if part and part.Parent and not part:GetAttribute("Claimed") and not part.Anchored then
+	for _, part in workspace:GetPartBoundsInRadius(center, radius, scrapOverlap) do
+		if part.Parent == scrapFolder and not part:GetAttribute("Claimed") and not part.Anchored then
 			local delta = center - part.Position
 			local d2 = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
 			if d2 <= maxDistSq and d2 > 0.25 then
@@ -351,6 +397,26 @@ function ScrapService.PullScrapToward(center: Vector3, radius: number, pullSpeed
 			end
 		end
 	end
+end
+
+function ScrapService.GetCubeCount(cube: BasePart): number
+	return (cube:GetAttribute("CubeCount") :: number?) or 1
+end
+
+function ScrapService.TakeCubeUnits(cube: BasePart, capacity: number): (number, number)
+	local count = ScrapService.GetCubeCount(cube)
+	local minUnits = count * Config.COMPACTOR_CAPACITY
+	local units = math.max(minUnits, (cube:GetAttribute("CubeValueUnits") :: number?) or minUnits)
+	local taken = math.min(capacity, count)
+	local takenUnits = math.floor(units * taken / count)
+	if taken == count then
+		cube:SetAttribute("Claimed", true)
+		cube:Destroy()
+	else
+		cube:SetAttribute("CubeCount", count - taken)
+		cube:SetAttribute("CubeValueUnits", units - takenUnits)
+	end
+	return taken, takenUnits
 end
 
 function ScrapService.CashOutAndClearGround()
@@ -399,6 +465,8 @@ function ScrapService.Init()
 		scrapFolder.Name = "ScrapDrops"
 		scrapFolder.Parent = workspace
 	end
+	scrapOverlap.FilterDescendantsInstances = { scrapFolder }
+	scrapOverlap.CollisionGroup = SCRAP_GROUP
 
 	local function initPlayerAttrs(player: Player)
 		if player:GetAttribute("Scrap") == nil then
@@ -562,7 +630,6 @@ function ScrapService.Init()
 			return
 		end
 
-		local cubeUnits = math.max(Config.COMPACTOR_CAPACITY, math.floor((cubeInst:GetAttribute("CubeValueUnits") :: number?) or Config.COMPACTOR_CAPACITY))
 		local prevPool = (player:GetAttribute("CubesValuePool") :: number?) or (currentCubes * Config.COMPACTOR_CAPACITY)
 		local cubeMutMult = math.max(1.0, (cubeInst:GetAttribute("CubeMutMult") :: number?) or 1.0)
 		local prevMultPool = (player:GetAttribute("CubesMultPool") :: number?) or currentCubes
@@ -571,11 +638,10 @@ function ScrapService.Init()
 			player:SetAttribute("DexMut_" .. cubeMutKind, true)
 			player:SetAttribute("LastCubeMutKind", cubeMutKind)
 		end
-		cubeInst:SetAttribute("Claimed", true)
-		cubeInst:Destroy()
-		player:SetAttribute("Cubes", currentCubes + 1)
+		local taken, cubeUnits = ScrapService.TakeCubeUnits(cubeInst, stats.MaxCubes - currentCubes)
+		player:SetAttribute("Cubes", currentCubes + taken)
 		player:SetAttribute("CubesValuePool", prevPool + cubeUnits)
-		player:SetAttribute("CubesMultPool", prevMultPool + cubeMutMult)
+		player:SetAttribute("CubesMultPool", prevMultPool + cubeMutMult * taken)
 	end)
 
 	-- Feed Scrap into Compactor

@@ -2,11 +2,13 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local PlayerProfiles = require(ServerScriptService:WaitForChild("PlayerProfiles"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
 local ScrapLoopMath = require(Shared:WaitForChild("ScrapLoopMath"))
 local UpgradeConfig = require(Shared:WaitForChild("UpgradeConfig"))
@@ -251,6 +253,19 @@ local function applyPlayerData(player: Player, data: { [string]: any }?)
 					player:SetAttribute("DexMut_" .. rec.Id, true)
 				end
 			end
+		end
+	end
+
+	if RunService:IsStudio() then
+		local forcedClass = Config.DEV_FORCE_CLASS :: ScrapLoopMath.ClassId?
+		if forcedClass and ScrapLoopMath.CLASS_DEFS[forcedClass] then
+			player:SetAttribute("Class_" .. forcedClass, true)
+			player:SetAttribute("EquippedClass", forcedClass)
+		end
+
+		local startingCash = Config.DEV_FORCE_STARTING_CASH
+		if startingCash and startingCash > -math.huge and startingCash < math.huge then
+			player:SetAttribute("Cash", math.max(0, math.floor(startingCash)))
 		end
 	end
 

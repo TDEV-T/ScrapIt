@@ -32,6 +32,9 @@
       "PlayerProfiles": {
         "$path": "src/ServerScriptService/PlayerProfiles"
       },
+      "TeleportRoutes": {
+        "$path": "src/ServerScriptService/TeleportRoutes.luau"
+      },
       "StudioCmdr": {
         "$path": "src/ServerScriptService/StudioCmdr.server.luau"
       },

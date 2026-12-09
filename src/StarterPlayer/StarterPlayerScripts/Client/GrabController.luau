@@ -450,9 +450,12 @@ local function collectCubePart(cube: BasePart)
 		return
 	end
 
-	cube:SetAttribute("ClientClaimed", true)
-	clearHoverHighlight()
-	animateMagnetPickup(cube)
+	local cubeCount = (cube:GetAttribute("CubeCount") :: number?) or 1
+	if cubeCount == 1 then
+		cube:SetAttribute("ClientClaimed", true)
+		clearHoverHighlight()
+		animateMagnetPickup(cube)
+	end
 	SfxPlayer.Play("PickupCube", 0.94 + math.random() * 0.06, 1.0)
 	SfxPlayer.Play("PickupSparkle", 0.92, 1.15)
 	Network.PickupCube.send(cube)

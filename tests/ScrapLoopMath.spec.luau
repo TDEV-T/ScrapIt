@@ -91,6 +91,7 @@ test("quests rotate and scale with round", function()
 	assert(#q1 == 3 and #q2 == 3)
 	assert(q1[1].Kind == "BreakPieces" and q1[1].Target == 8)
 	assert(q1[2].Kind == "StackCubes" and q1[2].Target == 1)
+	assert(q1[2].RewardCash == 120 and q2[2].RewardCash == 45)
 	assert(q1[3].Id ~= q2[3].Id)
 	assert(q2[1].Target > q1[1].Target)
 end)
@@ -118,6 +119,16 @@ test("all classes retain their primary modes and skill behavior", function()
 
 	assert(ScrapLoopMath.GetClassSkillUpgradeCost("Fighter", 1) ~= nil)
 	assert(ScrapLoopMath.GetClassSkillUpgradeCost("Fighter", ScrapLoopMath.MAX_CLASS_SKILL_LEVEL) == nil)
+end)
+
+test("only max-level Blackhole compacts loose scrap", function()
+	local maxLevel = ScrapLoopMath.MAX_CLASS_SKILL_LEVEL
+	for level = 1, maxLevel - 1 do
+		assert(not ScrapLoopMath.GetClassSkillSpec("Blackhole", level, 10).CompactsScrap)
+	end
+	assert(ScrapLoopMath.GetClassSkillSpec("Blackhole", maxLevel, 10).CompactsScrap)
+	assert(not ScrapLoopMath.GetClassSkillSpec("Fighter", maxLevel, 10).CompactsScrap)
+	assert(not ScrapLoopMath.GetClassSkillSpec("Gojo", maxLevel, 10).CompactsScrap)
 end)
 
 test("ComputeEndLobbyScrap awards full, quota, and partial scrap", function()

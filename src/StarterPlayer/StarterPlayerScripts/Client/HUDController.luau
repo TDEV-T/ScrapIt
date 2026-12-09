@@ -757,11 +757,14 @@ function HUDController.Init()
 			end
 
 			if ctx.Kind == "TrashCube" then
+				local cubeCount = if ctx.Target then (ctx.Target:GetAttribute("CubeCount") :: number?) or 1 else 1
 				local cMut = if ctx.Target then (ctx.Target:GetAttribute("CubeMutDisplay") :: string?) else nil
 				local cMult = if ctx.Target then (ctx.Target:GetAttribute("CubeMutMult") :: number?) else nil
 				local hasMut = typeof(cMut) == "string" and cMut ~= "NORMAL" and cMut ~= "None"
 				local col = if hasMut then C.Cash else C.Cube
-				local text = if hasMut
+				local text = if cubeCount > 1
+					then string.format("> %s %d cubes", if isTouch then "Pick up" else "[E] Pick up", cubeCount)
+					elseif hasMut
 					then string.format("> %s [%s x%.1f]", if isTouch then "Pick up" else "[E] Pick up", cMut, cMult or 1.0)
 					elseif isTouch then "> Pick up cube"
 					else "> [E] Pick up cube"
