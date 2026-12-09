@@ -162,14 +162,14 @@ local function createScrapPart(
 		math.random(-5, 5)
 	)
 
-	-- Only use Highlight on non-mutated items; mutated items get client-pooled aura VFX (avoids Highlight pass bloat)
-	if mutation == "None" then
+	-- Reserve idle outlines for rare drops. Mutations use pooled client auras.
+	if kind ~= "Standard" and mutation == "None" then
 		local highlight = Instance.new("Highlight")
 		highlight.Name = "IdleHighlight"
 		highlight.FillColor = accentCol
-		highlight.FillTransparency = if kind == "Standard" then 0.82 else 0.35
-		highlight.OutlineColor = if kind == "Standard" then Color3.fromRGB(255, 238, 172) else mainCol
-		highlight.OutlineTransparency = if kind == "Standard" then 0.28 else 0.0
+		highlight.FillTransparency = 0.35
+		highlight.OutlineColor = mainCol
+		highlight.OutlineTransparency = 0
 		highlight.Parent = part
 	end
 

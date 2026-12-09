@@ -2,6 +2,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FistSkinConfig = require(Shared:WaitForChild("FistSkinConfig"))
@@ -76,6 +77,39 @@ function UpgradeService.Init()
 
 	Players.PlayerRemoving:Connect(function(player)
 		lastPurchaseTime[player] = nil
+	end)
+
+	Network.PreviewUpgradeSkip.listen(function(data, player: Player)
+		if not RunService:IsStudio() or player:GetAttribute("DataLoaded") ~= true then
+			return
+		end
+		local cash = (player:GetAttribute("Cash") :: number?) or 0
+		local classId = data.id :: ScrapLoopMath.ClassId
+		if ScrapLoopMath.CLASS_DEFS[classId] then
+			if UpgradeConfig.GetEquippedClass(player) ~= classId or not UpgradeConfig.IsClassOwned(player, classId) then
+				return
+			end
+			local level = UpgradeConfig.GetClassSkillLevel(player, classId)
+			local cost = ScrapLoopMath.GetClassSkillUpgradeCost(classId, level)
+			if cost and cash < cost and data.level == level + 1 then
+				player:SetAttribute("ClassSkill_" .. classId, data.level)
+				Network.ClassSkillUpdated.sendTo({ id = classId, level = data.level }, player)
+			end
+			return
+		end
+
+		local id = data.id :: UpgradeConfig.UpgradeId
+		if not UpgradeConfig.DEFS[id] or not UpgradeConfig.IsUnlocked(player, id) then
+			return
+		end
+		local currentLevel = UpgradeConfig.GetLevel(player, id)
+		local cost = UpgradeConfig.GetCost(id, currentLevel)
+		if not cost or cash >= cost or data.level ~= currentLevel + 1 then
+			return
+		end
+		player:SetAttribute(UpgradeConfig.AttrName(id), data.level)
+		applyPlayerSpeed(player)
+		Network.UpgradePurchased.sendTo({ id = id, level = data.level }, player)
 	end)
 
 	Network.BuyUpgrade.listen(function(data, player: Player)

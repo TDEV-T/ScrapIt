@@ -1,6 +1,7 @@
 --!strict
 
 local ContentProvider = game:GetService("ContentProvider")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -177,13 +178,42 @@ function HUDController.Init()
 		return shopOpen() or audioOpen() or summaryOpen()
 	end
 
+	local headStart = GamePassConfig.PASSES.HeadStart
+	local previewHeadStart = RunService:IsStudio() and headStart.PassId == 0
+	local headStartPrice = source(if previewHeadStart then headStart.PriceRobux else nil :: number?)
+	local headStartBasePrice = source(if previewHeadStart then 79 else nil :: number?)
+	if headStart.PassId > 0 then
+		task.spawn(function()
+			local ok, info = pcall(MarketplaceService.GetProductInfoAsync, MarketplaceService, headStart.PassId, Enum.InfoType.GamePass)
+			if ok and info.IsForSale and typeof(info.PriceInRobux) == "number" then
+				batch(function()
+					headStartPrice(info.PriceInRobux)
+					if typeof(info.UserBasePriceInRobux) == "number" then
+						headStartBasePrice(info.UserBasePriceInRobux)
+					end
+				end)
+			end
+		end)
+	end
+
+	local function buyHeadStart()
+		if anyModalOpen() or not headStartPrice() or GamePassConfig.IsOwned(localPlayer, "HeadStart") then
+			return
+		end
+		if previewHeadStart then
+			showToast("HEAD START PREVIEW - PURCHASE DISABLED", C.Bright)
+			return
+		end
+		Network.PromptGamePass.send({ id = "HeadStart" })
+	end
+
 	local function syncMouseState()
 		local modalOpen = anyModalOpen()
 		local free = cursorFree() or modalOpen
 		localPlayer:SetAttribute("CursorFree", cursorFree())
 		localPlayer:SetAttribute("ShopOpen", modalOpen)
+		UserInputService.MouseIconEnabled = free
 		if free then
-			UserInputService.MouseIconEnabled = true
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		else
 			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -240,8 +270,7 @@ function HUDController.Init()
 		musicMuted(SfxPlayer.IsMusicMuted())
 	end
 
-	localPlayer:SetAttribute("CursorFree", false)
-	localPlayer:SetAttribute("ShopOpen", false)
+	syncMouseState()
 
 	-- Viewport state initialized inside Vide.mount root scope
 	local vpState: VideTheme.ViewportState
@@ -281,11 +310,91 @@ function HUDController.Init()
 			DisplayOrder = 10,
 			ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 			ResetOnSpawn = false,
-			IgnoreGuiInset = true,
+			ScreenInsets = Enum.ScreenInsets.None,
+			ClipToDeviceSafeArea = false,
+			SafeAreaCompatibility = Enum.SafeAreaCompatibility.None,
 		}
 		for _, item in ipairs(hudList) do
 			table.insert(children, item)
 		end
+		local ownsHeadStart = VideTheme.useAttribute(localPlayer, GamePassConfig.AttrName("HeadStart"), false)
+		local function discountPercent(): number
+			local price = headStartPrice()
+			local base = headStartBasePrice()
+			return if price and base and base > price then math.floor(100 * (base - price) / base) else 0
+		end
+		table.insert(children, create("ImageButton")({
+			Name = "HeadStartQuickBuy",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = function()
+				return UDim2.new(0, 20, if vpState.IsTouch() then 0.26 else 0.42, 0)
+			end,
+			Size = UDim2.fromOffset(96, 112),
+			BackgroundTransparency = 1,
+			AutoButtonColor = false,
+			ZIndex = 4,
+			Visible = function()
+				return headStartPrice() ~= nil and not ownsHeadStart() and not anyModalOpen()
+			end,
+			Activated = buyHeadStart,
+			create("UIScale")({ Scale = 0.8 }),
+			create("ImageLabel")({
+				Name = "PackIcon",
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(8, 0),
+				Size = UDim2.fromOffset(80, 80),
+				Image = "rbxassetid://124858923998587",
+				ScaleType = Enum.ScaleType.Fit,
+			}),
+			create("TextLabel")({
+				Name = "Discount",
+				Position = UDim2.fromOffset(54, 3),
+				Size = UDim2.fromOffset(46, 19),
+				Rotation = 8,
+				BackgroundColor3 = Color3.fromRGB(255, 204, 64),
+				TextColor3 = Color3.fromRGB(42, 29, 17),
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				ZIndex = 5,
+				Visible = function()
+					return discountPercent() > 0
+				end,
+				Text = function()
+					return string.format("-%d%%", discountPercent())
+				end,
+				create("UICorner")({ CornerRadius = UDim.new(0, 5) }),
+				create("UIStroke")({ ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.fromRGB(52, 34, 18) }),
+			}),
+			create("TextLabel")({
+				Name = "PackName",
+				Position = UDim2.fromOffset(0, 73),
+				Size = UDim2.fromOffset(96, 16),
+				BackgroundTransparency = 1,
+				Text = "HEAD START",
+				TextColor3 = Color3.fromRGB(255, 246, 216),
+				TextStrokeColor3 = Color3.fromRGB(28, 21, 17),
+				TextStrokeTransparency = 0,
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+			}),
+			create("TextButton")({
+				Name = "Price",
+				Position = UDim2.fromOffset(6, 90),
+				Size = UDim2.fromOffset(84, 22),
+				BackgroundColor3 = Color3.fromRGB(35, 123, 65),
+				TextColor3 = Color3.fromRGB(255, 255, 238),
+				Font = Enum.Font.GothamBold,
+				TextSize = 13,
+				ZIndex = 5,
+				Activated = buyHeadStart,
+				Text = function()
+					local hotkey = if vpState.IsTouch() then "" else "  [B]"
+					return string.format("R$ %d%s", headStartPrice() or 0, hotkey)
+				end,
+				create("UICorner")({ CornerRadius = UDim.new(1, 0) }),
+				create("UIStroke")({ ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = Color3.fromRGB(19, 53, 28) }),
+			}),
+		}))
 		table.insert(children, SummaryModal({
 			Open = summaryOpen,
 			Data = summaryData,
@@ -352,6 +461,9 @@ function HUDController.Init()
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			if gameProcessed or UserInputService:GetFocusedTextBox() then
+				return
+			end
 			setCursorFree(not cursorFree())
 			return
 		end
@@ -370,6 +482,8 @@ function HUDController.Init()
 		end
 		if input.KeyCode == Enum.KeyCode.U then
 			setShopOpen(not shopOpen())
+		elseif input.KeyCode == Enum.KeyCode.B then
+			buyHeadStart()
 		elseif input.KeyCode == Enum.KeyCode.O then
 			setAudioOpen(not audioOpen())
 		elseif input.KeyCode == Enum.KeyCode.M then
@@ -720,7 +834,7 @@ function HUDController.Init()
 			nowSec(workspace:GetServerTimeNow())
 
 			local isTouch = vpState.IsTouch()
-			local showTouchAction = isTouch and not anyModalOpen()
+			local showTouchAction = isTouch and not anyModalOpen() and not cursorFree()
 			local ctx = GrabController.GetLookContext()
 
 			local function pushTarget(key: string, text: string, txtCol: Color3, strokeCol: Color3, width: number, showHp: boolean, hpRatio: number, chSize: number, chCol: Color3)

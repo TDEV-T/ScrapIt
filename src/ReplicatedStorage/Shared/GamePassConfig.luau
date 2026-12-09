@@ -1,6 +1,6 @@
 --!strict
 
-export type GamePassKey = "AutoMagnet" | "DoubleCash" | "VipScrapper"
+export type GamePassKey = "HeadStart" | "AutoMagnet" | "DoubleCash" | "VipScrapper"
 
 export type GamePassDef = {
 	Key: GamePassKey,
@@ -15,12 +15,22 @@ export type GamePassDef = {
 local GamePassConfig = {}
 
 GamePassConfig.PASS_ORDER = {
+	"HeadStart",
 	"AutoMagnet",
 	"DoubleCash",
 	"VipScrapper",
 } :: { GamePassKey }
 
 GamePassConfig.PASSES = {
+	HeadStart = {
+		Key = "HeadStart",
+		Name = "HEAD START",
+		PriceRobux = 49,
+		PassId = 0,
+		IconKey = "Magnet",
+		ColorRGB = { 82, 224, 255 },
+		Summary = "Auto-Magnet and Scrap Bag at least Lv.2 every shift.",
+	},
 	AutoMagnet = {
 		Key = "AutoMagnet",
 		Name = "MAGNET PRO",

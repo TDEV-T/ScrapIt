@@ -77,8 +77,11 @@ local CLASS_ICON_MAP: { [string]: string } = {
 	Barrier = VideTheme.Icons.Magnet,
 }
 
+local TOY_NAVY = Color3.fromRGB(28, 38, 64)
+local TOY_GOLD = Color3.fromRGB(255, 206, 56)
+local TOY_FONT = Enum.Font.GothamBold
+
 local DARK_BTN_BG = Color3.fromRGB(12, 14, 18)
-local DARK_BTN_RING = Color3.fromRGB(238, 242, 248)
 
 local function formatClock(sec: number): string
 	local s = math.max(0, math.floor(sec))
@@ -690,8 +693,8 @@ return function(props: CombatHudProps): { Instance }
 			StrokeColor = function()
 				return props.TargetPrompt().StrokeColor
 			end,
-			BgColor = C.Bg,
-			BgTransparency = 0.14,
+			BgColor = TOY_NAVY,
+			BgTransparency = 0.04,
 			CornerTicks = 3,
 			Scanlines = 6,
 			Children = {
@@ -702,7 +705,7 @@ return function(props: CombatHudProps): { Instance }
 					Size = UDim2.new(1, -16, 0, 22),
 					Position = UDim2.fromOffset(8, 4),
 					BackgroundTransparency = 1,
-					Font = VideTheme.Fonts.Mono,
+					Font = TOY_FONT,
 					TextSize = 14,
 					TextColor3 = function()
 						return props.TargetPrompt().TextColor
@@ -752,8 +755,8 @@ return function(props: CombatHudProps): { Instance }
 				local _, _, _, _, fillCol = getMatchInfo()
 				return fillCol
 			end,
-			BgColor = C.Bg,
-			BgTransparency = 0.14,
+			BgColor = TOY_NAVY,
+			BgTransparency = 0.04,
 			HeaderTitle = function()
 				local hdr = getMatchInfo()
 				return hdr
@@ -864,6 +867,7 @@ return function(props: CombatHudProps): { Instance }
 				BackgroundColor3 = C.Amber,
 				BorderSizePixel = 0,
 				ZIndex = 4,
+				VideTheme.BorderStroke(C.Dim),
 				create("TextLabel")({
 					Position = UDim2.fromOffset(8, 0),
 					Size = function()
@@ -944,8 +948,9 @@ return function(props: CombatHudProps): { Instance }
 						invPanelRef = inst :: Frame
 					end),
 					create("Frame")({
-						Size = UDim2.new(1, -16, 1, -10),
-						Position = UDim2.fromOffset(8, 5),
+						Name = "InventorySlots",
+						Size = UDim2.new(1, -10, 1, -8),
+						Position = UDim2.fromOffset(5, 4),
 						BackgroundTransparency = 1,
 						ZIndex = 4,
 						create("UIListLayout")({
@@ -1319,7 +1324,7 @@ return function(props: CombatHudProps): { Instance }
 			Position = UDim2.new(1, -126, 1, -22),
 			Size = UDim2.fromOffset(92, 92),
 			BackgroundColor3 = function()
-				return if punchHolding() then Color3.fromRGB(36, 28, 16) else DARK_BTN_BG
+				return if punchHolding() then Color3.fromRGB(36, 28, 16) else TOY_NAVY
 			end,
 			BackgroundTransparency = function()
 				return if punchHolding() then 0.08 else 0.22
@@ -1337,10 +1342,10 @@ return function(props: CombatHudProps): { Instance }
 			create("UIStroke")({
 				Name = "TouchRing",
 				Color = function()
-					return if punchHolding() then C.Amber else DARK_BTN_RING
+					return if punchHolding() then C.Amber else TOY_GOLD
 				end,
 				Transparency = function()
-					return if punchHolding() then 0.05 else 0.35
+					return if punchHolding() then 0.05 else 0.12
 				end,
 				Thickness = 2.5,
 				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -1357,14 +1362,14 @@ return function(props: CombatHudProps): { Instance }
 				AnchorPoint = Vector2.new(0.5, 1),
 				Position = UDim2.new(0.5, 0, 1, -12),
 				BackgroundTransparency = 1,
-				Font = VideTheme.Fonts.Pixel,
+				Font = TOY_FONT,
 				TextSize = 13,
 				TextColor3 = function()
 					return if punchHolding() then C.Amber else C.Bright
 				end,
 				Text = function()
 					local _, cDef = getSkillInfo()
-					return if cDef.PrimaryMode == "Projectile" then "BOLT" else "ATK"
+					return if cDef.PrimaryMode == "Projectile" then "Bolt" else "Punch"
 				end,
 				ZIndex = 9,
 			}),

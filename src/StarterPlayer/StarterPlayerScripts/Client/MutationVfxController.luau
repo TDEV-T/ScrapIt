@@ -5,16 +5,13 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local STAR_TEXTURE = "rbxassetid://108734899748242"
-local DUST_TEXTURE = "rbxassetid://118454347940956"
-
 local TRASH_POOL_SIZE = 12
 local ITEM_POOL_SIZE = 8
 local TRASH_MAX_DIST = 65
 local ITEM_MAX_DIST = 90
 local REFRESH_INTERVAL = 0.18
 local ANIMATION_INTERVAL = 1 / 30
-local ACCENTS_PER_RIG = 4
+local ACCENTS_PER_RIG = 5
 local TRASH_TAGS = { "PunchableTrash" }
 local ITEM_TAGS = { "ScrapItem", "TrashCube", "MutatedTowerCube" }
 
@@ -23,12 +20,14 @@ type Style = {
 	colors: { Color3 },
 	motion: Motion,
 	cycle: number,
+	id: string,
+	particle: string,
 }
 type AuraRig = {
 	Host: Part,
-	Rim: Highlight,
 	Particles: ParticleEmitter,
 	Accents: { Part },
+	Trails: { Trail },
 	Ribbons: { Beam },
 	Target: BasePart?,
 	Style: Style?,
@@ -40,16 +39,44 @@ local function palette(a: string, b: string, c: string): { Color3 }
 	return { Color3.fromHex(a), Color3.fromHex(b), Color3.fromHex(c) }
 end
 
+local function style(id: string, colors: { Color3 }, motion: Motion, cycle: number, particle: string): Style
+	return { id = id, colors = colors, motion = motion, cycle = cycle, particle = particle }
+end
+
 local STYLES: { [string]: Style } = {
-	Rusted = { colors = palette("9C422A", "E57A32", "FDC979"), motion = "chips", cycle = 3.1 },
-	Volt = { colors = palette("2955FF", "23DCF8", "D6FCFF"), motion = "sparks", cycle = 1.4 },
-	Toxic = { colors = palette("18A978", "77E52F", "E0FA58"), motion = "bubbles", cycle = 2.8 },
-	Molten = { colors = palette("DC2E29", "FF6426", "FFD361"), motion = "embers", cycle = 2.3 },
-	Void = { colors = palette("5620BB", "B151FF", "ED67E9"), motion = "orbit", cycle = 2.6 },
-	Starforged = { colors = palette("AF50FF", "FEC05D", "65DFFF"), motion = "orbit", cycle = 2.0 },
-	BlightVoid = { colors = palette("8E3BFA", "5AE033", "D2FF86"), motion = "orbit", cycle = 2.8 },
-	BioPlasma = { colors = palette("2077F8", "1EE4B0", "C4FA63"), motion = "sparks", cycle = 1.9 },
-	SlagCore = { colors = palette("A3342E", "FF842A", "FFC581"), motion = "embers", cycle = 2.8 },
+	Rusted = style("Rusted", palette("60362B", "A8552D", "D79553"), "chips", 3.1, "rbxassetid://118454347940956"),
+	Volt = style("Volt", palette("2955FF", "23DCF8", "D6FCFF"), "sparks", 1.4, "rbxassetid://94658048400604"),
+	Toxic = style("Toxic", palette("047B67", "47C875", "D9F894"), "bubbles", 2.8, "rbxassetid://78564997952226"),
+	Molten = style(
+		"Molten",
+		palette("DC2E29", "FF6426", "FFD361"),
+		"embers",
+		2.3,
+		"rbxasset://textures/particles/fire_main.dds"
+	),
+	Void = style(
+		"Void",
+		palette("31104F", "7D46D6", "BB91FF"),
+		"orbit",
+		2.6,
+		"rbxasset://textures/particles/smoke_main.dds"
+	),
+	Starforged = style(
+		"Starforged",
+		palette("9A63EF", "F4BC5D", "FFF3BE"),
+		"orbit",
+		2.0,
+		"rbxassetid://119645012596917"
+	),
+	BlightVoid = style(
+		"BlightVoid",
+		palette("8E3BFA", "5AE033", "D2FF86"),
+		"bubbles",
+		2.8,
+		"rbxassetid://123408571801526"
+	),
+	BioPlasma = style("BioPlasma", palette("256AC8", "26C6AF", "B9F5D0"), "orbit", 1.9, "rbxassetid://113966890202961"),
+	SlagCore = style("SlagCore", palette("A3342E", "FF842A", "FFC581"), "chips", 2.8, "rbxassetid://104796180390592"),
 }
 
 local MutationVfxController = {}
@@ -70,12 +97,6 @@ local function createAuraRig(parent: Folder, name: string, index: number): AuraR
 	local host = createFxPart(name)
 	host.Size = Vector3.one
 
-	local rim = Instance.new("Highlight")
-	rim.Name = "MutationColor"
-	rim.DepthMode = Enum.HighlightDepthMode.Occluded
-	rim.Enabled = false
-	rim.Parent = host
-
 	local particles = Instance.new("ParticleEmitter")
 	particles.Name = "MutationMotes"
 	particles.Enabled = false
@@ -93,11 +114,31 @@ local function createAuraRig(parent: Folder, name: string, index: number): AuraR
 	particles.Parent = host
 
 	local accents = {}
-	for _ = 1, ACCENTS_PER_RIG do
+	local trails = {}
+	for i = 1, ACCENTS_PER_RIG do
 		local part = createFxPart("MutationAccent")
 		part.Material = Enum.Material.Neon
 		part.Parent = host
 		table.insert(accents, part)
+		if i <= 2 then
+			local top = Instance.new("Attachment")
+			top.Parent = part
+			local bottom = Instance.new("Attachment")
+			bottom.Parent = part
+			local trail = Instance.new("Trail")
+			trail.Name = "MutationAfterglow"
+			trail.Attachment0 = top
+			trail.Attachment1 = bottom
+			trail.FaceCamera = true
+			trail.LightEmission = 0.66
+			trail.LightInfluence = 0
+			trail.MinLength = 0.04
+			trail.Enabled = false
+			trail.WidthScale = NumberSequence.new(1, 0)
+			trail.Transparency = NumberSequence.new(0.24, 1)
+			trail.Parent = part
+			trails[i] = trail
+		end
 	end
 
 	local ribbons = {}
@@ -127,9 +168,9 @@ local function createAuraRig(parent: Folder, name: string, index: number): AuraR
 	host.Parent = parent
 	return {
 		Host = host,
-		Rim = rim,
 		Particles = particles,
 		Accents = accents,
+		Trails = trails,
 		Ribbons = ribbons,
 		Target = nil,
 		Style = nil,
@@ -144,8 +185,6 @@ local function assignRig(rig: AuraRig, target: BasePart?, style: Style?)
 
 	rig.Target = target
 	rig.Style = style
-	rig.Rim.Enabled = false
-	rig.Rim.Adornee = target
 	rig.Particles.Enabled = false
 	rig.Particles:Clear()
 	for _, beam in rig.Ribbons do
@@ -153,6 +192,10 @@ local function assignRig(rig: AuraRig, target: BasePart?, style: Style?)
 	end
 	for _, accent in rig.Accents do
 		accent.Transparency = 1
+	end
+	for _, trail in rig.Trails do
+		trail.Enabled = false
+		trail:Clear()
 	end
 	if not target or not style then
 		return
@@ -164,7 +207,12 @@ local function assignRig(rig: AuraRig, target: BasePart?, style: Style?)
 		beam.Color = ColorSequence.new(style.colors[i], style.colors[i + 1])
 	end
 	local sparks = motion == "sparks"
-	rig.Particles.Texture = if dust then DUST_TEXTURE else STAR_TEXTURE
+	rig.Particles.Texture = style.particle
+	local flipbook = style.id == "Volt" or style.id == "BioPlasma"
+	rig.Particles.FlipbookLayout = if flipbook
+		then Enum.ParticleFlipbookLayout.Grid4x4
+		else Enum.ParticleFlipbookLayout.None
+	rig.Particles.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
 	rig.Particles.LightEmission = if dust then 0.12 else 0.65
 	rig.Particles.Rate = if motion == "orbit" then 4 else 6
 	rig.Particles.Lifetime = if sparks then NumberRange.new(0.18, 0.38) else NumberRange.new(0.4, 0.85)
@@ -179,10 +227,19 @@ local function assignRig(rig: AuraRig, target: BasePart?, style: Style?)
 	local shape = if motion == "bubbles" then Enum.PartType.Ball else Enum.PartType.Block
 	for _, accent in rig.Accents do
 		accent.Shape = shape
+		accent.Material = if motion == "chips"
+			then Enum.Material.Metal
+			elseif motion == "bubbles" then Enum.Material.SmoothPlastic
+			else Enum.Material.Neon
+	end
+	for i, trail in rig.Trails do
+		trail.Color = ColorSequence.new(style.colors[3], style.colors[i])
+		trail.Lifetime = if motion == "orbit" then 0.32 else 0.18
 	end
 end
 
-local function animateRibbons(rig: AuraRig, motion: Motion, position: Vector3, size: Vector3, unit: number, t: number)
+local function animateRibbons(rig: AuraRig, style: Style, position: Vector3, size: Vector3, unit: number, t: number)
+	local motion = style.motion
 	if motion ~= "orbit" and motion ~= "sparks" then
 		return
 	end
@@ -190,10 +247,14 @@ local function animateRibbons(rig: AuraRig, motion: Motion, position: Vector3, s
 		local from = beam.Attachment0 :: Attachment
 		local to = beam.Attachment1 :: Attachment
 		if motion == "orbit" then
-			local angle = t * 1.9 + i * math.pi
-			local sweep = 2.35
-			local radius = math.max(size.X, size.Z) * 0.66 + unit
-			local plane = CFrame.new(position) * CFrame.Angles(0.28 * i, 0, if i == 1 then -0.43 else 0.38)
+			local isStar = style.id == "Starforged"
+			local isBio = style.id == "BioPlasma"
+			local angle = t * (if isBio then 2.5 elseif isStar then 0.95 else -1.9) + i * math.pi
+			local sweep = if isStar then 2.8 elseif isBio then 1.85 else 2.25
+			local radius = math.max(size.X, size.Z) * (if isStar then 0.59 + i * 0.095 else 0.67) + unit
+			local lift = if isBio then size.Y * (i - 1.5) * 0.65 else 0
+			local roll = if isStar then 0.08 elseif i == 1 then -0.46 else 0.38
+			local plane = CFrame.new(position + Vector3.yAxis * lift) * CFrame.Angles(0.16 * i, 0, roll)
 			local x, z = math.cos(angle), math.sin(angle)
 			local endX, endZ = math.cos(angle + sweep), math.sin(angle + sweep)
 			from.WorldCFrame = plane
@@ -203,8 +264,8 @@ local function animateRibbons(rig: AuraRig, motion: Motion, position: Vector3, s
 			local handle = 4 / 3 * math.tan(sweep / 4) * radius
 			beam.CurveSize0 = handle
 			beam.CurveSize1 = handle
-			beam.Width0 = unit * 1.35
-			beam.Width1 = unit * 0.3
+			beam.Width0 = unit * (if isStar then 1.18 else 1.35)
+			beam.Width1 = unit * 0.08
 			beam.Enabled = true
 		else
 			local pulse = t * 3.5 + i * 0.46
@@ -219,7 +280,7 @@ local function animateRibbons(rig: AuraRig, motion: Motion, position: Vector3, s
 				to.WorldCFrame = CFrame.fromMatrix(finish, side, Vector3.yAxis)
 				beam.CurveSize0 = unit * 1.1
 				beam.CurveSize1 = unit * 1.1
-				beam.Width0 = unit * 0.48
+				beam.Width0 = unit * 0.78
 				beam.Width1 = unit * 0.13
 			end
 		end
@@ -241,22 +302,15 @@ local function animateRig(rig: AuraRig, now: number)
 	local index = math.floor(step)
 	local blend = 0.5 - 0.5 * math.cos((step % 1) * math.pi)
 	local color = style.colors[index + 1]:Lerp(style.colors[(index + 1) % #style.colors + 1], blend)
-	local shimmer = 0.5 + 0.5 * math.sin(t * 4)
-	rig.Rim.FillColor = color
-	rig.Rim.FillTransparency = 0.43 + shimmer * 0.18
-	rig.Rim.OutlineColor = color:Lerp(style.colors[3], 0.18)
-	rig.Rim.OutlineTransparency = 0.08 + shimmer * 0.25
-	rig.Rim.Enabled = true
-
 	local size = target.Size
-	local unit = math.clamp(math.max(size.X, size.Y, size.Z) * 0.093, 0.11, 0.48)
+	local unit = math.clamp(math.max(size.X, size.Y, size.Z) * 0.12, 0.14, 0.55)
 	local position = target.Position
 	local emitterSize = size * 0.8
 	if rig.Host.Size ~= emitterSize then
 		rig.Host.Size = emitterSize
 		rig.Particles.Size = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, unit * 0.4),
-			NumberSequenceKeypoint.new(0.4, unit * 1.05),
+			NumberSequenceKeypoint.new(0.4, unit * 1.5),
 			NumberSequenceKeypoint.new(1, 0),
 		})
 	end
@@ -266,11 +320,11 @@ local function animateRig(rig: AuraRig, now: number)
 	local offsetX, offsetZ = size.X * 0.55 + unit, size.Z * 0.55 + unit
 	local height = size.Y * 0.5
 	local motion = style.motion
-	animateRibbons(rig, motion, position, size, unit, t)
+	animateRibbons(rig, style, position, size, unit, t)
 	for i, accent in rig.Accents do
 		local phase = i / ACCENTS_PER_RIG
 		local angle = t * 1.5 + phase * math.pi * 2
-		local progress = (t * 0.8 + phase) % 1
+		local progress = (t * (if motion == "embers" then 1.25 else 0.72) + phase) % 1
 		local visibility = math.sin(progress * math.pi)
 		local y = height * (progress * 2 - 1)
 		local radius = 1
@@ -283,29 +337,53 @@ local function animateRig(rig: AuraRig, now: number)
 			visibility = math.max(0, 1 - ((t * 3 + phase) % 1) * 3) ^ 2
 			dimensions = Vector3.new(0.3, 0.3, 3.1) * unit
 		elseif motion == "orbit" then
-			angle = t * 2.4 + phase * math.pi * 2
+			angle = t * (if style.id == "Void" then -2.1 else 2.4) + phase * math.pi * 2
 			y = math.sin(angle) * (height * 0.8 + unit * 2)
-			visibility = 0.65 + 0.3 * math.sin(angle * 2)
-			dimensions = Vector3.new(0.42, 0.42, 2.8) * unit
+			visibility = 0.52 + 0.37 * math.sin(angle * 2)
+			dimensions = Vector3.new(0.36, 0.36, if style.id == "Starforged" then 1.25 else 1.8) * unit
 		elseif motion == "bubbles" then
-			y += unit * 3 * progress
-			dimensions *= 0.5 + progress * 0.9
+			y += unit * 3.8 * progress
+			if style.id == "BlightVoid" then
+				radius = 1.27 - progress * 0.68
+				visibility *= 0.78
+			else
+				visibility *= 0.7
+			end
+			dimensions *= 0.65 + progress * 1.35
 		elseif motion == "embers" then
 			y += unit * 5 * progress
-			dimensions = Vector3.new(0.55, 2.6, 0.55) * unit
+			radius = 0.65 + progress * 0.48
+			dimensions = Vector3.new(0.38, 1.85, 0.38) * unit
 		else
-			y = -height * 0.7 + visibility * unit * 2
-			dimensions *= 0.85
+			local slag = style.id == "SlagCore"
+			y = -height * 0.8 + visibility * unit * (if slag then 3.8 else 1.6)
+			radius = 0.78 + progress * 0.48
+			dimensions = Vector3.new(0.9, 0.45, 1.3) * unit
 		end
 
 		local x, z = math.cos(angle), math.sin(angle)
 		local offset = Vector3.new(x * offsetX * radius, y, z * offsetZ * radius)
 		local tangent = if motion == "sparks" then Vector3.new(x, 0.2, z) else Vector3.new(-z, 0, x)
 		accent.CFrame = CFrame.lookAlong(position + offset, tangent)
-			* CFrame.Angles(0, 0, if motion == "chips" then t + i else 0)
+			* CFrame.Angles(0, 0, if motion == "chips" or style.id == "Starforged" then t * 2 + i else 0)
 		accent.Size = dimensions
 		accent.Color = color:Lerp(style.colors[(i - 1) % #style.colors + 1], 0.45)
-		accent.Transparency = 1 - visibility * 0.9
+		accent.Transparency = 1 - visibility * 0.86
+
+		local trail = rig.Trails[i]
+		if trail then
+			local useTrail = motion == "orbit" or (motion == "embers" and progress < 0.84)
+			if useTrail then
+				local top = trail.Attachment0 :: Attachment
+				local bottom = trail.Attachment1 :: Attachment
+				top.Position = Vector3.yAxis * unit * 0.5
+				bottom.Position = -top.Position
+				trail.Enabled = true
+			elseif trail.Enabled then
+				trail.Enabled = false
+				trail:Clear()
+			end
+		end
 	end
 end
 

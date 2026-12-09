@@ -1007,7 +1007,7 @@ local function initPieceInstance(
 	piece.CanCollide = true
 	piece.CanQuery = true
 	piece.CanTouch = false
-	piece.CastShadow = maxDim >= 15.0 and layer <= 3
+	piece.CastShadow = false
 
 	local isMegaBoulder = maxDim >= 13.5 and piece.Name:sub(1, 12) == "LP_ScrapCube"
 	local isHeavy = pSpec.MaxHP >= TrashTypes.HEAVY_MIN_HP

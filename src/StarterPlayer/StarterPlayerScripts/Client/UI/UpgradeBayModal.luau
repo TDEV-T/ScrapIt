@@ -2,6 +2,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Packages = ReplicatedStorage:WaitForChild("Packages")
 local Vide = require(Packages:WaitForChild("vide"))
@@ -105,6 +106,32 @@ local function computeShopScale(vpState: VideTheme.ViewportState): number
 	return math.clamp(math.min((vp.X - 24) / 704, availH / 396), 0.52, 1.0)
 end
 
+local function PreviewSkipButton(visible: () -> boolean, target: () -> (string, number)): TextButton
+	local C = VideTheme.Colors
+	return VideTheme.TerminalButton({
+		Name = "PreviewUpgradeSkip",
+		Visible = visible,
+		Size = UDim2.new(0.5, -14, 0, 34),
+		Position = UDim2.new(0.5, 4, 0, 72),
+		Font = VideTheme.Fonts.Mono,
+		TextSize = 12,
+		ZIndex = 15,
+		BackgroundColor3 = C.Cash,
+		TextColor3 = C.Ink,
+		StrokeColor = C.Cash,
+		Text = function()
+			local _, level = target()
+			return string.format("SKIP LV.%d  R$%d", level + 1, UpgradeConfig.SKIP_PREVIEW_PRICE)
+		end,
+		Activated = function()
+			if visible() then
+				local id, level = target()
+				Network.PreviewUpgradeSkip.send({ id = id, level = level + 1 })
+			end
+		end,
+	})
+end
+
 local function EquippedClassSkillCard(cashFn: () -> number): Frame
 	local C = VideTheme.Colors
 	local eqClassAttr = VideTheme.useAttribute(localPlayer, "EquippedClass", "Fighter")
@@ -128,6 +155,11 @@ local function EquippedClassSkillCard(cashFn: () -> number): Frame
 		local skillLvl = UpgradeConfig.GetClassSkillLevel(localPlayer, cid)
 		local skillCost = ScrapLoopMath.GetClassSkillUpgradeCost(cid, skillLvl)
 		return cid, def, skillLvl, skillCost
+	end
+
+	local function showSkip(): boolean
+		local _, _, _, cost = getState()
+		return RunService:IsStudio() and cost ~= nil and cashFn() < cost
 	end
 
 	return VideTheme.TerminalPanel({
@@ -234,14 +266,16 @@ local function EquippedClassSkillCard(cashFn: () -> number): Frame
 			}),
 
 			VideTheme.TerminalButton({
-				Size = UDim2.new(1, -20, 0, 34),
+				Size = function()
+					return if showSkip() then UDim2.new(0.5, -14, 0, 34) else UDim2.new(1, -20, 0, 34)
+				end,
 				Position = UDim2.fromOffset(10, 72),
 				Font = VideTheme.Fonts.Mono,
 				TextSize = 14,
 				ZIndex = 15,
 				Text = function()
 					local _, _, _, skillCost = getState()
-					return if skillCost then string.format("> UPGRADE SKILL  $%d", skillCost) else "> SKILL MAXED"
+					return if skillCost then string.format("> BUY  $%d", skillCost) else "> SKILL MAXED"
 				end,
 				BackgroundColor3 = function()
 					local _, _, _, skillCost = getState()
@@ -269,6 +303,10 @@ local function EquippedClassSkillCard(cashFn: () -> number): Frame
 					Network.UpgradeClassSkill.send({ id = cid })
 				end,
 			}),
+			PreviewSkipButton(showSkip, function()
+				local cid, _, level = getState()
+				return cid, level
+			end),
 		},
 	})
 end
@@ -299,6 +337,11 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 		local lvl = UpgradeConfig.GetLevel(localPlayer, id)
 		local cost = UpgradeConfig.GetCost(id, lvl)
 		return unlocked, lvl, cost
+	end
+
+	local function showSkip(): boolean
+		local unlocked, _, cost = getState()
+		return RunService:IsStudio() and unlocked and cost ~= nil and cashFn() < cost
 	end
 
 	return VideTheme.TerminalPanel({
@@ -387,7 +430,9 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 			}),
 
 			VideTheme.TerminalButton({
-				Size = UDim2.new(1, -20, 0, 34),
+				Size = function()
+					return if showSkip() then UDim2.new(0.5, -14, 0, 34) else UDim2.new(1, -20, 0, 34)
+				end,
 				Position = UDim2.fromOffset(10, 72),
 				Font = VideTheme.Fonts.Mono,
 				TextSize = 14,
@@ -458,6 +503,10 @@ local function UpgradeCard(id: UpgradeConfig.UpgradeId, order: number, cashFn: (
 					end),
 				},
 			}),
+			PreviewSkipButton(showSkip, function()
+				local _, level = getState()
+				return id, level
+			end),
 		},
 	})
 end
@@ -1010,7 +1059,7 @@ local function DexCard(spec: DexSpec, foundAttr: () -> any): Frame
 	})
 end
 
-local function PassCard(passKey: GamePassConfig.PassKey, order: number): Frame
+local function PassCard(passKey: GamePassConfig.GamePassKey, order: number): Frame
 	local C = VideTheme.Colors
 	local def = GamePassConfig.PASSES[passKey]
 	local col = Color3.fromRGB(def.ColorRGB[1], def.ColorRGB[2], def.ColorRGB[3])

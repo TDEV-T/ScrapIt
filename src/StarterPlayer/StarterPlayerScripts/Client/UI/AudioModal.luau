@@ -217,7 +217,6 @@ return function(props: AudioModalProps): Frame
 	effect(function()
 		local isOpen = props.Open()
 		if isOpen and not wasOpen and modalRef then
-			rev(rev() + 1)
 			VideTheme.PlayGlitchIn(modalRef, MODAL_POS, 0.04, C.Amber)
 		end
 		wasOpen = isOpen

@@ -1,6 +1,7 @@
 --!strict
 
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -36,7 +37,8 @@ local touchStartTime = 0
 
 -- Rapid hold state
 local holdingFeed = false
-local holdingGridPlace = false
+local keyboardActionHeld = false
+local mobileActionHeld = false
 local holdingPunch = false
 local mobilePunchHeld = false
 
@@ -45,6 +47,7 @@ local pickupStreak = 0
 local lastPickupAt = 0
 local lastPickupSfxAt = 0
 local scrapPickupSent = setmetatable({} :: { [BasePart]: number }, { __mode = "k" })
+local cubePickupSent = setmetatable({} :: { [BasePart]: number }, { __mode = "k" })
 local scrapQuery = OverlapParams.new()
 scrapQuery.FilterType = Enum.RaycastFilterType.Include
 local lastBagWarnAt = 0
@@ -440,7 +443,9 @@ local function requestScrapPickup(part: BasePart, now: number)
 end
 
 local function collectCubePart(cube: BasePart)
-	if cube:GetAttribute("Claimed") or cube:GetAttribute("ClientClaimed") then
+	local now = os.clock()
+	local sentAt = cubePickupSent[cube]
+	if localPlayer:GetAttribute("DataLoaded") ~= true or cube:GetAttribute("Claimed") or (sentAt and now - sentAt < 0.45) then
 		return
 	end
 	local cubesInBag = (localPlayer:GetAttribute("Cubes") :: number?) or 0
@@ -450,9 +455,9 @@ local function collectCubePart(cube: BasePart)
 		return
 	end
 
+	cubePickupSent[cube] = now
 	local cubeCount = (cube:GetAttribute("CubeCount") :: number?) or 1
-	if cubeCount == 1 then
-		cube:SetAttribute("ClientClaimed", true)
+	if cubeCount <= maxCubes - cubesInBag then
 		clearHoverHighlight()
 		animateMagnetPickup(cube)
 	end
@@ -516,25 +521,16 @@ function GrabController.PerformContextInteract(customOrigin: Vector3?, customDir
 	end
 end
 
-local function collectNearbyScrap(now: number)
-	if localPlayer:GetAttribute("DataLoaded") ~= true then
-		return
-	end
-	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
-	local free = stats.MaxScrap - ((localPlayer:GetAttribute("Scrap") :: number?) or 0)
+local function collectNearbyScrap(now: number, root: BasePart, radius: number, free: number)
 	if free <= 0 then
 		return
 	end
 
-	local character = localPlayer.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local scrapFolder = workspace:FindFirstChild("ScrapDrops")
-	if not root or not humanoid or humanoid.Health <= 0 or not scrapFolder then
+	if not scrapFolder then
 		return
 	end
 
-	local radius = math.max(stats.MagnetRadius, stats.PullOnBreakRadius)
 	local maxDistSq = radius * radius
 	local serverNow = workspace:GetServerTimeNow()
 	local candidates: { { part: BasePart, d2: number } } = {}
@@ -563,6 +559,47 @@ local function collectNearbyScrap(now: number)
 	end
 end
 
+local function collectNearbyCube(now: number, position: Vector3, radius: number)
+	local nearest: BasePart? = nil
+	local distance = radius
+	for _, cube in CollectionService:GetTagged("TrashCube") do
+		if not cube:IsA("BasePart") or not cube:IsDescendantOf(workspace)
+			or cube:GetAttribute("Claimed") or cube:GetAttribute("BotCarried") then
+			continue
+		end
+		local sentAt = cubePickupSent[cube]
+		local cubeDistance = (cube.Position - position).Magnitude
+		if cubeDistance <= distance and (not sentAt or now - sentAt >= 0.45) then
+			nearest = cube
+			distance = cubeDistance
+		end
+	end
+	if nearest then
+		collectCubePart(nearest)
+	end
+end
+
+local function pickupNearby(now: number)
+	if localPlayer:GetAttribute("DataLoaded") ~= true then
+		return
+	end
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local stats = UpgradeConfig.GetPlayerStats(localPlayer)
+	local radius = math.max(stats.MagnetRadius, stats.PullOnBreakRadius)
+	local free = stats.MaxScrap - ((localPlayer:GetAttribute("Scrap") :: number?) or 0)
+	collectNearbyScrap(now, root, radius, free)
+	if ((localPlayer:GetAttribute("Cubes") :: number?) or 0) < stats.MaxCubes then
+		local validRadius = math.max(Config.SERVER_PICKUP_VALIDATE_RADIUS, stats.InteractRange + 8)
+		collectNearbyCube(now, root.Position, math.min(radius, validRadius))
+	end
+end
+
 function GrabController.SetMobilePunchHolding(holding: boolean)
 	if not holding then
 		mobilePunchHeld = false
@@ -579,34 +616,33 @@ function GrabController.SetMobilePunchHolding(holding: boolean)
 end
 
 function GrabController.SetMobileActionHolding(holding: boolean)
-	holdingFeed = false
-	holdingGridPlace = false
+	mobileActionHeld = false
 	if not holding or localPlayer:GetAttribute("ShopOpen") or localPlayer:GetAttribute("CursorFree") then
 		return
 	end
-	local ctx = GrabController.GetLookContext()
-	holdingFeed = ctx.Kind == "Compactor"
-	holdingGridPlace = ctx.Kind == "GridStation"
+	mobileActionHeld = true
 	GrabController.PerformContextInteract()
 end
 
 function GrabController.Init()
+	local function cancelHolds()
+		holdingPunch = false
+		holdingFeed = false
+		keyboardActionHeld = false
+		mobileActionHeld = false
+		mobilePunchHeld = false
+		touchActiveInput = nil
+		PunchController.ResetPunchHold()
+	end
+
 	localPlayer:GetAttributeChangedSignal("CursorFree"):Connect(function()
 		if localPlayer:GetAttribute("CursorFree") then
-			holdingPunch = false
-			holdingFeed = false
-			holdingGridPlace = false
-			mobilePunchHeld = false
-			PunchController.ResetPunchHold()
+			cancelHolds()
 		end
 	end)
 	localPlayer:GetAttributeChangedSignal("ShopOpen"):Connect(function()
 		if localPlayer:GetAttribute("ShopOpen") then
-			holdingPunch = false
-			holdingFeed = false
-			holdingGridPlace = false
-			mobilePunchHeld = false
-			PunchController.ResetPunchHold()
+			cancelHolds()
 		end
 	end)
 
@@ -622,12 +658,10 @@ function GrabController.Init()
 			holdingPunch = true
 			PunchController.PerformPunch()
 		elseif input.KeyCode == Enum.KeyCode.E then
-			local ctx = GrabController.GetLookContext()
-			if ctx.Kind == "Compactor" then
-				holdingFeed = true
-			elseif ctx.Kind == "GridStation" then
-				holdingGridPlace = true
+			if localPlayer:GetAttribute("CursorFree") then
+				return
 			end
+			keyboardActionHeld = true
 			GrabController.PerformContextInteract()
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			if input.UserInputType == Enum.UserInputType.MouseButton2 and localPlayer:GetAttribute("CursorFree") then
@@ -649,8 +683,7 @@ function GrabController.Init()
 			holdingPunch = false
 			PunchController.ResetPunchHold()
 		elseif input.KeyCode == Enum.KeyCode.E then
-			holdingFeed = false
-			holdingGridPlace = false
+			keyboardActionHeld = false
 		elseif input.UserInputType == Enum.UserInputType.MouseButton2 or input.KeyCode == Enum.KeyCode.G then
 			holdingFeed = false
 		elseif input.UserInputType == Enum.UserInputType.Touch and input == touchActiveInput then
@@ -688,33 +721,29 @@ function GrabController.Init()
 		end
 	end)
 
-	UserInputService.WindowFocusReleased:Connect(function()
-		holdingPunch = false
-		holdingFeed = false
-		holdingGridPlace = false
-		mobilePunchHeld = false
-		PunchController.ResetPunchHold()
-	end)
+	UserInputService.WindowFocusReleased:Connect(cancelHolds)
+	UserInputService.TextBoxFocused:Connect(cancelHolds)
+	GuiService.MenuOpened:Connect(cancelHolds)
+	localPlayer.CharacterRemoving:Connect(cancelHolds)
 
 	local lastVacuumAt = 0
 	local lastGridPlaceAt = 0
 	RunService.Heartbeat:Connect(function()
 		local now = os.clock()
+		local actionHeld = keyboardActionHeld or mobileActionHeld
 		if now - lastVacuumAt >= 0.10 then
 			lastVacuumAt = now
-			collectNearbyScrap(now)
+			pickupNearby(now)
 		end
-		if localPlayer:GetAttribute("ShopOpen") then
+		if localPlayer:GetAttribute("ShopOpen") or GuiService.MenuIsOpen then
 			return
 		end
 		if (holdingPunch or mobilePunchHeld) and not localPlayer:GetAttribute("CursorFree") then
 			PunchController.PerformPunch()
 		end
-		if holdingFeed then
-			local ctx = GrabController.GetLookContext()
-			if ctx.Kind == "Compactor" then
-				GrabController.TryFeedCompactor()
-			end
+		local actionContext = if holdingFeed or actionHeld then GrabController.GetLookContext() else nil
+		if actionContext and actionContext.Kind == "Compactor" then
+			GrabController.TryFeedCompactor()
 		elseif ((localPlayer:GetAttribute("Scrap") :: number?) or 0) > 0 and GrabController.IsNearCompactor() then
 			local stats = UpgradeConfig.GetPlayerStats(localPlayer)
 			if stats.AutoFeedUnlocked then
@@ -727,11 +756,13 @@ function GrabController.Init()
 			end
 		end
 
-		if holdingGridPlace and now - lastGridPlaceAt >= 0.13 then
-			local ctx = GrabController.GetLookContext()
-			if ctx.Kind == "GridStation" then
+		if actionHeld and actionContext and now - lastGridPlaceAt >= 0.13 then
+			if actionContext.Kind == "GridStation" then
 				lastGridPlaceAt = now
 				placeCubeOnGrid()
+			elseif actionContext.Kind == "TrashCube" and actionContext.Target and actionContext.Target:IsA("BasePart") then
+				lastGridPlaceAt = now
+				collectCubePart(actionContext.Target)
 			end
 		end
 	end)

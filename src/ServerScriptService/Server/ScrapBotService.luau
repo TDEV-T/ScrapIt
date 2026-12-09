@@ -109,7 +109,9 @@ local function findResource(bot: ActiveBot, tag: string, radius: number): BasePa
 		if workspace:GetServerTimeNow() < blockedUntil then
 			continue
 		end
-		local candidate = (part.Position - bot.Pos).Magnitude
+		local offset = part.Position - bot.Pos
+		-- Delivery bots can descend to cubes even after hovering over a tall pile.
+		local candidate = if tag == "TrashCube" then Vector3.new(offset.X, 0, offset.Z).Magnitude else offset.Magnitude
 		if candidate < distance then
 			distance = candidate
 			nearest = part
@@ -151,24 +153,29 @@ local function spawnBotFeedVisual(fromPos: Vector3, toPos: Vector3)
 	end)
 end
 
-local function moveToward(bot: ActiveBot, target: Vector3, speed: number, dt: number): number
-	local flatDelta = Vector3.new(target.X - bot.Pos.X, 0, target.Z - bot.Pos.Z)
-	local dist = flatDelta.Magnitude
+local function moveToward(bot: ActiveBot, target: Vector3, speed: number, dt: number, useTargetHeight: boolean?): number
+	local offset = target - bot.Pos
+	local delta = if useTargetHeight then offset else Vector3.new(offset.X, 0, offset.Z)
+	local dist = delta.Magnitude
 	if dist < 0.05 then
 		return 0
 	end
 
-	local dir = flatDelta.Unit
+	local dir = delta.Unit
 	local stepDist = math.min(dist, speed * dt)
-	local nextX = bot.Pos.X + dir.X * stepDist
-	local nextZ = bot.Pos.Z + dir.Z * stepDist
-	local gy = sampleGroundY(nextX, nextZ, bot.Pos.Y)
-	local nextY = if gy then (gy + Config.BOT_HOVER_HEIGHT) else bot.Pos.Y
-	local smoothY = bot.Pos.Y + (nextY - bot.Pos.Y) * math.min(1, dt * 8)
-
-	bot.Pos = Vector3.new(nextX, smoothY, nextZ)
-	local targetYaw = math.atan2(-dir.X, -dir.Z)
-	bot.Yaw = angleLerp(bot.Yaw, targetYaw, math.min(1, dt * Config.BOT_TURN_SPEED))
+	local nextPos = bot.Pos + dir * stepDist
+	if not useTargetHeight then
+		local gy = sampleGroundY(nextPos.X, nextPos.Z, bot.Pos.Y)
+		if gy then
+			local smoothY = bot.Pos.Y + (gy + Config.BOT_HOVER_HEIGHT - bot.Pos.Y) * math.min(1, dt * 8)
+			nextPos = Vector3.new(nextPos.X, smoothY, nextPos.Z)
+		end
+	end
+	bot.Pos = nextPos
+	if offset.X ~= 0 or offset.Z ~= 0 then
+		local targetYaw = math.atan2(-dir.X, -dir.Z)
+		bot.Yaw = angleLerp(bot.Yaw, targetYaw, math.min(1, dt * Config.BOT_TURN_SPEED))
+	end
 	return dist - stepDist
 end
 
@@ -406,7 +413,8 @@ local function stepDeliveryBot(bot: ActiveBot, stats: BotStats, dt: number)
 				bot.Target = target
 			end
 			if target then
-				if moveToward(bot, target.Position, stats.MoveSpeed, dt) > 2.8 then
+				local pickupPosition = target.Position + Vector3.new(0, Config.BOT_HOVER_HEIGHT, 0)
+				if moveToward(bot, pickupPosition, stats.MoveSpeed, dt, true) > 2.8 then
 					setTask(bot, "SeekCube", "HoverMove")
 				elseif bot.TaskTimer <= 0 then
 					takeCube(bot, target)

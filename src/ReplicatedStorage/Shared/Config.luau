@@ -178,7 +178,7 @@ local Config = {
 	GOLDEN_CUBE_SIZE = 2.4,
 	HYBRID_CUBE_SIZE = 2.55,
 	GRID_INTERACT_DISTANCE = 20,
-	CUBE_REWARD = 25,
+	CUBE_REWARD = 45,
 
 	-- Companion ScrapBot Ability (up to 3 bots per player; upgrades in Ability tab)
 	BOT_MAX_COUNT = 3,

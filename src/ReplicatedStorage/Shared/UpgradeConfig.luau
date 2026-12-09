@@ -136,7 +136,11 @@ local INTERACT_RANGE = { 14, 16, 18, 21, 24, 28, 32 }
 local WALK_SPEED = { 17, 19, 21, 23, 25, 27, 29, 31 }
 local PUNCH_COOLDOWN = { Config.PUNCH_COOLDOWN, 0.31, 0.26, 0.215, 0.18, 0.15, 0.13, 0.115 }
 local COMPACT_DURATION = { 2.0, 1.7, 1.45, 1.25, 1.05, 0.9, 0.76, 0.65 }
-local CUBE_REWARD = { 25, 32, 40, 50, 60, 72, 86, 100 }
+local CUBE_REWARD = { Config.CUBE_REWARD, 58, 72, 90, 108, 130, 155, 180 }
+local CRUSHER_VALUES_TEXT = table.create(#CUBE_REWARD)
+for level, reward in CUBE_REWARD do
+	CRUSHER_VALUES_TEXT[level] = string.format("$%d / %gs", reward, COMPACT_DURATION[level])
+end
 local BULK_FEED_COUNT = { 4, 6, 8, 10 }
 local DOUBLE_CUBE_CHANCE = { 0, 0.08, 0.14, 0.20, 0.27, 0.35 }
 local MUTATION_BONUS_MULT = { 1.0, 1.08, 1.16, 1.25, 1.35, 1.45 }
@@ -236,10 +240,7 @@ UpgradeConfig.DEFS = {
 		Name = "CRUSHER PRESS",
 		MaxLevel = #CUBE_REWARD,
 		Costs = { 460, 1150, 2600, 5300, 10000, 18000, 30000 },
-		ValuesText = {
-			"$25 / 2.0s", "$32 / 1.7s", "$40 / 1.45s", "$50 / 1.25s",
-			"$60 / 1.05s", "$72 / 0.90s", "$86 / 0.76s", "$100 / 0.65s",
-		},
+		ValuesText = CRUSHER_VALUES_TEXT,
 	},
 	HopperFeed = {
 		Id = "HopperFeed",
@@ -306,7 +307,7 @@ UpgradeConfig.DEFS = {
 		Tag = "BOT",
 		Name = "SCRAPBOT",
 		MaxLevel = Config.BOT_MAX_COUNT + 1,
-		Costs = { 1050, 5200, 17000 },
+		Costs = { 750, 4400, 15000 },
 		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	BotPower = {
@@ -335,7 +336,7 @@ UpgradeConfig.DEFS = {
 		Tag = "COL",
 		Name = "COLLECTOR BOT",
 		MaxLevel = Config.BOT_MAX_COUNT + 1,
-		Costs = { 1450, 6500, 20500 },
+		Costs = { 1050, 5500, 18000 },
 		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	CollectorCargo = {
@@ -354,7 +355,7 @@ UpgradeConfig.DEFS = {
 		Tag = "DLV",
 		Name = "DELIVERY BOT",
 		MaxLevel = Config.BOT_MAX_COUNT + 1,
-		Costs = { 2250, 9800, 28000 },
+		Costs = { 1700, 8300, 24500 },
 		ValuesText = { "0 / 3 BOTS", "1 BOT ACTIVE", "2 BOTS ACTIVE", "3 BOTS ACTIVE" },
 	},
 	DeliveryCargo = {
@@ -493,11 +494,14 @@ function UpgradeConfig.GetDiscoveredCount(player: Player): number
 	return count
 end
 
+UpgradeConfig.SKIP_PREVIEW_PRICE = 19
+
 function UpgradeConfig.GetPlayerStats(player: Player): PlayerUpgradeStats
+	local minimumHeadStartLevel = if GamePassConfig.IsOwned(player, "HeadStart") then 2 else 1
 	local pwr = UpgradeConfig.GetLevel(player, "Power")
-	local bag = UpgradeConfig.GetLevel(player, "ScrapBag")
+	local bag = math.max(minimumHeadStartLevel, UpgradeConfig.GetLevel(player, "ScrapBag"))
 	local rck = UpgradeConfig.GetLevel(player, "CubeRack")
-	local mag = UpgradeConfig.GetLevel(player, "Magnet")
+	local mag = math.max(minimumHeadStartLevel, UpgradeConfig.GetLevel(player, "Magnet"))
 	local moveLevel = UpgradeConfig.GetLevel(player, "Turbo")
 	local punchSpeed = UpgradeConfig.GetLevel(player, "PunchSpeed")
 	local cleave = UpgradeConfig.GetLevel(player, "Cleave")

@@ -24,6 +24,7 @@ return ByteNet.defineNamespace("ScrapItIngame", function()
 			PickupCube = ByteNet.definePacket({ value = ByteNet.inst }),
 			PlaceCubeOnGrid = none,
 			BuyUpgrade = packet(purchase),
+			PreviewUpgradeSkip = packet(level),
 			RequestReturnToLobby = none,
 			BuyFist = packet(purchase),
 			SelectFistSkin = packet(purchase),
